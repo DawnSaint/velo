@@ -4,7 +4,7 @@
 >
 > **何时阅读**：改 `src/tauri/*`、`src-tauri/src/*`、`tauri.conf.json` / `capabilities/`、NSIS 模板、CLI 与 single-instance、Windows shell 集成、updater 配置或 CI 签名时。
 >
-> **代码入口**：`src/tauri/{fs,dialog,path,window,git,workspace}.ts`、`src-tauri/src/{lib,file_assoc,folder_menu,linux_menu,gpu_accel,git,workspace,pdf,pdf_windows}.rs`、`src-tauri/nsis/{installer.nsi,installer-hooks.nsh}`。
+> **代码入口**：`src/tauri/{fs,dialog,path,window,git,workspace,fonts}.ts`、`src-tauri/src/{lib,file_assoc,folder_menu,linux_menu,gpu_accel,git,workspace,fonts,color_fonts}.rs`、`src-tauri/nsis/{installer.nsi,installer-hooks.nsh}`。
 >
 > **相关文档**：[架构入口](../ARCHITECTURE.md) · [导出](./export.md) · [测试](./testing.md)
 
@@ -12,7 +12,7 @@
 
 - **业务侧只 import `src/tauri/*`**，不直 import `@tauri-apps/*`（测试 mock 单一入口）。
 - **dev web 端 Tauri API 必须 `tauriOnly()` / `isTauri()` 守门**：纯 Vite 下调 `@tauri-apps/api/*` 会同步 throw，整条 async 链 reject。
-- **capability 只授权 `main` + `velo-window-*`**，不用 `*` —— 避免隐藏 PDF 打印窗口拿到完整编辑器权限。
+- **capability 只授权 `main` + `velo-window-*`**，不用 `*` —— 避免未来任何辅助窗口拿到完整编辑器权限。
 - **所有窗口一律 `visible(false)` 创建**，由前端首帧 `invoke('show_main_window')` 显示；不要改成配置驱动或可见创建（会露 WebView2 导航期白底）。
 - **新建窗口必须在 async command 内 `tauri::async_runtime::spawn`**：`WebviewWindowBuilder::build` 从同步 command / 事件 handler 调会死锁。
 - **Windows 下 spawn 外部程序前确认子进程 PE subsystem**：CUI 程序（git / where / cmd / powershell）必须 `CREATE_NO_WINDOW`，否则刷出一串 CMD 窗口。
@@ -52,13 +52,12 @@
 
 | 来源 | 命令 |
 | --- | --- |
-| `lib.rs` | `take_window_cli_args` / `show_main_window` / `new_app_window` / `open_devtools` / `export_pdf` / `gpu_accel_state` / `set_gpu_accel` / `open_default_apps_settings` / `shell_integration_state` / `set_shell_integration` |
+| `lib.rs` | `take_window_cli_args` / `show_main_window` / `new_app_window` / `open_devtools` / `gpu_accel_state` / `set_gpu_accel` / `open_default_apps_settings` / `shell_integration_state` / `set_shell_integration` |
 | `git.rs` | `git_repo_root` / `git_file_history` / `git_show_file` |
 | `workspace.rs` | `scan_workspace_files` / `search_workspace` / `cancel_workspace_search` / `replace_workspace` |
 | `fonts.rs` / `color_fonts.rs` | `resolve_and_subset_system_font` / `fallback_subset_system_fonts`（`fontdb` + `ttf-parser` + `subsetter` + `rustybuzz` shaping + Type3 COLR/sbix/CBDT 彩色字形提取） |
 | `file_assoc.rs` | `open_settings`（被 `open_default_apps_settings` 调用） |
 | `gpu_accel.rs` | `gpu_accel_enabled` / `set_gpu_accel` / `additional_browser_args_if_disabled` |
-| `pdf.rs` / `pdf_windows.rs` | PDF 导出实现，见 [export.md](./export.md) |
 
 ### NSIS 与 shell 集成
 

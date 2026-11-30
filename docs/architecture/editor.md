@@ -159,11 +159,11 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **跨模式同步**（`components/crossModeSync.ts`）：切换前抓"文本锚点"，切换后用 token 序列 + LCS 对齐恢复光标与滚动，最佳努力。用 LCS 而非整窗子串：链接 URL、表格 `|`、分隔行等 token 只在一侧存在。
 - **源码模式输入路径零全文高亮**（`nodes/shikiCmPlugin.ts`）：docChanged 只做 `decorations.map(u.changes)` 平移；真正 tokenize 延迟到停止输入 / 滚动停下，且只算 visibleRanges + buffer。
 - **缩放走 Webview `setZoom`**（`composables/useZoom.ts`），区别于 `editorStore.fontSize`（只改正文字号）。
-- **只读模式**：`view.editable=false` 只挡用户输入，不挡 `appendTransaction` / NodeView 事件 —— 各交互入口（源码编辑、展开源码按钮）需自行 `if (view.editable)` 守卫。
+- **只读模式**：`view.editable=false` 只挡用户输入，不挡 `appendTransaction` / NodeView 事件 —— 各交互入口（源码编辑、展开源码按钮）需自行 `if (view.editable)` 守卫；`linkClickPlugin` 在只读态普通点击不展开源码但仍须 `event.preventDefault()`，否则 Tauri WebView 会原生导航替换整个应用窗口。
 
 ### diff
 
-- **WYSIWYG diff 独立于 `EditorInner`**：`WysiwygDiffView.vue` 是只读 PM 渲染，单独挂 `plugins/diffDecorationPlugin`，不复用 `allPlugins`。
+- **WYSIWYG diff 独立于 `EditorInner`**：`WysiwygDiffView.vue` 是只读 PM 渲染，单独挂 `plugins/diffDecorationPlugin` 与 `linkClickPlugin`（复用只读态链接拦截与 Ctrl/Cmd 外链跳转），不复用 `allPlugins`。
 - **整框 overlay 不进 `view.dom`**（`plugins/diffGroupFrames.ts`）：左右取版心，上下取组内所有顶层 DOM rect 并集（含 widget），挂到 `.velo-diff-editor`；CSS 没有"给一组兄弟套共同边框"的原语。
 - **字符级新增下划线由 overlay 画**（`plugins/diffInlineUnderlines.ts`）：一条 `Decoration.inline` 会被 PM 在 code mark 边界拆段，`text-decoration` 在 code 胶囊 padding 处留缝；overlay 按同行连续区间画 2px 空 div。
 - **跨视图单一真相源**：图片 src 解析 `utils/imageSrc.ts`、加载失败占位 `editor/imageErrorPlaceholder.ts`，主编辑器与 diff 预览共用。

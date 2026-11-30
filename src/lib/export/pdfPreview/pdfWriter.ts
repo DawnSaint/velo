@@ -12,6 +12,7 @@
 //   A 档 → `q w 0 0 h x y cm /ImN Do Q`（/DCTDecode 图像 XObject）
 //   都没有 → 降级为 fallbackText，进 warnings。
 
+import { svgPathToPdfOps } from './svgToPdf'
 import {
   fontMeta, fontSlotKeys, FONT_RES, colorToRgb, encodeGidsHex, encodeMixed, formulaFontList,
   loadFontBytes, type3FontData,
@@ -243,7 +244,8 @@ function contentStream(
       case 'text': {
         const show = textShowOp(op.font, op.gids, op.kerns)
         if (!show) break
-        out += `${color(op.color)}BT /${FONT_RES[op.font]} ${f(op.size)} Tf 1 0 0 1 ${f(op.x)} ${f(H - op.y)} Tm ${show} ET\n`
+        const skew = op.italic ? '0.2126' : '0'
+        out += `${color(op.color)}BT /${FONT_RES[op.font]} ${f(op.size)} Tf 1 0 ${skew} 1 ${f(op.x)} ${f(H - op.y)} Tm ${show} ET\n`
         break
       }
       case 'rect':
@@ -253,8 +255,20 @@ function contentStream(
         out += `${color(op.color, true)}${f(op.width)} w ${f(op.x)} ${f(H - op.y - op.h)} ${f(op.w)} ${f(op.h)} re S\n`
         break
       case 'line':
-        out += `${color(op.color, true)}${f(op.width)} w ${f(op.x1)} ${f(H - op.y1)} m ${f(op.x2)} ${f(H - op.y2)} l S\n`
+        if (op.dotted) {
+          out += `q [1.2 1.5] 0 d ${color(op.color, true)}${f(op.width)} w ${f(op.x1)} ${f(H - op.y1)} m ${f(op.x2)} ${f(H - op.y2)} l S Q\n`
+        } else {
+          out += `${color(op.color, true)}${f(op.width)} w ${f(op.x1)} ${f(H - op.y1)} m ${f(op.x2)} ${f(H - op.y2)} l S\n`
+        }
         break
+      case 'path': {
+        const sx = op.w / op.viewBox
+        const sy = op.h / op.viewBox
+        const bottom = H - op.y - op.h
+        const ops = svgPathToPdfOps(op.d, op.viewBox)
+        out += `q ${f(sx)} 0 0 ${f(sy)} ${f(op.x)} ${f(bottom)} cm ${color(op.fill)}${ops}${op.evenOdd ? 'f*' : 'f'} Q\n`
+        break
+      }
       case 'link':
         // 内容流里不画任何东西：注解是独立对象，/Border [0 0 0] 不描边。
         break
@@ -263,13 +277,19 @@ function contentStream(
         const { x, y, w, h, fill, stroke, radius } = op
         const width = op.width ?? 1
         const bottom = H - y - h
+        const r = radius ?? 3
         if (fill) out += `${color(fill)}`
         if (stroke) out += `${color(stroke, true)}${f(width)} w\n`
-        out += roundedRectPdf(x, bottom, w, h, radius ?? 3)
+        out += roundedRectPdf(x, bottom, w, h, r)
         if (fill && stroke) out += 'B\n'
         else if (fill) out += 'f\n'
         else if (stroke) out += 'S\n'
         else out += 'n\n'
+        if (stroke && op.bottomWidth && op.bottomWidth > width) {
+          // 用圆角外框裁切，在底沿补一条贴合圆角的加粗底边（对齐 CSS border-bottom-width）
+          out += `q\n${roundedRectPdf(x, bottom, w, h, r)}W n\n`
+          out += `${color(stroke)}${f(x)} ${f(bottom)} ${f(w)} ${f(op.bottomWidth)} re f\nQ\n`
+        }
         break
       }
       case 'fragment': {

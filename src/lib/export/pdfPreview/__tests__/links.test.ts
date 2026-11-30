@@ -62,7 +62,7 @@ const MD = [
   '',
 ].join('\n')
 
-async function build(): Promise<Uint8Array> {
+async function build() {
   const src = { content: MD, currentFilePath: null, lightTheme: 'vitesse-light', darkTheme: 'vitesse-dark' }
   const opts = {
     margins: { horizontal: 16, vertical: 18 },
@@ -70,13 +70,17 @@ async function build(): Promise<Uint8Array> {
     showHeader: false, showFooter: true, headerText: '', dark: false,
   }
   const pdf = await buildPdf(src, opts)
-  return serializePdf(pdf.doc)
+  const bytes = await serializePdf(pdf.doc)
+  return { doc: pdf.doc, bytes }
 }
 
 describe('PDF 链接注解（/Annots）', () => {
   let bytes: Uint8Array
+  let doc: import('../types').PdfDocument
   beforeAll(async () => {
-    bytes = await build()
+    const res = await build()
+    doc = res.doc
+    bytes = res.bytes
   }, 60_000)
 
   const text = () => new TextDecoder('latin1').decode(bytes)
@@ -131,5 +135,23 @@ describe('PDF 链接注解（/Annots）', () => {
   it('页对象带 /Annots 数组', () => {
     const s = text()
     expect(s).toMatch(/\/Type \/Page[^]*?\/Annots \[/)
+  })
+
+  it('目录目标指向真实标题位置而非目录自身，脚注回链指向正文引用而非文末定义', () => {
+    // 「## 第二节」位于 [TOC] 与正文段落之后，其目标 y 应落在真实标题处而非目录项处
+    const h2Dest = doc.destinations['h-第二节']
+    expect(h2Dest).toBeTruthy()
+    const tocLink = doc.pages[0].ops.find(
+      (o): o is import('../types').LinkOp => o.op === 'link' && o.dest === 'h-第二节',
+    )
+    expect(tocLink).toBeTruthy()
+    expect(h2Dest.y).toBeGreaterThan((tocLink?.rects[0].y ?? Infinity) + 20)
+
+    // 脚注回链 fnref-a 指向正文引用处（在文末脚注定义 fn-a 之前）
+    const fnDef = doc.destinations['fn-a']
+    const fnRef = doc.destinations['fnref-a']
+    expect(fnDef).toBeTruthy()
+    expect(fnRef).toBeTruthy()
+    expect(fnRef.y).toBeLessThan(fnDef.y - 20)
   })
 })

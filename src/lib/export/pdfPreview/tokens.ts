@@ -380,6 +380,9 @@ export interface Tokens {
   tableBorder: string
   highlight: string
   inlineBg: string
+  kbdBg: string
+  kbdBorder: string
+  kbdInk: string
   pageBg: string
   /**
    * 脚注描述色。webview 侧 `.footnote-content` 是正文色 opacity:0.6，
@@ -398,7 +401,8 @@ const LIGHT: Tokens = {
   codeBg: '#f6f6f6', codeInk: '#24292e', quoteBorder: '#cccccc',
   hr: '#dddddd', h2Border: '#eeeeee', tocBorder: '#0F4C81',
   tocBg: '#fcfcfc', tableBorder: '#dddddd', highlight: '#fff3a3',
-  inlineBg: '#f0f0f0', pageBg: '#ffffff',
+  inlineBg: '#f0f0f0', kbdBg: '#f6f8fa', kbdBorder: '#d0d7de', kbdInk: '#24292f',
+  pageBg: '#ffffff',
   footnoteInk: '#848484', footnoteBack: '#78aae8', primary: '#1F71D9',
 }
 
@@ -407,7 +411,8 @@ const DARK: Tokens = {
   codeBg: '#252526', codeInk: '#d4d4d4', quoteBorder: '#555555',
   hr: '#444444', h2Border: '#3a3a3a', tocBorder: '#4a90d9',
   tocBg: '#1f1f1f', tableBorder: '#444444', highlight: '#6b5a15',
-  inlineBg: '#333333', pageBg: '#1e1e1e',
+  inlineBg: '#333333', kbdBg: '#21262d', kbdBorder: '#444c56', kbdInk: '#c9d1d9',
+  pageBg: '#1e1e1e',
   footnoteInk: '#959595', footnoteBack: '#416fa5', primary: '#6aa3e0',
 }
 
@@ -442,6 +447,37 @@ export function tokensOf(opts: PdfLayoutOptions): Tokens {
 export const ALERT_COLORS: Record<string, string> = {
   note: '#0969da', tip: '#1a7f37', important: '#8250df',
   warning: '#bf8700', caution: '#cf222e',
+}
+
+export const ALERT_COLORS_DARK: Record<string, string> = {
+  note: '#58a6ff', tip: '#3fb950', important: '#a371f7',
+  warning: '#d29922', caution: '#f85149',
+}
+
+export const ALERT_LABELS: Record<string, string> = {
+  note: 'Note', tip: 'Tip', important: 'Important',
+  warning: 'Warning', caution: 'Caution',
+}
+
+/** GitHub Octicon 16×16 矢量路径，与 src/styles/_editor-alerts.scss 保持一致 */
+export const ALERT_ICONS: Record<string, { d: string; evenOdd?: boolean }> = {
+  note: {
+    evenOdd: true,
+    d: 'M0 8a8 8 0 1 1 16 0A8 8 0 0 1 0 8Zm8-6.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13ZM6.5 7.75A.75.75 0 0 1 7.25 7h1a.75.75 0 0 1 .75.75v2.75h.25a.75.75 0 0 1 0 1.5h-2a.75.75 0 0 1 0-1.5h.25v-2h-.25a.75.75 0 0 1-.75-.75ZM8 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z',
+  },
+  tip: {
+    d: 'M8 1.5c-2.363 0-4 1.69-4 3.75 0 .984.424 1.625.984 2.304l.214.253c.223.264.47.556.673.848.284.411.537.896.621 1.49a.75.75 0 0 1-1.484.211c-.04-.282-.163-.547-.37-.847a8.456 8.456 0 0 0-.542-.68c-.084-.1-.173-.205-.268-.32C3.201 7.75 2.5 6.766 2.5 5.25 2.5 2.31 4.863 0 8 0s5.5 2.31 5.5 5.25c0 1.516-.701 2.5-1.328 3.259-.095.115-.184.22-.268.319-.207.245-.383.453-.541.681-.208.3-.33.565-.37.847a.751.751 0 0 1-1.485-.212c.084-.593.337-1.078.621-1.489.203-.292.45-.584.673-.848.075-.088.147-.173.213-.253.561-.679.985-1.32.985-2.304 0-2.06-1.637-3.75-4-3.75ZM5.75 12h4.5a.75.75 0 0 1 0 1.5h-4.5a.75.75 0 0 1 0-1.5ZM6 15.25a.75.75 0 0 1 .75-.75h2.5a.75.75 0 0 1 0 1.5h-2.5a.75.75 0 0 1-.75-.75Z',
+  },
+  important: {
+    d: 'M0 1.75C0 .784.784 0 1.75 0h12.5C15.216 0 16 .784 16 1.75v9.5A1.75 1.75 0 0 1 14.25 13H8.06l-2.573 2.573A1.458 1.458 0 0 1 3 14.543V13H1.75A1.75 1.75 0 0 1 0 11.25Zm1.75-.25a.25.25 0 0 0-.25.25v9.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h6.5a.25.25 0 0 0 .25-.25v-9.5a.25.25 0 0 0-.25-.25Zm7 2.25v2.5a.75.75 0 0 1-1.5 0v-2.5a.75.75 0 0 1 1.5 0ZM9 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+  },
+  warning: {
+    evenOdd: true,
+    d: 'M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0 1 14.082 15H1.918a1.75 1.75 0 0 1-1.543-2.575Zm1.763.707a.25.25 0 0 0-.44 0L1.698 13.132a.25.25 0 0 0 .22.368h12.164a.25.25 0 0 0 .22-.368Zm.53 3.996v2.996a.75.75 0 0 1-1.5 0V5.75a.75.75 0 0 1 1.5 0ZM9 11a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
+  },
+  caution: {
+    d: 'M4.47.22A.749.749 0 0 1 5 0h6c.199 0 .389.079.53.22l4.25 4.25c.141.14.22.331.22.53v6a.749.749 0 0 1-.22.53l-4.25 4.25A.749.749 0 0 1 11 16H5a.749.749 0 0 1-.53-.22L.22 11.53A.749.749 0 0 1 0 11V5c0-.199.079-.389.22-.53Zm.84 1.28L1.5 5.31v5.38l3.81 3.81h5.38l3.81-3.81V5.31L10.69 1.5ZM8 4a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z',
+  },
 }
 
 /** 用户面板值（mm）→ 布局用 pt；纸张尺寸由 opts.paperSize 决定（默认 A4） */

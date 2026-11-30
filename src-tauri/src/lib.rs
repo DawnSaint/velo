@@ -220,23 +220,6 @@ fn open_devtools(window: tauri::WebviewWindow) {
     window.open_devtools();
 }
 
-/// PDF 导出 (v0.4.7 后) —— 把 HTML 字符串通过平台原生 PrintToPDF API 写到磁盘。
-///
-/// 当前支持 Windows (WebView2 ICoreWebView2_7::PrintToPdf);macOS / Linux 在
-/// `pdf::export_pdf` 里返回 `PdfError::Unsupported`。
-#[tauri::command]
-async fn export_pdf(
-    window: tauri::WebviewWindow,
-    output_path: String,
-    html: String,
-) -> Result<(), pdf::PdfError> {
-    pdf::export_pdf(window, output_path, html).await
-}
-
-/// 仅在桌面端引入 pdf 模块(避免 mobile entry 编译失败)。
-#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-mod pdf;
-
 /// Git 历史集成(#local-timeline-git):调用系统 git 获取文件 commit 历史,
 /// 供版本历史面板展示。非 Git 仓库 / git 未安装时静默降级。
 mod git;
@@ -377,7 +360,6 @@ pub fn run() {
             new_app_window,
             show_main_window,
             open_devtools,
-            export_pdf,
             #[cfg(target_os = "windows")]
             open_default_apps_settings,
             shell_integration_state,

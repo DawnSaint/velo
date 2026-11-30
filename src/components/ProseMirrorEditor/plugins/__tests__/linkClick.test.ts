@@ -73,11 +73,11 @@ interface Mounted {
   cleanup: () => void
 }
 
-function mountView(doc: ReturnType<typeof schema.node>): Mounted {
+function mountView(doc: ReturnType<typeof schema.node>, editable = true): Mounted {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const state = EditorState.create({ doc, schema, plugins: [linkClickPlugin] })
-  const view = new EditorView(host, { state })
+  const view = new EditorView(host, { state, editable: () => editable })
   return {
     view,
     host,
@@ -251,6 +251,29 @@ describe('linkClickPlugin', () => {
       p.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))
     }).not.toThrow()
     expect(openUrl).not.toHaveBeenCalled()
+    cleanup()
+  })
+
+  it('read-only plain click prevents default navigation and keeps rendered link', () => {
+    const { view, cleanup } = mountView(paragraphWithLink('https://x.com'), false)
+    const a = view.dom.querySelector('a') as HTMLAnchorElement
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    a.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(openUrl).not.toHaveBeenCalled()
+    expect(view.dom.querySelector('a')).not.toBeNull()
+    expect(linkClickPluginKey.getState(view.state)?.session).toBeNull()
+    cleanup()
+  })
+
+  it('read-only Ctrl+click opens external URL via system browser', async () => {
+    const { view, cleanup } = mountView(paragraphWithLink('https://x.com'), false)
+    const a = view.dom.querySelector('a') as HTMLAnchorElement
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })
+    a.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    await Promise.resolve()
+    expect(openUrl).toHaveBeenCalledWith('https://x.com')
     cleanup()
   })
 })

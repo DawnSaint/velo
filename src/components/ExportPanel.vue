@@ -61,14 +61,13 @@ function pick(type: ExportType): void {
               type="button"
               role="radio"
               :aria-checked="exportStore.selectedType === t.type"
-              class="rounded-lg border px-3 py-2.5 text-left transition-colors"
+              class="rounded-lg border px-3.5 py-3 text-left transition-colors"
               :class="exportStore.selectedType === t.type
                 ? 'border-[var(--chrome-accent-blue)] bg-[var(--surface-hover)]'
                 : 'border-[var(--surface-border)] hover:bg-[var(--surface-hover)]'"
               @click="pick(t.type)"
             >
               <span class="block text-sm font-medium text-[var(--chrome-text-primary)]">{{ t.label }}</span>
-              <span class="mt-0.5 block text-[11px] leading-4 text-[var(--chrome-text-secondary)]">{{ t.desc }}</span>
             </button>
           </div>
 
@@ -83,7 +82,7 @@ function pick(type: ExportType): void {
             </button>
             <button
               type="button"
-              :disabled="exportStore.exporting"
+              :disabled="exportStore.exporting || !exportStore.selectedType"
               class="flex items-center gap-2 rounded-lg bg-[var(--chrome-accent-blue)] px-4 text-base font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
               @click="void exportStore.confirmExportPanel()"
             >

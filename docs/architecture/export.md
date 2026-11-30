@@ -1,10 +1,10 @@
 # Export Architecture
 
-> **本文件负责**：HTML / PDF / DOCX / 图片(PNG / JPEG)导出管线、mdast walker、DOMPurify、KaTeX 字体、shiki / mermaid 导出、SVG 光栅化、Tauri PrintToPDF 与前端 foreignObject 图片渲染。
+> **本文件负责**：HTML / PDF / DOCX / 图片(PNG / JPEG)导出管线、mdast walker、DOMPurify、KaTeX 字体、shiki / mermaid 导出、SVG 光栅化、Display List PDF 预览/导出与前端 foreignObject 图片渲染。
 >
-> **何时阅读**：改 `lib/export/*`、`stores/export.ts`、PDF Rust command、图片截图链路、导出样式或新增 mdast node 输出时。
+> **何时阅读**：改 `lib/export/*`、`stores/export.ts`、图片截图链路、导出样式或新增 mdast node 输出时。
 >
-> **代码入口**：`src/lib/export/{htmlRenderer,docxRenderer,imageRenderer,svgRaster,katexHtml,mermaidHtml,shikiHtml,sanitizeHtml,katexCss,fontFaceCss}.ts`、`src/lib/export/exportStyles.scss`、`src/components/ExportPanel.vue`、`src/stores/export.ts`、`src-tauri/src/{pdf,pdf_windows}.rs`。
+> **代码入口**：`src/lib/export/{htmlRenderer,docxRenderer,imageRenderer,svgRaster,katexHtml,mermaidHtml,shikiHtml,sanitizeHtml,katexCss,fontFaceCss}.ts`、`src/lib/export/pdfPreview/*`、`src/lib/export/exportStyles.scss`、`src/components/{ExportPanel,PdfPreviewPanel}.vue`、`src/stores/export.ts`。
 >
 > **相关文档**：[架构入口](../ARCHITECTURE.md) · [编辑器](./editor.md) · [Tauri 架构](./tauri.md)
 
@@ -15,12 +15,9 @@
 - **DOMPurify 配置改一处必须同步 `HtmlNodeView.ts`**（`FORBID_TAGS` / `FORBID_ATTR` / `ALLOWED_URI_REGEXP`）。
 - **行内 raw HTML 必须先 `mergeHtmlInlineRunsMdast` 合并再 sanitize**，不要孤立开标签。
 - **导出 DOM class 名必须与 editor NodeView verbatim 一致**，否则 `@forward` 进来的样式落空。
-- **PDF 新建窗口必须在 async command 里做**；闭包不能 self-reference（webview7 / settings 必须 move 进 handler）。
-- **Windows PDF 必须 `SetShouldPrintBackgrounds(true)`**，否则 alert SVG / 代码块底色 / 暗色底全丢。
 - **图片导出走前端原生渲染，资源必须全内联**：`imageRenderer.ts` 把自包含 export HTML 塞隐藏 iframe，`XMLSerializer` 序列化后包进 SVG `foreignObject` → canvas。foreignObject 渲染 SVG-as-image **不加载外部资源**，字体 / 图片必须 data URI（`inlineAssets: true`），远程图 best-effort fetch 内联，否则空白或污染 canvas（`toBlob` 抛 SecurityError）。
 - **canvas 尺寸上限跨平台不一致，必须自适应缩放**：Safari / 旧 WKWebView 桌面 canvas 面积上限长期 16.7MP（4096×4096），超了 `getContext` 返回 null / 出空白；Chromium 桌面 ~268MP / 32767 边。不能写死 2×：先试 2×，撑不下就降倍率重试 —— Windows 满 2× 高清，受限引擎优雅降级但整篇完整（不裁切）。
-- **图片配色按 app `darkMode` 强制**：渲染 iframe 的 `@media (prefers-color-scheme: dark)` 只认系统主题，app 亮 + 系统暗会导出暗图。`buildExportHtml` 的 `forceColorScheme` 把该媒体查询改写成恒命中 / 恒不命中（同 PDF `@media print` 强制 light 的思路）。
-- **PDF 的 HTML 必须走本地文件 + asset 协议，不能走 data URL**：WebView2/Chromium 对 data: URL 主文档有 ~2MB 上限，导出 HTML 内联字体后必然超限（`Navigate` 报 `0x80070057`）。asset 协议三处配置必须一致 —— config `assetProtocol.enable` + `scope: ["**"]`、CSP 含 `http://asset.localhost`、Rust 侧按 `convertFileSrc` 同构规则拼 URL；少一处就静默 403 / 拒绝访问。
+- **图片配色按 app `darkMode` 强制**：渲染 iframe 的 `@media (prefers-color-scheme: dark)` 只认系统主题，app 亮 + 系统暗会导出暗图。`buildExportHtml` 的 `forceColorScheme` 把该媒体查询改写成恒命中 / 恒不命中。
 - **导出内部锚点 fragment 必须与 heading id 同源 `slugify()`**，外部 URL fragment 不动。
 - **KaTeX 字体必须 inline base64**，导出环境无 `fonts/` 目录。
 - **新增暗色规则 editor / export 两处同步**（编辑器走 class，导出走 `@media (prefers-color-scheme: dark)`）。
@@ -50,19 +47,7 @@
 - **降级**：mermaid / katex / shiki 任一失败 → 原文 / `math-error` + 收进 `warnings`，不中断。
 - **dual theme token** 仍写双 hex，dark 靠 `exportStyles.scss` 的 `@media (prefers-color-scheme: dark)` 接管（同 GitHub README 自适应）；`@media print` 强制 light 给 PDF 用。
 - **CSS 来源**：`exportStyles.scss` `@forward` 编辑器 `_editor-*.scss` partials + `buildFontFaceCss()`。
-- **内嵌字体按需内联**：`buildFontFaceCss(fontFamily, fontMono)` 只内联两个 font-family 栈里实际命中的内嵌字体族（`resolveBundledFamilies` 从逗号分隔的 CSS 栈解析，大小写敏感匹配 `BUNDLED_FONTS` 注册名）。字体资产走 `?url` 复用 `_fonts.scss` 的 `.woff2` 产物，导出时仅对命中族并行 `fetch` 转 base64 并做模块级缓存，避免在导出 chunk 中重复打包一份 ~5MB Base64 副本。`buildAllFontFaceCss()` 保留作测试对照基准与未来「全量内联」选项的挂载点。**已知取舍**：HTML 导出换一台没装该字体的机器打开会回退到系统字体；PDF / DOCX 不受影响 —— PDF 渲染的就是用户本机，DOCX 的 `htmlToContent` 显式丢弃 `@font-face`（见 `docx/dist/html.mjs` 注释）。
-
-### PDF 路径
-
-不走 `iframe + window.print()` 弹系统对话框，改走 Tauri `with_webview` 调平台原生 PrintToPDF（Typora / Obsidian 同款静默写盘 UX）。
-
-链路：前端 `invoke('export_pdf', { outputPath, html })` → Rust `pdf::export_pdf`（`src-tauri/src/pdf.rs`）把 HTML 写到 `app_cache_dir/velo-export/<label>.html`，转成 `http://asset.localhost/<percent-encoded-path>` 后 `Navigate` 进新建的 `visible(false)` 隐藏打印窗口（label `velo-pdf-printer-<n>`）→ `with_webview` 拿平台 handle → **Windows（完整实现，`pdf_windows.rs`）** cast `ICoreWebView2_7::PrintToPdf` + `ICoreWebView2Environment6::CreatePrintSettings`，NavigationCompleted 后发起 PrintToPdf，`oneshot` 桥接 async；**macOS / Linux** 当前返回 `PdfError::Unsupported`。`PRINT_LOCK` 全局 `tokio::Mutex` 防并发，30s 超时兜底；打印完 `printer.close()` + 删临时 HTML。
-
-**为什么走隐藏窗口而非主 webview**：`Navigate(asset:...)` 会销毁主 webview 的 Vue 应用 + `invoke` promise 所在 JS 上下文，弹不出反馈且应用回不来。初始 URL 选 `about:blank` —— tauri-runtime-wry 对其特判为「不设初始 URL」，避免「初始页 vs asset URL」两个 NavigationCompleted 竞态。
-
-**为什么 HTML 必须走本地文件 + asset 协议，不能用 data URL**：WebView2/Chromium 对 **data: URL 主文档有 ~2MB 上限**（`NavigateToString` 明确 2MB），而导出 HTML 内联了 KaTeX（~340KB b64）+ 8 款内嵌字体（~5MB b64，见 `_fonts.scss`），必然超限 —— 早期实现用 `Navigate("data:text/html;base64,...")`，实测直接报 `Navigate: 拒绝访问 (0x80070057)`。asset 协议走 wry 的 custom protocol workaround：`http://asset.localhost/<encoded-path>` 被 `WebResourceRequested` filter 拦截 → revert 回真实路径 → tauri asset handler `File::open` 读盘，无大小限制。前置条件三处一致（见红线）：config `assetProtocol.enable` + `scope: ["**"]`、CSP 含 `http://asset.localhost`、Rust 侧按前端 `convertFileSrc` 同构规则构造 URL。
-
-**临时文件落 cache 目录而非系统 temp**：`app_cache_dir/velo-export/` 随应用卸载 / 用户清缓存自然回收，不污染文档目录；asset scope 是 `**`，cache 目录天然在授权范围内。每次导出写 `<label>.html`（label 自增唯一），导出结束（成败都）`remove_file`，失败静默（缓存目录有系统兜底）。
+- **内嵌字体按需内联**：`buildFontFaceCss(fontFamily, fontMono)` 只内联两个 font-family 栈里实际命中的内嵌字体族（`resolveBundledFamilies` 从逗号分隔的 CSS 栈解析，大小写敏感匹配 `BUNDLED_FONTS` 注册名）。字体资产走 `?url` 复用 `_fonts.scss` 的 `.woff2` 产物，导出时仅对命中族并行 `fetch` 转 base64 并做模块级缓存，避免在导出 chunk 中重复打包一份 ~5MB Base64 副本。`buildAllFontFaceCss()` 保留作测试对照基准与未来「全量内联」选项的挂载点。**已知取舍**：HTML 导出换一台没装该字体的机器打开会回退到系统字体；DOCX 的 `htmlToContent` 显式丢弃 `@font-face`（见 `docx/dist/html.mjs` 注释）。
 
 ### DOCX 路径
 
@@ -89,21 +74,19 @@
 
 ### store 与内置导出面板
 
-`stores/export.ts` 的 `openExportPanel()` 打开内置 `ExportPanel`（`src/components/ExportPanel.vue`，App.vue 挂载）：用户只需选类型（PDF / Word / HTML / 图片），确认后 `confirmExportPanel()` → `exportDocument(type)`。这样**类型选择内置化**，系统 `saveDialog` 负责「存哪 + 文件名叫什么」（原先要先开系统框才能切 filter；文件名输入从面板移到了系统框）。面板的关闭语义：**只有「取消」能关**（点空白 / Esc 不关）；确认导出时面板保持打开（系统保存框 + 导出中），**成功才自动关**；导出中两个按钮都禁用、主按钮显示 spinner —— 且 loading 只在系统保存框返回路径后（真正开始导出）出现。
+`stores/export.ts` 的 `openExportPanel()` 打开内置 `ExportPanel`（`src/components/ExportPanel.vue`，App.vue 挂载）：共四项 —— `PDF` / `Word` / `HTML` / `图片`（打开时不默认选中任何项，仅展示格式名称，无副标题 hint）。面板关闭语义：**只有「取消」能关**（点空白 / Esc 不关）；确认导出时面板保持打开（系统保存框 + 导出中），**成功才自动关**；导出中两个按钮都禁用、主按钮显示 spinner —— 且 loading 只在系统保存框返回路径后（真正开始导出）出现。
 
-`exportDocument(type, name)` 按类型锁死 `saveDialog` filter、默认路径后缀与类型一致，再按扩展名 dispatch：`.html` → `buildExportHtml` + `writeTextFile`；`.docx` → `buildExportDocx` + `writeFile`（二进制）；`.pdf` → `invoke('export_pdf', { outputPath, html })`；图片 → `renderExportImage`（前端 iframe + foreignObject + canvas）+ `writeFile`。程序化调用仍可直接 `exportDocument(type)`（默认 pdf），面板只是 UI 前置。
+`exportDocument(type, name)`：`pdf` 打开 `PdfPreviewPanel`（纸张大小 / 页边距 / 字号 / 行距 / 页码调参 + Ctrl/Mod 滚轮缩放，调完点「导出 PDF」再走 `saveDialog` + 前端 `writeFile`，成功后自动关闭预览、失败保持打开可重试）；其余类型按所选类型锁死 `saveDialog` filter 并按扩展名 dispatch：`.html` → `buildExportHtml` + `writeTextFile`；`.docx` → `buildExportDocx` + `writeFile`；图片 → `renderExportImage` + `writeFile`。
 
 **图片是唯一不锁死 filter 的类型**：`saveDialog` 给 PNG / JPEG 两个 filter，用户可在系统保存框里切换格式，最终按选中路径的扩展名 dispatch（`jpg/jpeg` → jpeg，其余 png；无图片扩展名补 `.png`）。
 
 **图片导出成功提示带「打开预览」动作**：成功 Toast（`notify` store）除文字外可挂可选 `action`（下划线按钮，`ToastContainer.vue` 渲染）；仅图片类型传 `{ label: '打开预览', onClick }` → `previewExportedImage(absPath)` → 复用全局 lightbox（文件树点击图片 / 资产面板右键同一套 `useImagePreviewStore.open([{ url: convertFileSrc(absPath), name: basenameOfPath(absPath), absPath }])`），直接看刚落盘的长图；点击后 toast 自动关闭避免挡住浮层。其它类型维持纯告知。
 
-**入口三处统一走面板**：顶栏「文件」菜单的导出项、命令面板「导出」、快捷键 `Ctrl+Shift+E` 都调 `openExportPanel()`（不再各自直接导出）。HTML / DOCX 走 `loadExportHtml` / `loadExportDocx` 懒加载模块（katex 字体 ~845KB + docx 包不常驻主 bundle）。**reentrant 守门**（`exporting.value` 期间第二次调用立刻返回）；成功 / 失败弹 Toast（`notify` store）—— PDF 在 Rust 端走隐藏打印窗口也是为保主 webview 活着，见上；**不**改 `currentFilePath` / `lastSavedContent` / `fs:watch` —— 导出是「产出一份静态文件」，与「切换到那个文件继续编辑」是不同语义（见 DECISIONS ADR-20260621-004）。
-
-**面板范围**：五项 —— `PDF` / `Word` / `HTML` / `图片` / `PDF 预览`。前四项仍是「类型 + 文件名 → `saveDialog` 选路径」（图片项在系统框里可切 PNG / JPEG）。第五项 `pdf-preview` 不是格式而是入口：确认后打开 `PdfPreviewPanel`，纸张大小 / 页边距 / 字号 / 行距 / 页眉页脚 / 页码 / 暗色版式参数在预览面板自己的侧栏，调完点「导出 PDF」才走 `saveDialog` + 前端 `writeFile`，导出中按钮 loading、成功后自动关闭预览（失败保持打开可改参数重试）。旧 `PDF` 项保持 PrintToPdf 纯导出语义，不受影响。选型决策见 DECISIONS ADR-20261119-001。
+**入口三处统一走面板**：顶栏「文件」菜单的导出项、命令面板「导出」、快捷键 `Ctrl+Shift+E` 都调 `openExportPanel()`。HTML / DOCX 走 `loadExportHtml` / `loadExportDocx` 懒加载模块。**reentrant 守门**（`exporting.value` 期间第二次调用立刻返回）；成功 / 失败弹 Toast（`notify` store）；**不**改 `currentFilePath` / `lastSavedContent` / `fs:watch`。
 
 ## PDF 预览 / 导出（Display List 双后端）
 
-`src/lib/export/pdfPreview/` 是一条与 PrintToPdf **并行**的链路：纯 TS 布局，不调 Rust、不依赖 WebView2 / Chromium 打印，三平台行为一致。
+`src/lib/export/pdfPreview/` 是唯一的 PDF 预览与导出链路：纯 TS 布局（系统字体子集化由 Rust `fonts.rs` 协助），不依赖 WebView2 / Chromium 打印，三平台行为一致。
 
 ```
 markdown ─ unified(runSync) ─ mdast
@@ -145,8 +128,6 @@ markdown ─ unified(runSync) ─ mdast
 - **新增暗色规则要两处同步**：editor 走 `_editor-dark.scss` 的 `:is(.dark .velo-editor, .velo-editor.dark)`（Vue 控制 `<html class="dark">`），export 走 `exportStyles.scss` 的 `@media (prefers-color-scheme: dark)`（**自写副本，不 forward `_editor-dark.scss`**，导出 HTML 无 `.velo-editor.dark` 依赖）。两套语义不等价：导出只跟系统暗色偏好走，不能跟应用内 toggle 走。
 - **图片导出的配色要按 app `darkMode` 强制**：渲染 iframe 里媒体查询只认**系统**主题，app 亮 + 系统暗会导出与编辑器不一致的暗图。`buildExportHtml` 加 `forceColorScheme` 选项把 `@media (prefers-color-scheme: dark)` 改写成 `@media all` / `@media not all`（仅图片导出传）；HTML / PDF / DOCX 路径不受影响（PDF 另有 `@media print` 强制 light）。
 - **图片导出选前端原生渲染而非 Rust 截图**：Rust 离屏窗口 + CapturePreview 只支持 Windows、走 UI 线程卡编辑器、约 10s，三条都不满足诉求。前端隐藏 iframe 原生渲染 export HTML（与编辑器同源 SCSS，像素级一致）+ foreignObject + canvas，纯 Web API 跨平台、异步不卡、实测整篇 ~240ms。**两条降采样弯路留作踩坑**：① `SetRasterizationScale` 被系统 DPI 锁死、只能拉高不能调低；② CSS transform scale 整体缩小会让居中 body（`.velo-editor` `margin:0 auto`）比捕获区宽、右侧被 `overflow:hidden` 裁掉。前端方案不缩放宽度（iframe 恒 880），右侧永不裁；超长靠自适应倍率适配引擎 canvas 上限（见红线）。
-- **Windows PDF 必须开 `SetShouldPrintBackgrounds(true)`**：WebView2 `ICoreWebView2_7::PrintToPdf` 默认 `ShouldPrintBackgrounds=false`，不打印任何 `background-color` / `background-image`（alert `::before` SVG 图标、shiki 代码块底色、表格条纹、暗色底全丢）。`CreatePrintSettings()` 后必须调该 setter；设置失败不致命，best-effort `let _ =` 忽略。导出 task list `<li>` 挂 `class="velo-task-item"`（`exportStyles.scss` 给 `list-style:none`）去默认 disc 圆点 —— editor 侧靠 `li[data-item-type="task"]` 去圆点，导出走 native `<input type="checkbox">`，用 class 单独兜。
-- **PDF 的 HTML 不能走 data URL**：WebView2/Chromium 对 data: URL 主文档有 ~2MB 上限（`NavigateToString` 明确 2MB），而导出 HTML 内联字体后远超此限（改按需内联前是 ~5.2MB b64），`Navigate` 直接返回 `0x80070057`（E_INVALIDARG），表现为「导出失败:PrintToPdf failed: Navigate: 拒绝访问」。修法：HTML 写 `app_cache_dir/velo-export/<label>.html`，用 `http://asset.localhost/<percent-encoded-path>` 导航。wry 在 Windows 上把自定义 scheme 改写成 `{scheme}://{protocol}.localhost/...`，并用 `WebResourceRequested` filter 拦截后 revert 回真实路径交给 tauri asset handler `File::open`。三处配置必须一致（config `assetProtocol.enable` + `scope: ["**"]`、CSP 含 `http://asset.localhost`、Rust 侧按 `convertFileSrc` 同构规则拼 URL），少一处就静默 403 / 拒绝访问。**排查同类问题先看报错里的 HRESULT**：`0x80070057` = E_INVALIDARG（参数超限），不是权限问题。
 - **内嵌字体按需内联 + `?url` 复用资产**：`buildFontFaceCss(fontFamily, fontMono)` 只拉取并内联实际命中的族（`?url` 复用 `_fonts.scss` 产出的 `.woff2`，运行时本地 `fetch` 转 base64 + 模块级缓存），既减少导出 HTML 体积又避免在 `htmlRenderer` chunk 里重复打包 ~5MB Base64 副本。匹配逻辑放 `fontFaceCss.ts` 内部而非复用 `utils/fontStacks.ts`：后者是 UI 层，`src/lib/export/` 是叶模块，dep-cruiser `leaf-no-upper` 禁止反向依赖。
 - **DOCX 选 `htmlToContent` 而非 mdast2docx**：后者架构更纯粹（mdast 直出、不依赖 HTML），但**丢失全部 CSS 样式**（颜色 / 底纹 / 边框 / 语法高亮全无）；`htmlToContent` 复用 Velo 已有的高质量 HTML，实测保真度最高。代价是 DOCX 质量与 `htmlRenderer` 输出强耦合 —— 改导出 HTML 的 DOM / class / CSS 会同时影响 DOCX，两类导出的样式回归要一起看。
 - **PDF 列表 marker 必须矢量绘制、尺寸按 em 固定**：`li::marker` 走主色（`_editor-lists.scss`），但**不能画成 `•` 字形** —— PDF 侧 `•` 墨迹只有 0.22em（偏小），且 Chromium 的 marker 尺寸随字体度量漂移（headless 实测 `disc` 0.359em / `circle` 0.39em / `square` 0.359em，换 Arial 后 `disc` 仅 0.297em）。所以 `layoutEngine` 的 `listItem` 分支对无序列表画 `deco`（disc 填充、circle 描边，`radius = d/2`）与 `rect`（square），直径固定 `0.32 * body`、右缘到文字 `0.55 * body`，圆心对齐首行 x-height 中线（`baseline - 0.25em`）。取值依据：主编辑器参考截图实测 11px ÷ em 34.6px ≈ 0.318em、右缘间距 0.577em。**有序列表 marker 仍走 text 算子**（`1.` / `a.` / `i.`）—— 编号要可搜索 / 可复制，宽度随位数变化，不能定宽。改 marker 尺寸时同步这两个常量，不要退回字形方案。

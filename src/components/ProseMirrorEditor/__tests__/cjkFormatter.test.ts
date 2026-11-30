@@ -71,6 +71,20 @@ describe('fullwidth punctuation', () => {
     expect(normalizeFullwidthPunctuation('1. 列表项')).toBe('1. 列表项')
     expect(normalizeFullwidthPunctuation('10. 列表项')).toBe('10. 列表项')
   })
+
+  it('protects numbered markers after heading, blockquote, list, and emphasis prefixes', () => {
+    expect(normalizeFullwidthPunctuation('# 1. 标题')).toBe('# 1. 标题')
+    expect(normalizeFullwidthPunctuation('## 1. 标题')).toBe('## 1. 标题')
+    expect(normalizeFullwidthPunctuation('### 1.2. 标题')).toBe('### 1.2. 标题')
+    expect(normalizeFullwidthPunctuation('> 1. 引用列表')).toBe('> 1. 引用列表')
+    expect(normalizeFullwidthPunctuation('> ## 1. 引用标题')).toBe('> ## 1. 引用标题')
+    expect(normalizeFullwidthPunctuation('- 1. 子项')).toBe('- 1. 子项')
+    expect(normalizeFullwidthPunctuation('- [ ] 1. 待办')).toBe('- [ ] 1. 待办')
+    expect(normalizeFullwidthPunctuation('**1. 标题**')).toBe('**1. 标题**')
+    expect(normalizeFullwidthPunctuation('## **1. 标题**')).toBe('## **1. 标题**')
+    // 句中数字后的句号仍正常转全角
+    expect(normalizeFullwidthPunctuation('结果是 1. 接下来')).toBe('结果是 1。 接下来')
+  })
 })
 
 // ============================================================

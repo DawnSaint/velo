@@ -22,6 +22,8 @@ export interface TextOp {
   kerns?: number[]
   /** 原始字符：DOM 预览与文本层调试用，PDF 绘制只用 gids */
   text: string
+  /** 斜体（预览走 font-style:italic，PDF 走 12° 倾斜文本矩阵） */
+  italic?: boolean
 }
 
 interface RectOp {
@@ -51,6 +53,8 @@ interface LineOp {
   y2: number
   color: PdfColor
   width: number
+  /** 点状虚线（<abbr> 下划线用） */
+  dotted?: boolean
 }
 
 export interface FragmentOp {
@@ -79,8 +83,10 @@ export interface DecoOp {
   fill?: PdfColor | null
   /** 描边色（kbd / 自定义边框用；无则 null） */
   stroke?: PdfColor | null
-  /** 描边宽度（同时决定下沿加粗量） */
+  /** 描边宽度 pt */
   width?: number
+  /** 底边描边宽度 pt（kbd 模拟 CSS border-bottom-width: 2px；未设则同 width） */
+  bottomWidth?: number
   radius?: number
 }
 
@@ -99,7 +105,23 @@ export interface LinkOp {
   rects: { x: number; y: number; w: number; h: number }[]
 }
 
-export type DisplayOp = TextOp | RectOp | StrokeRectOp | LineOp | FragmentOp | LinkOp | DecoOp
+/**
+ * 矢量路径算子（alert 图标等小型 SVG path，viewBox 从 (0,0) 起、y 向下）。
+ * 预览直接渲染内联 <svg><path>，PDF 侧经 svgPathToPdfOps 转矢量路径，两端同源锐利。
+ */
+export interface PathOp {
+  op: 'path'
+  x: number
+  y: number
+  w: number
+  h: number
+  viewBox: number
+  d: string
+  fill: PdfColor
+  evenOdd?: boolean
+}
+
+export type DisplayOp = TextOp | RectOp | StrokeRectOp | LineOp | FragmentOp | LinkOp | DecoOp | PathOp
 
 export interface PdfPage {
   ops: DisplayOp[]

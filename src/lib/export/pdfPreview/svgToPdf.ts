@@ -92,10 +92,15 @@ function arcToCubic(
       cos * x - sin * y + cxp0,
       sin * x + cos * y + cyp0,
     ]
+    // 切线向量只做旋转，不能叠加圆心平移 (cxp0, cyp0)，否则控制点整体偏移飞出
+    const rotVec = (x: number, y: number) => [
+      cos * x - sin * y,
+      sin * x + cos * y,
+    ]
     const e0 = p(rxx * Math.cos(a0), ryy * Math.sin(a0))
     const e1 = p(rxx * Math.cos(a1), ryy * Math.sin(a1))
-    const d0 = p(-rxx * t * Math.sin(a0), ryy * t * Math.cos(a0))
-    const d1 = p(rxx * t * Math.sin(a1), -ryy * t * Math.cos(a1))
+    const d0 = rotVec(-rxx * t * Math.sin(a0), ryy * t * Math.cos(a0))
+    const d1 = rotVec(rxx * t * Math.sin(a1), -ryy * t * Math.cos(a1))
     segments.push([
       e0[0] + d0[0], e0[1] + d0[1],
       e1[0] + d1[0], e1[1] + d1[1],
@@ -110,7 +115,7 @@ interface Coord { fx: (x: number) => number; fy: (y: number) => number }
 /** d 属性 → PDF 路径算子（不含 fill/stroke 结束符），所有 y 已经翻转。 */
 function pathOps(d: string, c: Coord): string {
   const tokens = d.match(/[A-Za-z]|[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g) ?? []
-  let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0
+  let i = 0, cmd = '', prevCmd = '', x = 0, y = 0, sx = 0, sy = 0, cpx = 0, cpy = 0
   let out = ''
   const num = () => Number(tokens[i++])
   const abs = (cc: string, nx: number, ny: number): [number, number] =>
@@ -119,7 +124,8 @@ function pathOps(d: string, c: Coord): string {
   while (i < tokens.length) {
     if (/[A-Za-z]/.test(tokens[i])) cmd = tokens[i++]
     const cc = cmd
-    switch (cc.toUpperCase()) {
+    const upper = cc.toUpperCase()
+    switch (upper) {
       case 'M': {
         const [nx, ny] = abs(cc, num(), num()); x = nx; y = ny; sx = x; sy = y
         out += `${P(x, y)} m `
@@ -134,7 +140,17 @@ function pathOps(d: string, c: Coord): string {
         const [d1, d2] = abs(cc, num(), num())
         const [nx, ny] = abs(cc, num(), num())
         out += `${P(a, b)} ${P(d1, d2)} ${P(nx, ny)} c `
-        x = nx; y = ny
+        cpx = d1; cpy = d2; x = nx; y = ny
+        break
+      }
+      case 'S': {
+        const isC = prevCmd === 'C' || prevCmd === 'S'
+        const a = isC ? 2 * x - cpx : x
+        const b = isC ? 2 * y - cpy : y
+        const [d1, d2] = abs(cc, num(), num())
+        const [nx, ny] = abs(cc, num(), num())
+        out += `${P(a, b)} ${P(d1, d2)} ${P(nx, ny)} c `
+        cpx = d1; cpy = d2; x = nx; y = ny
         break
       }
       case 'A': {
@@ -150,8 +166,14 @@ function pathOps(d: string, c: Coord): string {
       case 'Z': out += 'h '; x = sx; y = sy; break
       default: i++ // 未知命令：跳过一个 token，避免死循环
     }
+    prevCmd = upper
   }
   return out
+}
+
+/** 单个 SVG path d（viewBox 从 (0,0) 起、高 viewBoxH）→ y 向上 PDF 路径算子。 */
+export function svgPathToPdfOps(d: string, viewBoxH: number): string {
+  return pathOps(d, { fx: x => x, fy: y => viewBoxH - y })
 }
 
 /** 圆角矩形，直接在翻转后的坐标系里画（T = 上边，B = 下边）。 */

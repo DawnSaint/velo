@@ -33,13 +33,27 @@ export function normalizeFullwidthAlphanumeric(text: string): string {
   return result
 }
 
-/** 检查 dotPos 处的句点是否为有序列表标记（1. 2. 等）。 */
+/** 允许出现在编号标记（1. / 1.2.）之前的行首 Markdown 前缀（缩进 / 引用 / 标题 / 无序或任务列表 / 行内格式起符）。 */
+const NUMBERED_PREFIX_RE =
+  /^[ \t]*(?:>[ \t]*)*(?:(?:#{1,6}[ \t]+)|(?:[-*+][ \t]+(?:\[[ xX]\][ \t]+)?))?(?:\*{1,3}|_{1,3}|~~|==|\[)*$/
+
+/** 检查 dotPos 处的句点是否为有序列表或标题/块内编号标记（1. / 2. / 1.2. 等）。 */
 function isOrderedListMarker(text: string, dotPos: number): boolean {
   let i = dotPos - 1
   if (i < 0 || text[i] < '0' || text[i] > '9') return false
-  while (i >= 0 && text[i] >= '0' && text[i] <= '9') i--
-  while (i >= 0 && (text[i] === ' ' || text[i] === '\t')) i--
-  return i < 0 || text[i] === '\n'
+  while (i >= 0) {
+    if (text[i] >= '0' && text[i] <= '9') {
+      i--
+    } else if (text[i] === '.' && i > 0 && text[i - 1] >= '0' && text[i - 1] <= '9') {
+      i--
+    } else {
+      break
+    }
+  }
+  const numStart = i + 1
+  const lineStart = numStart > 0 ? text.lastIndexOf('\n', numStart - 1) + 1 : 0
+  const linePrefix = text.slice(lineStart, numStart)
+  return NUMBERED_PREFIX_RE.test(linePrefix)
 }
 
 /** 检查 pos 处的句点是否为省略号的一部分。 */

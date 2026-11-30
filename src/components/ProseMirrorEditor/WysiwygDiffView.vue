@@ -47,6 +47,7 @@ import { codeHighlightPlugin } from './nodes/CodeHighlightWidget'
 import { codeWrapPlugin } from './nodes/CodeWrapPlugin'
 import { codeLineNumberPlugin } from './nodes/CodeLineNumberWidget'
 import { findHighlight } from './findreplace/findHighlight'
+import { linkClickPlugin } from './plugins/linkClick'
 import type { Node as PMNode } from 'prosemirror-model'
 
 const props = defineProps<{
@@ -100,6 +101,8 @@ function buildPlugins(): Plugin[] {
     keymap(baseKeymap),
     // ── Viewport(须先于读取 viewport state 的 decoration 插件)──
     viewportPlugin,
+    // ── 链接点击(与只读编辑器一致:Ctrl/Cmd+点击走系统浏览器/锚点跳转,普通点击拦截防 WebView 导航)──
+    linkClickPlugin,
     // ── Code Decorations ──
     codeHighlightPlugin,
     codeWrapPlugin,

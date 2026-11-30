@@ -51,9 +51,12 @@ function findNodes(nodes: any[], blockContext: boolean, out: Found[]): void {
         break
       case 'html': {
         // preserveEmptyLine 会在每个空行处注入块级 `<br />` 占位节点，
-        // 它不是用户内容，不能光栅化成一张 700px 位图。
+        // 它不是用户内容，不能光栅化成一张 700px 位图；
+        // <details> 块由 layoutEngine 原生矢量渲染，不走位图光栅化。
         const v = String(n.value ?? '').trim()
-        if (blockContext && v && !/^<br\s*\/?>$/i.test(v)) out.push({ node: n, kind: 'raw-html' })
+        if (blockContext && v && !/^<br\s*\/?>$/i.test(v) && !/^<\/?details\b/i.test(v)) {
+          out.push({ node: n, kind: 'raw-html' })
+        }
         break
       }
       default: break

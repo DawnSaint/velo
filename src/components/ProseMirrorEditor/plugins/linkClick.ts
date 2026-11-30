@@ -175,9 +175,10 @@ function handleLinkClick(view: EditorView, event: MouseEvent): boolean {
     return true
   }
 
-  // 普通点击 → 进入 inline source edit(阅读模式下不展开,保持渲染态)
-  if (!view.editable) return false
+  // 普通点击 → 进入 inline source edit(阅读模式 / 只读 diff 视图下不展开,
+  // 但必须 preventDefault 阻止 Tauri WebView 原生导航替换整个窗口)
   event.preventDefault()
+  if (!view.editable) return true
   startLinkEdit(view, event)
   return true
 }

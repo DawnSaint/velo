@@ -6,7 +6,7 @@
 // 不重新渲染 KaTeX / mermaid / shiki / 图片。全部在前端完成，不依赖 WebView2。
 
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue'
-import { Loader2 } from '@lucide/vue'
+import { Loader2, Minus, Plus } from '@lucide/vue'
 import { useDocumentStore } from '@/stores/document'
 import { useEditorStore } from '@/stores/editor'
 import { useExportStore } from '@/stores/export'
@@ -32,8 +32,8 @@ const open = () => exportStore.previewOpen
 const engine = ref<Engine | null>(null)
 const build = ref<PdfBuild | null>(null)
 const doc = ref<PdfDocument | null>(null)
+const canvasRef = ref<HTMLElement | null>(null)
 const pagesRef = ref<HTMLElement | null>(null)
-const loading = ref(false)
 const exporting = ref(false)
 const errorText = ref('')
 const buildMs = ref(0)
@@ -66,8 +66,39 @@ const paperSize = computed({
   set: (v: string) => { opts.paperSize = v as PdfPaperSize },
 })
 
-/** 预览固定 1 倍（无缩放控件；画布容器宽度足够 A4 展示）。 */
-const PREVIEW_SCALE = 1
+/** 预览视图缩放范围与步进（与页面字号 / 纸张大小正交，仅缩放画布视图）。 */
+const MIN_ZOOM = 0.25
+const MAX_ZOOM = 3
+const DEFAULT_ZOOM = 1
+const PAGE_GAP = 24
+const REDRAW_DEBOUNCE_MS = 120
+
+const zoom = ref(DEFAULT_ZOOM)
+/** 当前 pagesRef 中已按此倍率渲染出 DOM；交互期靠 CSS scale(zoom / renderedScale) 零延迟跟随，停顿后重绘回矢量锐利。 */
+const renderedScale = ref(DEFAULT_ZOOM)
+const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
+
+const stageSizerStyle = computed(() => {
+  const d = doc.value
+  if (!d || d.pages.length === 0) return {}
+  const n = d.pages.length
+  return {
+    width: `${d.pageWidth * zoom.value}px`,
+    height: `${(n * d.pageHeight + Math.max(0, n - 1) * PAGE_GAP) * zoom.value}px`,
+  }
+})
+
+const pagesStyle = computed(() => {
+  const ratio = zoom.value / renderedScale.value
+  const style: Record<string, string> = {
+    gap: `${PAGE_GAP * renderedScale.value}px`,
+  }
+  if (Math.abs(ratio - 1) > 0.0005) {
+    style.transform = `scale(${ratio})`
+    style.transformOrigin = '0 0'
+  }
+  return style
+})
 
 const pageCount = () => doc.value?.pages.length ?? 0
 const warnCount = () => (doc.value?.warnings.length ?? 0) + (doc.value?.missingGlyphs.length ?? 0)
@@ -151,18 +182,98 @@ function scheduleDraw() {
   raf = requestAnimationFrame(() => { raf = 0; void draw() })
 }
 
+let zoomRedrawTimer: ReturnType<typeof setTimeout> | null = null
+function scheduleZoomRedraw() {
+  if (zoomRedrawTimer) clearTimeout(zoomRedrawTimer)
+  zoomRedrawTimer = setTimeout(() => {
+    zoomRedrawTimer = null
+    if (!open() || !doc.value) return
+    if (Math.abs(zoom.value - renderedScale.value) <= 0.0005) return
+    scheduleDraw()
+  }, REDRAW_DEBOUNCE_MS)
+}
+
+/** 以视口内 (clientX, clientY)（缺省为画布中心）为锚点缩放：锚点下的页面内容尽量保持原地不动。 */
+function setZoom(target: number, clientX?: number, clientY?: number) {
+  const oldZoom = zoom.value
+  const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(target.toFixed(4))))
+  if (Math.abs(nextZoom - oldZoom) < 0.0001) return
+
+  const canvas = canvasRef.value
+  const d = doc.value
+
+  if (!canvas || !d) {
+    zoom.value = nextZoom
+    scheduleZoomRedraw()
+    return
+  }
+
+  const canvasRect = canvas.getBoundingClientRect()
+  const cx = clientX ?? (canvasRect.left + canvasRect.width / 2)
+  const cy = clientY ?? (canvasRect.top + canvasRect.height / 2)
+  const viewX = cx - canvasRect.left
+  const viewY = cy - canvasRect.top
+
+  const cs = getComputedStyle(canvas)
+  const padLeft = parseFloat(cs.paddingLeft) || 0
+  const padRight = parseFloat(cs.paddingRight) || 0
+  const padTop = parseFloat(cs.paddingTop) || 0
+  const innerW = canvas.clientWidth - padLeft - padRight
+  const oldSizerLeft = padLeft + Math.max(0, (innerW - d.pageWidth * oldZoom) / 2)
+  const anchorX = canvas.scrollLeft + viewX - oldSizerLeft
+  const anchorY = canvas.scrollTop + viewY - padTop
+  const k = nextZoom / oldZoom
+
+  zoom.value = nextZoom
+  scheduleZoomRedraw()
+
+  void nextTick(() => {
+    const curInnerW = canvas.clientWidth - padLeft - padRight
+    const newSizerLeft = padLeft + Math.max(0, (curInnerW - d.pageWidth * nextZoom) / 2)
+    canvas.scrollLeft = Math.max(0, newSizerLeft + anchorX * k - viewX)
+    canvas.scrollTop = Math.max(0, padTop + anchorY * k - viewY)
+  })
+}
+
+function zoomIn() {
+  setZoom((Math.floor(zoom.value * 10 + 1e-6) + 1) / 10)
+}
+
+function zoomOut() {
+  setZoom((Math.ceil(zoom.value * 10 - 1e-6) - 1) / 10)
+}
+
+function resetZoom() {
+  setZoom(DEFAULT_ZOOM)
+}
+
+function onWheel(e: WheelEvent) {
+  if (!(e.ctrlKey || e.metaKey)) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (!doc.value) return
+  let dy = e.deltaY
+  if (e.deltaMode === 1) dy *= 16
+  else if (e.deltaMode === 2) dy *= 320
+  const factor = Math.exp(-dy * 0.0015)
+  const canvas = canvasRef.value
+  const inCanvas = Boolean(canvas && e.target instanceof Node && canvas.contains(e.target))
+  setZoom(zoom.value * factor, inCanvas ? e.clientX : undefined, inCanvas ? e.clientY : undefined)
+}
+
 async function draw() {
   const mod = engine.value
   const d = doc.value
   if (!mod || !d || !pagesRef.value) return
   await nextTick()
-  renderMs.value = mod.renderAllPages(pagesRef.value, d, PREVIEW_SCALE)
+  const targetScale = zoom.value
+  renderMs.value = mod.renderAllPages(pagesRef.value, d, targetScale)
+  renderedScale.value = targetScale
 }
 
 async function rebuild() {
   const mod = engine.value
   if (!mod || !open()) return
-  loading.value = true
   errorText.value = ''
   try {
     const b = await mod.buildPdf(source(), opts)
@@ -174,8 +285,6 @@ async function rebuild() {
   } catch (e) {
     errorText.value = formatError(e)
     console.error('PDF 预览构建失败', e)
-  } finally {
-    loading.value = false
   }
 }
 
@@ -213,21 +322,42 @@ watch(() => [editorStore.fontFamily, editorStore.fontMono], () => {
 })
 
 watch(() => exportStore.previewOpen, async (v) => {
-  if (!v) return
+  if (!v) {
+    if (zoomRedrawTimer) { clearTimeout(zoomRedrawTimer); zoomRedrawTimer = null }
+    return
+  }
+  zoom.value = DEFAULT_ZOOM
+  renderedScale.value = DEFAULT_ZOOM
   await ensureEngine()
   await rebuild()
 })
 
 function onKeydown(e: KeyboardEvent) {
-  if (!open() || e.key !== 'Escape') return
-  e.preventDefault(); e.stopPropagation()
-  exportStore.closePdfPreview()
+  if (!open()) return
+  if (e.key === 'Escape') {
+    e.preventDefault(); e.stopPropagation()
+    exportStore.closePdfPreview()
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+    if (e.code === 'Equal' || e.key === '+' || e.key === '=') {
+      e.preventDefault(); e.stopPropagation()
+      zoomIn()
+    } else if (e.code === 'Minus' || e.key === '-') {
+      e.preventDefault(); e.stopPropagation()
+      zoomOut()
+    } else if (e.code === 'Digit0' || e.key === '0') {
+      e.preventDefault(); e.stopPropagation()
+      resetZoom()
+    }
+  }
 }
 
 onMounted(() => document.addEventListener('keydown', onKeydown, true))
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown, true)
   if (contentTimer) clearTimeout(contentTimer)
+  if (zoomRedrawTimer) clearTimeout(zoomRedrawTimer)
   if (raf) cancelAnimationFrame(raf)
 })
 
@@ -273,6 +403,7 @@ async function doExport() {
         v-if="open()"
         class="fixed inset-0 z-[1400] flex items-center justify-center bg-black/30 pt-9.5 dark:bg-black/60"
         @click.self="exportStore.closePdfPreview()"
+        @wheel="onWheel"
       >
         <div
           class="flex h-[94%] w-[min(1440px,96vw)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-3)] shadow-[var(--shadow-popover)]"
@@ -290,8 +421,39 @@ async function doExport() {
               构建 {{ buildMs.toFixed(0) }}ms · 重排 {{ layoutMs.toFixed(1) }}ms · 绘制 {{ renderMs.toFixed(1) }}ms
             </span>
             <span v-if="warnCount()" class="text-xs text-amber-600 dark:text-amber-400">{{ warnCount() }} 项降级</span>
-            <span v-if="loading" class="text-xs text-[var(--chrome-accent-blue)]">重排中…</span>
             <div class="ml-auto flex items-center gap-3">
+              <div class="flex items-center rounded-lg border border-[var(--surface-border)] bg-[var(--surface-2)]/60 p-0.5">
+                <button
+                  type="button"
+                  :disabled="!doc || zoom <= MIN_ZOOM"
+                  title="缩小 (Ctrl + 滚轮 / Ctrl -)"
+                  aria-label="缩小预览"
+                  class="flex h-7 w-7 items-center justify-center rounded-md text-[var(--chrome-text-primary)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                  @click="zoomOut"
+                >
+                  <Minus class="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  :disabled="!doc"
+                  title="重置为 100% (Ctrl 0)"
+                  aria-label="重置预览缩放"
+                  class="h-7 min-w-[46px] rounded-md px-1.5 text-center text-xs tabular-nums text-[var(--chrome-text-primary)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                  @click="resetZoom"
+                >
+                  {{ zoomPercent }}
+                </button>
+                <button
+                  type="button"
+                  :disabled="!doc || zoom >= MAX_ZOOM"
+                  title="放大 (Ctrl + 滚轮 / Ctrl +)"
+                  aria-label="放大预览"
+                  class="flex h-7 w-7 items-center justify-center rounded-md text-[var(--chrome-text-primary)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+                  @click="zoomIn"
+                >
+                  <Plus class="h-3.5 w-3.5" />
+                </button>
+              </div>
               <button
                 type="button"
                 :disabled="exporting"
@@ -461,8 +623,10 @@ async function doExport() {
             </aside>
 
             <!-- 分页画布 -->
-            <main class="min-w-0 flex-1 overflow-auto bg-[var(--surface-2)] p-6">
-              <div ref="pagesRef" class="mx-auto flex w-max flex-col items-center gap-6" />
+            <main ref="canvasRef" class="min-w-0 flex-1 overflow-auto bg-[var(--surface-2)] p-6">
+              <div class="mx-auto" :style="stageSizerStyle">
+                <div ref="pagesRef" class="flex w-max flex-col items-center" :style="pagesStyle" />
+              </div>
             </main>
           </div>
         </div>

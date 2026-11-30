@@ -79,12 +79,18 @@ describe('行内自写 HTML 标签', () => {
       expect(d.fill).toBeTruthy()
       expect(d.stroke).toBeTruthy()
       expect(d.radius).toBeGreaterThan(0)
+      expect(d.bottomWidth).toBeGreaterThan(d.width ?? 0)
     }
+    // 相邻 <kbd>Mod</kbd>+<kbd>B</kbd> 的底衬框不能重叠，需为 "+" 留出间距
+    expect(kbds[0].x + kbds[0].w).toBeLessThan(kbds[1].x)
     // mark：只有底色、无边框
     const mark = decos[4]
     expect(mark.fill).toBeTruthy()
     expect(mark.stroke ?? null).toBeNull()
-    const texts = ops.filter((o): o is TextOp => o.op === 'text').map(o => o.text)
+    const textOps = ops.filter((o): o is TextOp => o.op === 'text')
+    const modOp = textOps.find(o => o.text === 'Mod')
+    expect(modOp?.font).toBe('mono')
+    const texts = textOps.map(o => o.text)
     expect(texts).toContain('Mod')
     expect(texts).toContain('B')
   })
@@ -112,5 +118,22 @@ describe('行内自写 HTML 标签', () => {
     const { doc } = await build()
     const bytes = await serializePdf(doc)
     expect(bytes.length).toBeGreaterThan(1000)
+  }, 60_000)
+
+  it('abbr 产出点状下划线、details 产出矢量折叠框、斜体设置 italic 标记', async () => {
+    const src = {
+      content: [
+        '*斜体* 与 <abbr title="Cascading Style Sheets">CSS</abbr>。',
+        '',
+        '<details><summary>点击展开</summary>内容</details>',
+      ].join('\n'),
+      currentFilePath: null, lightTheme: 'vitesse-light', darkTheme: 'vitesse-dark',
+    }
+    const { doc } = await buildPdf(src, DEFAULT_PDF_LAYOUT_OPTIONS)
+    const allOps = doc.pages.flatMap(p => p.ops)
+    expect(allOps.some(o => o.op === 'text' && o.text.includes('斜体') && o.italic === true)).toBe(true)
+    expect(allOps.some(o => o.op === 'line' && o.dotted === true)).toBe(true)
+    expect(allOps.some(o => o.op === 'path' && o.d.includes('M4.5 2.5'))).toBe(true)
+    expect(allOps.some(o => o.op === 'text' && o.text === '点击展开')).toBe(true)
   }, 60_000)
 })

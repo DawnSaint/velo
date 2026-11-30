@@ -200,9 +200,10 @@ export function renderPageDom(doc: PdfDocument, index: number, scale: number): H
       case 'text': {
         if (!op.text) break
         const pf = previewFontStyle(op.font)
+        const fontStyle = op.italic ? 'italic' : pf.style
         const span = el('span',
           `position:absolute;left:${op.x * s}px;top:${(op.y - op.size * 0.82) * s}px;`
-          + `font-family:'${pf.family}',sans-serif;font-weight:${pf.weight};font-style:${pf.style};`
+          + `font-family:'${pf.family}',sans-serif;font-weight:${pf.weight};font-style:${fontStyle};`
           + `font-size:${op.size * s}px;line-height:1;color:${op.color};white-space:pre;`)
         span.textContent = op.text
         root.appendChild(span)
@@ -220,13 +221,19 @@ export function renderPageDom(doc: PdfDocument, index: number, scale: number): H
       }
       case 'deco': {
         // 自写 HTML 标签底衬（kbd / mark / sub / sup / 自定义标签）
-        const radius = Math.min(op.radius ?? 3, (op.w * s) / 2, (op.h * s) / 2)
+        const radius = Math.min((op.radius ?? 3) * s, (op.w * s) / 2, (op.h * s) / 2)
         const parts = [
           `position:absolute;left:${op.x * s}px;top:${op.y * s}px;width:${op.w * s}px;height:${op.h * s}px;`,
-          `border-radius:${radius * s}px;box-sizing:border-box;`,
+          `border-radius:${radius}px;box-sizing:border-box;`,
         ]
         if (op.fill) parts.push(`background:${op.fill};`)
-        if (op.stroke) parts.push(`border:${Math.max(0.5, (op.width ?? 1) * s)}px solid ${op.stroke};`)
+        if (op.stroke) {
+          const bw = Math.max(0.5, (op.width ?? 1) * s)
+          parts.push(`border:${bw}px solid ${op.stroke};`)
+          if (op.bottomWidth && op.bottomWidth > (op.width ?? 1)) {
+            parts.push(`border-bottom-width:${Math.max(1, op.bottomWidth * s)}px;`)
+          }
+        }
         root.appendChild(el('div', parts.join('')))
         break
       }
@@ -236,8 +243,23 @@ export function renderPageDom(doc: PdfDocument, index: number, scale: number): H
         ln.setAttribute('x2', String(op.x2 * s)); ln.setAttribute('y2', String(op.y2 * s))
         ln.setAttribute('stroke', op.color)
         ln.setAttribute('stroke-width', String(Math.max(0.5, op.width * s)))
+        if (op.dotted) ln.setAttribute('stroke-dasharray', `${num(1.2 * s)} ${num(1.5 * s)}`)
         svg.appendChild(ln)
         lineCount++
+        break
+      }
+      case 'path': {
+        const iconSvg = document.createElementNS(SVG_NS, 'svg')
+        iconSvg.setAttribute('width', num(op.w * s))
+        iconSvg.setAttribute('height', num(op.h * s))
+        iconSvg.setAttribute('viewBox', `0 0 ${op.viewBox} ${op.viewBox}`)
+        iconSvg.setAttribute('style', `position:absolute;left:${op.x * s}px;top:${op.y * s}px;pointer-events:none`)
+        const path = document.createElementNS(SVG_NS, 'path')
+        path.setAttribute('d', op.d)
+        path.setAttribute('fill', op.fill)
+        if (op.evenOdd) path.setAttribute('fill-rule', 'evenodd')
+        iconSvg.appendChild(path)
+        root.appendChild(iconSvg)
         break
       }
       case 'fragment': {

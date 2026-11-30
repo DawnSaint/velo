@@ -14,7 +14,8 @@ import { get as emojiGet, has as emojiHas } from 'node-emoji'
 import { renderCodeBlockHtml } from '../shikiHtml'
 import type { FragmentBuild } from './fragmentBuilder'
 import {
-  ALERT_COLORS, drainMissingGlyphs, encodeMixed, glyph, layoutGeometry,
+  ALERT_COLORS, ALERT_COLORS_DARK, ALERT_ICONS, ALERT_LABELS,
+  drainMissingGlyphs, encodeMixed, glyph, layoutGeometry,
   measureMixed, resetMissingGlyphs, segmentGraphemes, tokensOf, type Tokens,
 } from './tokens'
 import type {
@@ -39,6 +40,8 @@ export interface Run {
   hexDark?: string
   bgKey?: keyof Tokens
   strike?: boolean
+  /** 斜体（*em* / _em_） */
+  italic?: boolean
   /**
    * 自写 HTML 行内标签的底衬样式（kbd / mark / sub / sup / abbr / 自定义标签）。
    * 与 inlineRuns 里合并出的 html 行区域同源，由 htmlInlineDeco() 生成。
@@ -52,19 +55,33 @@ export interface Run {
   uri?: string
   /** 页内锚点名 → PDF 命名目标跳转 */
   dest?: string
+  /** 行内命名目标（此 run 自身作为锚点注册到 destinations，供脚注回链 ↩ 跳回正文） */
+  anchor?: string
 }
 
 /** 自写 HTML 标签的视觉样式（值域与 SCSS / inline style 对齐，颜色由布局时按主题选）。 */
 interface DecoStyle {
-  /** 背景填充 */
+  /** 背景填充（用户 inline style 覆盖；未设则按 fillKey 查当前主题令牌） */
   fill?: string
-  /** 描边色 */
+  fillKey?: keyof Tokens
+  /** 描边色（用户 inline style 覆盖；未设则按 strokeKey 查当前主题令牌） */
   stroke?: string
+  strokeKey?: keyof Tokens
   /** 描边宽度 pt（>0 才画框） */
   strokeWidth?: number
+  /** 底边描边宽度 pt（kbd 模拟 CSS border-bottom-width: 2px） */
+  bottomWidth?: number
   radius?: number
+  /** 盒内水平内边距（相对自身字号 em；同步计入断行占位，避免与相邻字符重叠） */
+  padXEm?: number
+  /** 盒内垂直内边距（相对自身字号 em） */
+  padYEm?: number
+  /** 盒外水平呼吸间距（相对自身字号 em；仅推开相邻字符，不撑大边框盒） */
+  marginXEm?: number
   /** 相对所在行的字号缩放（sub/sup = 0.75） */
   scale?: number
+  /** 点状下划线（<abbr title="..."> 对齐 CSS text-decoration: underline dotted） */
+  dottedUnderline?: boolean
   /**
    * 相对基线的纵向偏移 em，向上为负（与 CSS `top` 同号：sup = -0.5、sub = +0.25）。
    * 引擎内部 y 向下，故绘制时按 `baseline + shiftEm * size` 换算。
@@ -75,13 +92,19 @@ interface DecoStyle {
 type FragMode = 'math' | 'mermaid' | 'image' | 'html'
 
 interface Block {
-  kind: 'para' | 'heading' | 'code' | 'table' | 'listItem' | 'quote' | 'hr' | 'toc' | 'footnote' | 'fragment' | 'spacer'
+  kind: 'para' | 'heading' | 'code' | 'table' | 'listItem' | 'quote' | 'hr' | 'toc' | 'footnote' | 'fragment' | 'spacer' | 'details'
   runs?: Run[]
+  /** 嵌套引用段落序列（保留层级深度与分段，替代扁平 runs） */
+  quoteItems?: { depth: number; runs: Run[] }[]
+  /** <details><summary> 折叠块标题 */
+  summary?: string
   codeLines?: Run[][]
   level?: number
   /** heading / footnoteDefinition 的锚点名（PDF 命名目标） */
   anchor?: string
   depth?: number
+  /** 同类列表（ol 或 ul）的独立嵌套层级，对齐 CSS `ol ol` / `ul ul` 选择器 */
+  markerDepth?: number
   ordered?: boolean
   ordinal?: number
   checked?: boolean | null
@@ -154,12 +177,13 @@ function parseAttrs(raw: string): Record<string, string> {
   return out
 }
 
-/** 用户 inline style 里的少量声明（color / background / border-radius / font-size）。 */
+/** 用户 inline style 里的少量声明（color / border-color / background / border-radius / font-size）。 */
 function parseStyleDeco(style: string): Partial<DecoStyle> {
   const d: Partial<DecoStyle> = {}
   const pick = (re: RegExp): string | undefined => re.exec(style)?.[1]?.trim()
+  const borderColor = pick(/(?:^|;)\s*border-color\s*:\s*([^;]+)/i)
   const color = pick(/(?:^|;)\s*color\s*:\s*([^;]+)/i)
-  if (color) d.stroke = color
+  if (borderColor || color) d.stroke = borderColor ?? color
   const bg = pick(/(?:^|;)\s*(?:background(?:-color)?)\s*:\s*([^;]+)/i)
   if (bg && !/^transparent$/i.test(bg)) d.fill = bg
   const br = pick(/(?:^|;)\s*border-radius\s*:\s*([\d.]+)(?:px|em|rem)?/i)
@@ -173,24 +197,35 @@ function parseStyleDeco(style: string): Partial<DecoStyle> {
 }
 
 /**
- * 单个自写标签 → 底衬样式。默认值对齐 _editor-typography.scss：
- * kbd = 等宽 + 边框 + 加粗下沿；mark = 黄底；sub/sup = 缩小 + 基线偏移；
+ * 单个自写标签 → 底衬样式。默认值对齐 _editor-typography.scss / _editor-dark.scss：
+ * kbd = 等宽 + 边框 + 加粗下沿 + 内边距；mark = 黄底；sub/sup = 缩小 + 基线偏移；
  * 自定义标签（无规则）退化为「有 inline style 才画」，避免误加装饰。
  */
-function decoOf(tag: string, attrs: Record<string, string>, t: Tokens): DecoStyle | undefined {
+function decoOf(tag: string, attrs: Record<string, string>): DecoStyle | undefined {
   const user = parseStyleDeco(attrs.style ?? '')
   switch (tag.toLowerCase()) {
-      case 'kbd': {
-        return {
-          fill: user.fill ?? t.inlineBg,
-          stroke: user.stroke ?? '#d0d7de',
-          strokeWidth: 1,
-          radius: user.radius ?? 4,
-          scale: user.scale ?? 0.85,
-        }
+    case 'kbd':
+      return {
+        fill: user.fill,
+        fillKey: 'kbdBg',
+        stroke: user.stroke,
+        strokeKey: 'kbdBorder',
+        strokeWidth: 0.75,
+        bottomWidth: 1.5,
+        radius: user.radius ?? 3,
+        scale: user.scale ?? 0.85,
+        padXEm: 0.5,
+        padYEm: 0.15,
+        marginXEm: 0.1,
       }
     case 'mark':
-      return { fill: user.fill ?? t.highlight, radius: user.radius ?? 2 }
+      return {
+        fill: user.fill,
+        fillKey: 'highlight',
+        radius: user.radius ?? 2,
+        padXEm: 0.2,
+        padYEm: 0.08,
+      }
     case 'sub':
     case 'sup': {
       // 纯缩放 + 基线偏移，没有底衬可画；deco 仅作「已处理」标记，
@@ -200,6 +235,8 @@ function decoOf(tag: string, attrs: Record<string, string>, t: Tokens): DecoStyl
       else d.shiftEm = tag.toLowerCase() === 'sub' ? 0.25 : -0.5
       return d
     }
+    case 'abbr':
+      return { dottedUnderline: true, scale: user.scale }
     default:
       // 未知标签：仅当用户给了可识别的视觉声明（底色 / 边框色 / 字号）才翻译，
       // 否则保持纯文本（与"自写样式没生效"区分开）。
@@ -221,7 +258,7 @@ function decoOf(tag: string, attrs: Record<string, string>, t: Tokens): DecoStyl
  * 完整标签再处理，否则孤立开标签会丢内容（与 htmlRenderer.mergeHtmlInlineRunsMdast
  * 同一约束）。这里复用同一份标签栈状态机思路：收齐一对标签就产出。
  */
-function htmlInlineRuns(nodes: any[], style: Partial<Run>, t: Tokens): Run[] {
+function htmlInlineRuns(nodes: any[], style: Partial<Run>): Run[] {
   // 只有真的出现过 html 节点才走标签解析；纯文本段落不要过一遍扫描。
   if (!nodes?.some((n: any) => n.type === 'html')) return []
 
@@ -248,8 +285,13 @@ function htmlInlineRuns(nodes: any[], style: Partial<Run>, t: Tokens): Run[] {
       const tag = m[1]
       const attrs = parseAttrs(m[2])
       const text = stripTags(m[0])
-      const deco = decoOf(tag, attrs, t)
-      out.push(run(text, { ...style, deco: deco ?? style.deco }))
+      const deco = decoOf(tag, attrs)
+      const isKbd = tag.toLowerCase() === 'kbd'
+      out.push(run(text, {
+        ...style,
+        ...(isKbd ? { font: 'mono', colorKey: 'kbdInk' } : {}),
+        deco: deco ?? style.deco,
+      }))
       buf = buf.slice(m.index + m[0].length)
     }
   }
@@ -270,7 +312,7 @@ function inlineRuns(nodes: any[], style: Partial<Run>, ctx: BuildCtx): Run[] {
       while (j < nodes.length && (nodes[j]?.type === 'html' || nodes[j]?.type === 'text')) j++
       const seg = nodes.slice(i, j)
       if (seg.some((s: any) => s?.type === 'html')) {
-        for (const r of htmlInlineRuns(seg, style, ctx.tokens)) {
+        for (const r of htmlInlineRuns(seg, style)) {
           // 外部传入的 bgKey（highlight）优先于标签自身底色
           out.push(style.bgKey ? run(r.text, { ...r, bgKey: style.bgKey }) : r)
         }
@@ -282,9 +324,16 @@ function inlineRuns(nodes: any[], style: Partial<Run>, ctx: BuildCtx): Run[] {
       continue
     }
     switch (n.type) {
-      case 'inlineCode': out.push(run(String(n.value ?? ''), { ...style, font: 'mono', scale: (style.scale ?? 1) * 0.88, bgKey: 'inlineBg' })); i++; continue
+      case 'inlineCode':
+        out.push(run(String(n.value ?? ''), {
+          ...style,
+          font: 'mono',
+          scale: (style.scale ?? 1) * 0.9,
+          deco: { fillKey: 'inlineBg', radius: 3, padXEm: 0.35, padYEm: 0.12, marginXEm: 0.1 },
+        }))
+        i++; continue
       case 'strong': out.push(...inlineRuns(n.children, { ...style, font: 'bold' }, ctx)); i++; continue
-      case 'emphasis': out.push(...inlineRuns(n.children, { ...style }, ctx)); i++; continue
+      case 'emphasis': out.push(...inlineRuns(n.children, { ...style, italic: true }, ctx)); i++; continue
       case 'delete': out.push(...inlineRuns(n.children, { ...style, strike: true }, ctx)); i++; continue
       case 'highlight': out.push(...inlineRuns(n.children, { ...style, bgKey: 'highlight' }, ctx)); i++; continue
       case 'link': {
@@ -329,6 +378,7 @@ function inlineRuns(nodes: any[], style: Partial<Run>, ctx: BuildCtx): Run[] {
           scale: (style.scale ?? 1) * 0.85,
           font: 'bold',
           dest: `fn-${slug}`,
+          anchor: `fnref-${slug}`,
           // .footnote-ref 是 inline-block + padding:0 2px —— 两侧各留 2px 空隙。
           padX: 2 * PX_TO_PT,
           deco: { shiftEm: -0.5 },
@@ -343,6 +393,23 @@ function inlineRuns(nodes: any[], style: Partial<Run>, ctx: BuildCtx): Run[] {
       default:
         if (Array.isArray(n.children)) out.push(...inlineRuns(n.children, style, ctx))
         i++; continue
+    }
+  }
+  return out
+}
+
+/** blockquote 内部递归提取分层段落，保留嵌套层级与段落换行（不再把多层引用拍扁成一行）。 */
+function collectQuoteItems(nodes: any[], depth: number, ctx: BuildCtx, style: Partial<Run>): { depth: number; runs: Run[] }[] {
+  const out: { depth: number; runs: Run[] }[] = []
+  for (const n of nodes ?? []) {
+    if (n.type === 'blockquote') {
+      out.push(...collectQuoteItems(n.children, depth + 1, ctx, style))
+    } else if (n.type === 'paragraph') {
+      const runs = inlineRuns(n.children, style, ctx)
+      if (runs.length) out.push({ depth, runs })
+    } else if (Array.isArray(n.children)) {
+      const runs = flattenRuns(n.children, ctx, style)
+      if (runs.length) out.push({ depth, runs })
     }
   }
   return out
@@ -403,7 +470,9 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
   const blocks: Block[] = []
   const headings: { level: number; text: string; anchor: string }[] = []
 
-  const walkList = (node: any, depth: number) => {
+  const walkList = (node: any, depth: number, olDepth = 0, ulDepth = 0) => {
+    const ordered = !!node.ordered
+    const markerDepth = ordered ? olDepth : ulDepth
     let ordinal = node.start ?? 1
     for (const item of node.children ?? []) {
       const first = (item.children ?? [])[0]
@@ -411,12 +480,12 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
       blocks.push({
         kind: 'listItem',
         runs: hasFirstPara ? inlineRuns(first.children, {}, ctx) : [],
-        depth, ordered: !!node.ordered,
-        ordinal: node.ordered ? ordinal++ : undefined,
+        depth, markerDepth, ordered,
+        ordinal: ordered ? ordinal++ : undefined,
         checked: item.checked ?? null,
       })
       for (const child of (item.children ?? []).slice(hasFirstPara ? 1 : 0)) {
-        if (child.type === 'list') walkList(child, depth + 1)
+        if (child.type === 'list') walkList(child, depth + 1, ordered ? olDepth + 1 : olDepth, ordered ? ulDepth : ulDepth + 1)
         else if (child.type === 'blockquote') blocks.push({ kind: 'quote', runs: flattenRuns(child.children, ctx, { colorKey: 'muted' }), depth: depth + 1 })
         else if (child.type === 'paragraph') blocks.push({ kind: 'para', runs: inlineRuns(child.children, {}, ctx), depth: depth + 1 })
         else void walkNode(child)
@@ -464,10 +533,11 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
         if (id) blocks.push({ kind: 'fragment', fragId: id, fragMode: 'math' })
         break
       }
-      case 'blockquote': blocks.push({ kind: 'quote', runs: flattenRuns(node.children, ctx, { colorKey: 'muted' }) }); break
+      case 'blockquote': blocks.push({ kind: 'quote', quoteItems: collectQuoteItems(node.children, 1, ctx, { colorKey: 'muted' }) }); break
       case 'alert': {
         const variant = String(node.variant ?? 'note').toLowerCase()
-        blocks.push({ kind: 'quote', variant, label: variant.toUpperCase(), runs: flattenRuns(node.children, ctx) })
+        const label = ALERT_LABELS[variant] ?? (variant ? variant[0].toUpperCase() + variant.slice(1) : 'Note')
+        blocks.push({ kind: 'quote', variant, label, runs: flattenRuns(node.children, ctx) })
         break
       }
       case 'list': walkList(node, 0); break
@@ -479,10 +549,18 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
       }
       case 'thematicBreak': blocks.push({ kind: 'hr' }); break
       case 'html': {
+        const raw = String(node.value ?? '').trim()
+        if (/^<details\b/i.test(raw)) {
+          const sumMatch = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(raw)
+          const summary = stripTags(sumMatch ? sumMatch[1] : raw).trim() || 'Details'
+          blocks.push({ kind: 'details', summary })
+          break
+        }
+        if (/^<\/details>$/i.test(raw)) break
         const id = fb.byNode.get(node as object)
         if (id) blocks.push({ kind: 'fragment', fragId: id, fragMode: 'html' })
         else {
-          const t = stripTags(String(node.value ?? ''))
+          const t = stripTags(raw)
           if (t.trim()) blocks.push({ kind: 'para', runs: [run(t, { colorKey: 'muted' })] })
         }
         break
@@ -508,25 +586,39 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
 
 // ---- 断行 / 分页 --------------------------------------------------------------
 
-interface Piece { run: Run; text: string; w: number; frag: boolean; h: number; padX?: number }
+interface Piece { run: Run; text: string; w: number; frag: boolean; h: number; padX?: number; padR?: number }
 interface Line { pieces: Piece[]; w: number; fragH: number }
 function runColor(r: Run, t: Tokens, dark: boolean): string {
   if (r.hex) return dark ? (r.hexDark ?? r.hex) : r.hex
   return t[r.colorKey ?? 'ink'] ?? t.ink
 }
 
+/** run 级水平单侧占位（pt）：显式 padX + deco 盒内 padding 与盒外 margin。 */
+function runPadX(r: Run, size: number): number {
+  const decoPad = r.deco?.padXEm !== undefined ? size * (r.deco.padXEm + (r.deco.marginXEm ?? 0)) : 0
+  return (r.padX ?? 0) + decoPad
+}
+
 /** 自写 HTML 标签的底衬算子（kbd / mark / 自定义标签）。画在文字下层。 */
-function decoOp(x: number, baseline: number, w: number, size: number, d: NonNullable<Run['deco']>, shiftEm = 0): DisplayOp {
-  const padX = size * 0.35
+function decoOp(x: number, baseline: number, w: number, size: number, d: NonNullable<Run['deco']>, t: Tokens, shiftEm = 0): DisplayOp {
+  const padX = d.padXEm !== undefined ? size * d.padXEm : size * 0.35
+  const padY = d.padYEm !== undefined ? size * d.padYEm : size * 0.14
+  const sw = d.strokeWidth ?? 1
+  const bw = d.bottomWidth ?? sw
+  const fill = d.fill ?? (d.fillKey ? t[d.fillKey] : null)
+  const stroke = d.stroke ?? (d.strokeKey ? t[d.strokeKey] : null)
+  const borderTop = stroke ? sw : 0
+  const borderBottom = stroke ? bw : 0
   return {
     op: 'deco',
     x: x - padX,
-    y: baseline + shiftEm * size - size * 0.95,
+    y: baseline + shiftEm * size - size * 0.82 - padY - borderTop,
     w: w + padX * 2,
-    h: size * 1.28,
-    fill: d.fill ?? null,
-    stroke: d.stroke ?? null,
-    width: d.strokeWidth ?? 1,
+    h: size + padY * 2 + borderTop + borderBottom,
+    fill,
+    stroke,
+    width: sw,
+    ...(d.bottomWidth !== undefined ? { bottomWidth: d.bottomWidth } : {}),
     radius: d.radius ?? 3,
   }
 }
@@ -550,10 +642,12 @@ function wrap(runs: Run[], maxW: number, base: number, opts: WrapOpts = {}): Lin
   // 0.5pt 容差：正好填满一行时浮点误差（504.58000000000004 > 504.58）
   // 会把已经排好的前缀单独挤成一行，视觉上出现「Markdown」孤字行。
   const EPS = 0.5
-  const pushRaw = (r: Run, text: string, w: number, padX = 0) => {
+  const pushRaw = (r: Run, text: string, w: number, padX = 0, padR = 0): { piece: Piece; line: Line } => {
     if (cur.w + w > maxW + EPS && cur.pieces.length) flush()
-    cur.pieces.push({ run: r, text, w, frag: false, h: 0, padX })
+    const piece: Piece = { run: r, text, w, frag: false, h: 0, padX, padR }
+    cur.pieces.push(piece)
     cur.w += w
+    return { piece, line: cur }
   }
 
   for (const r of runs) {
@@ -568,13 +662,15 @@ function wrap(runs: Run[], maxW: number, base: number, opts: WrapOpts = {}): Lin
     }
     const size = base * r.scale * (r.deco?.scale ?? 1)
     const chunks = r.text.match(/\s+|[^\s]+/g) ?? []
-    // run 级内边距：整段只加一次（首块携带 2*padX 的宽度与左侧 padX 偏移）。
-    const pad = r.padX ?? 0
+    // run 级内边距：首块加左侧 pad，末块加右侧 pad（单块 run 则左右都在同一块上），
+    // 保证含空格的行内代码（如 `- [ ]`）首尾各有一次完整内边距。
+    const pad = runPadX(r, size)
     let firstChunk = true
+    const pushed: { piece: Piece; line: Line }[] = []
     const pushRun = (text: string, w: number) => {
       const head = firstChunk
       firstChunk = false
-      pushRaw(r, text, w + (head ? pad * 2 : 0), head ? pad : 0)
+      pushed.push(pushRaw(r, text, w + (head ? pad : 0), head ? pad : 0, 0))
     }
     for (const chunk of chunks) {
       const cw = measureMixed(chunk, r.font, size)
@@ -617,6 +713,12 @@ function wrap(runs: Run[], maxW: number, base: number, opts: WrapOpts = {}): Lin
       }
       if (buf) pushRun(buf, bw)
     }
+    const last = pushed[pushed.length - 1]
+    if (pad > 0 && last) {
+      last.piece.padR = pad
+      last.piece.w += pad
+      last.line.w += pad
+    }
   }
   if (cur.pieces.length) lines.push(cur)
   return lines
@@ -647,6 +749,8 @@ class Painter {
   dests: PdfDestinations = {}
   /** 同名目标的重复定义（mdast 里 heading / 脚注 label 重名） */
   private dupTargets = new Set<string>()
+  /** 仅作兜底注册的目标（可被后续真实锚点覆盖） */
+  private fallbackDests = new Set<string>()
   constructor(
     readonly geo: ReturnType<typeof layoutGeometry>,
     readonly t: Tokens,
@@ -662,10 +766,17 @@ class Painter {
     if (this.y + h > this.bottom() && this.y > this.geo.marginTop) this.newPage()
   }
 
-  /** 注册命名目标；重名只记第一次（PDF 名称必须唯一）。 */
-  addDest(name: string, x: number, y: number): void {
+  /** 注册命名目标；重名只记第一次（PDF 名称必须唯一），但真实锚点可覆盖 fallback 兜底值。 */
+  addDest(name: string, x: number, y: number, fallback = false): void {
     if (!name) return
-    if (this.dests[name]) { this.dupTargets.add(name); return }
+    if (this.dests[name]) {
+      if (fallback || !this.fallbackDests.has(name)) {
+        this.dupTargets.add(name)
+        return
+      }
+    }
+    if (fallback) this.fallbackDests.add(name)
+    else this.fallbackDests.delete(name)
     // 页索引在 finish() 统一 +1（此刻 cur 还没入 pages）。
     this.dests[name] = { page: this.pages.length + 1, x, y }
   }
@@ -693,11 +804,13 @@ class Painter {
   text(x: number, baseline: number, text: string, r: Run, size: number): void {
     const color = runColor(r, this.t, this.opts.dark)
     const startX = x
+    if (r.anchor) this.addDest(r.anchor, startX, baseline - size)
     let spanUnits = 0
     for (const g of encodeMixed(text, r.font)) {
       const op: TextOp = {
         op: 'text', x, y: baseline, size, color, font: g.font, gids: g.gids,
         ...(g.kerns ? { kerns: g.kerns } : {}),
+        ...(r.italic ? { italic: true } : {}),
         text: g.text,
       }
       this.cur.ops.push(op)
@@ -736,19 +849,31 @@ class Painter {
       }
     }
     // 两遍绘制：先画整行所有片段的底色/底衬（bgKey / deco），再画前景文字/片段，
-    // 避免相邻片段的 `x - 1` 扩展背景矩形盖住前一片段末字（如行内代码 `AV / To` 里 V、/ 右缘被遮）。
+    // 避免相邻片段的扩展背景矩形盖住前一片段末字；同 run 连续片段合并成一整块底衬。
     let bgX = x0
-    for (const p of line.pieces) {
+    for (let i = 0; i < line.pieces.length; i++) {
+      const p = line.pieces[i]
       if (!p.frag) {
         const pSize = base * p.run.scale * (p.run.deco?.scale ?? 1)
-        const padX = p.padX ?? 0
-        const textW = p.w - padX * 2
+        const padL = p.padX ?? 0
+        const padR = p.padR ?? 0
+        const textW = p.w - padL - padR
         if (p.run.bgKey) {
-          this.cur.ops.push({ op: 'rect', x: bgX + padX - 1, y: baseline - pSize * 1.02, w: textW + 2, h: pSize * 1.3, fill: this.t[p.run.bgKey] ?? this.t.inlineBg })
+          this.cur.ops.push({ op: 'rect', x: bgX + padL - 1, y: baseline - pSize * 1.02, w: textW + 2, h: pSize * 1.3, fill: this.t[p.run.bgKey] ?? this.t.inlineBg })
         }
         const shift = p.run.deco?.shiftEm ?? 0
-        if (p.run.deco && (p.run.deco.fill || p.run.deco.stroke)) {
-          this.cur.ops.push(decoOp(bgX + padX, baseline, textW, pSize, p.run.deco, shift))
+        if (p.run.deco && (p.run.deco.fill || p.run.deco.fillKey || p.run.deco.stroke || p.run.deco.strokeKey)) {
+          let spanW = p.w
+          let lastPadR = padR
+          while (i + 1 < line.pieces.length && !line.pieces[i + 1].frag && line.pieces[i + 1].run === p.run) {
+            i++
+            spanW += line.pieces[i].w
+            lastPadR = line.pieces[i].padR ?? 0
+          }
+          const groupTextW = spanW - padL - lastPadR
+          this.cur.ops.push(decoOp(bgX + padL, baseline, groupTextW, pSize, p.run.deco, this.t, shift))
+          bgX += spanW
+          continue
         }
       }
       bgX += p.w
@@ -763,13 +888,17 @@ class Painter {
         x += p.w
         continue
       }
-      // run 级内边距：文字从 padX 起画，宽度已含左右两段 pad。
-      const padX = p.padX ?? 0
-      const textW = p.w - padX * 2
+      // run 级内边距：文字从 padL 起画，总宽已含左右 pad。
+      const padL = p.padX ?? 0
+      const padR = p.padR ?? 0
+      const textW = p.w - padL - padR
       const shift = p.run.deco?.shiftEm ?? 0
-      this.text(x + padX, baseline + shift * pSize, p.text, p.run, pSize)
+      this.text(x + padL, baseline + shift * pSize, p.text, p.run, pSize)
       if (p.run.strike) {
-        this.cur.ops.push({ op: 'line', x1: x + padX, y1: baseline - pSize * 0.3, x2: x + padX + textW, y2: baseline - pSize * 0.3, color: runColor(p.run, this.t, this.opts.dark), width: 0.6 })
+        this.cur.ops.push({ op: 'line', x1: x + padL, y1: baseline - pSize * 0.3, x2: x + padL + textW, y2: baseline - pSize * 0.3, color: runColor(p.run, this.t, this.opts.dark), width: 0.6 })
+      }
+      if (p.run.deco?.dottedUnderline) {
+        this.cur.ops.push({ op: 'line', x1: x + padL, y1: baseline + pSize * 0.16, x2: x + padL + textW, y2: baseline + pSize * 0.16, color: runColor(p.run, this.t, this.opts.dark), width: 0.85, dotted: true })
       }
       x += p.w
     }
@@ -875,6 +1004,8 @@ function blockSpace(b: Block, body: number): { before: number; after: number } {
     // pre margin:1em 0（em 相对 pre，而 pre 继承正文字号）
     case 'code': return { before: body, after: body }
     case 'hr': return { before: body, after: body }
+    // details margin:0.5em 0
+    case 'details': return { before: body * 0.5, after: body * 0.5 }
     // .tableWrapper margin:1.8em 0 1em
     case 'table': return { before: body * 1.8, after: body }
     // .velo-toc margin:.25em 0
@@ -969,21 +1100,101 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
       }
 
       case 'quote': {
-        const indent = 14, width = contentW - indent - 10
-        const color = b.variant ? (ALERT_COLORS[b.variant] ?? t.quoteBorder) : t.quoteBorder
-        // webview `.velo-alert` / `blockquote` 都是 4px 左竖条 + 无底色
-        // （亮色模式），这里不铺 bg，只画竖条。
-        const rows: Line[] = []
-        if (b.label) rows.push(...wrap([run(b.label, { font: 'bold', scale: 0.85, hex: color, hexDark: color })], width, body))
-        rows.push(...wrap(b.runs ?? [], width, body))
+        const indent = 14
+        const palette = opts.dark ? ALERT_COLORS_DARK : ALERT_COLORS
+        const color = b.variant ? (palette[b.variant] ?? t.quoteBorder) : t.quoteBorder
+        // 普通引用（支持嵌套层级与段落换行）
+        if (!b.variant && b.quoteItems?.length) {
+          const padV = body * 0.4
+          const paraGap = body * 0.45
+          const wrapped = b.quoteItems.map(item => ({
+            depth: item.depth,
+            lines: wrap(item.runs, Math.max(body * 4, contentW - indent * item.depth - 10), body),
+          }))
+          const bodyH = wrapped.reduce((s, w, idx) => (
+            s + w.lines.reduce((ls, l) => ls + Math.max(lineH, l.fragH), 0) + (idx > 0 ? paraGap : 0)
+          ), 0)
+          const totalH = padV * 2 + bodyH
+          p.ensure(totalH)
+          const outerTop = p.y
+          p.y += padV
+          const spans: { depth: number; top: number; bottom: number }[] = []
+          wrapped.forEach((w, idx) => {
+            if (idx > 0) p.y += paraGap
+            const itemTop = p.y
+            for (const l of w.lines) {
+              p.drawLine(l, x0 + indent * w.depth, body, { lh: Math.max(lineH, l.fragH) })
+            }
+            spans.push({ depth: w.depth, top: itemTop, bottom: p.y })
+          })
+          p.y += padV
+          // 第 1 层竖线贯穿整个引用块；更深层（d >= 2）按连续子块范围各自画一条竖线
+          p.cur.ops.push({ op: 'line', x1: x0 + 2, y1: outerTop, x2: x0 + 2, y2: p.y, color, width: 3 })
+          const maxDepth = Math.max(...spans.map(s => s.depth))
+          for (let d = 2; d <= maxDepth; d++) {
+            let runTop: number | null = null
+            let runBottom = 0
+            const flushBar = () => {
+              if (runTop !== null) {
+                const bx = x0 + indent * (d - 1) + 2
+                p.cur.ops.push({ op: 'line', x1: bx, y1: runTop - padV * 0.4, x2: bx, y2: runBottom + padV * 0.4, color, width: 3 })
+                runTop = null
+              }
+            }
+            for (const sp2 of spans) {
+              if (sp2.depth >= d) {
+                if (runTop === null) runTop = sp2.top
+                runBottom = sp2.bottom
+              } else {
+                flushBar()
+              }
+            }
+            flushBar()
+          }
+          break
+        }
+        const width = contentW - indent - 10
+        const icon = b.variant ? ALERT_ICONS[b.variant] : undefined
+        // 对齐 _editor-alerts.scss：.velo-alert::before font-size:1em + 左侧 1em SVG 图标 + padding-left:1.4em + margin-bottom:0.25em
+        const labelIndent = icon ? body * 1.4 : 0
+        const labelLines = b.label
+          ? wrap([run(b.label, { font: 'bold', scale: 1, hex: color, hexDark: color })], Math.max(body, width - labelIndent), body)
+          : []
+        const bodyRows = wrap(b.runs ?? [], width, body)
+        const labelGap = labelLines.length && bodyRows.length ? body * 0.25 : 0
         // blockquote padding:.25em 1em，内部段落 margin:.5em 0（被 padding 挡住
         // 不穿透）→ 顶 / 底各 .75em。alert(.velo-alert) padding:.15em 1em。
         const padV = body * (b.variant ? 0.15 : 0.75)
-        const rowsH = rows.reduce((s, l) => s + Math.max(lineH, l.fragH), 0)
-        p.ensure(padV * 2 + rowsH)
+        const labelH = labelLines.reduce((s, l) => s + Math.max(lineH, l.fragH), 0)
+        const rowsH = bodyRows.reduce((s, l) => s + Math.max(lineH, l.fragH), 0)
+        const totalH = padV * 2 + labelH + labelGap + rowsH
+        p.ensure(totalH)
         const top = p.y
+        if (b.variant && opts.dark) {
+          p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: totalH, fill: '#272727' })
+        }
         p.y += padV
-        for (const l of rows) {
+        if (labelLines.length) {
+          const lh0 = Math.max(lineH, labelLines[0].fragH)
+          if (icon) {
+            p.cur.ops.push({
+              op: 'path',
+              x: x0 + indent,
+              y: p.y + (lh0 - body) / 2,
+              w: body,
+              h: body,
+              viewBox: 16,
+              d: icon.d,
+              fill: color,
+              ...(icon.evenOdd ? { evenOdd: true } : {}),
+            })
+          }
+          for (const l of labelLines) {
+            p.drawLine(l, x0 + indent + labelIndent, body, { lh: Math.max(lineH, l.fragH), skipEnsure: true })
+          }
+          p.y += labelGap
+        }
+        for (const l of bodyRows) {
           const h = Math.max(lineH, l.fragH)
           p.drawLine(l, x0 + indent, body, { lh: h })
         }
@@ -995,6 +1206,7 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
 
       case 'listItem': {
         const depth = b.depth ?? 0
+        const markerDepth = b.markerDepth ?? depth
         // ul / ol { padding-left:2em }，嵌套每层再 +2em
         const base = 2 * body * (depth + 1)
         const isTask = b.checked != null
@@ -1002,7 +1214,7 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         // task li 另有 padding-left:1.8em（checkbox 占位）
         const textX = x0 + base + (isTask ? 1.8 * body : 0)
         // li::marker 走主色（_editor-lists.scss:20-23），不再是灰的
-        const bullet = markerText(ordered, b.ordinal ?? 1, depth)
+        const bullet = markerText(ordered, b.ordinal ?? 1, markerDepth)
         const marker = run(bullet, { colorKey: 'primary' })
         // 无序 marker 用矢量图形而不是 '•' 字形：字形墨迹只有 0.22em（偏小），
         // 且 Chromium 的 marker 尺寸随字体度量漂移（实测 0.30–0.39em）。
@@ -1062,10 +1274,10 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
           const baseline = top + body * 0.82 + (h - body) / 2
           const x = textX - markerGap - dot
           const y = baseline - 0.25 * body - dot / 2
-          if (depth === 0) {
+          if (markerDepth === 0) {
             // disc：实心正圆
             p.cur.ops.push({ op: 'deco', x, y, w: dot, h: dot, fill: t.primary, radius: dot / 2 })
-          } else if (depth === 1) {
+          } else if (markerDepth === 1) {
             // circle：空心圆（描边居中，外径 ≈ dot + width ≈ 0.375em）
             p.cur.ops.push({ op: 'deco', x, y, w: dot, h: dot, stroke: t.primary, width: 0.055 * body, radius: dot / 2 })
           } else {
@@ -1122,25 +1334,40 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
           : row)
         const cols = Math.max(...rows.map(r => r.length))
         const cellBody = body * 0.92
+        // 普通表对齐 _editor-tables.scss（padding: 6px 12px ≈ 4.5pt 9pt），超宽表收紧水平 padding 保紧凑
+        const cellPadX = cols > 6 ? 4 : 7
+        const cellPadY = cols > 6 ? 4 : 4.5
         const widths = new Array<number>(cols).fill(0)
         for (const row of rows) for (let c = 0; c < cols; c++) {
-          widths[c] = Math.max(widths[c], (row[c] ?? []).reduce((s, r) => s + measureMixed(r.text, r.font, cellBody * r.scale) + (r.fragW ?? 0), 0) + 10)
+          widths[c] = Math.max(widths[c], (row[c] ?? []).reduce((s, r) => {
+            const rSize = cellBody * r.scale * (r.deco?.scale ?? 1)
+            return s + measureMixed(r.text, r.font, rSize) + runPadX(r, rSize) * 2 + (r.fragW ?? 0)
+          }, 0) + cellPadX * 2 + 2)
         }
         const total = widths.reduce((a, b2) => a + b2, 0) || 1
         const colW = widths.map(w => Math.max(36, w / total * contentW))
         const k = contentW / colW.reduce((a, b2) => a + b2, 0)
         const cw = colW.map(w => w * k)
         for (let ri = 0; ri < rows.length; ri++) {
-          const cellLines = Array.from({ length: cols }, (_, ci) => wrap(rows[ri][ci] ?? [], cw[ci] - 8, cellBody))
-          const rowH = Math.max(...cellLines.map(ls => Math.max(1, ls.length) * lineH * 0.92)) + 6
+          const cellLines = Array.from({ length: cols }, (_, ci) => wrap(rows[ri][ci] ?? [], Math.max(body, cw[ci] - cellPadX * 2), cellBody))
+          const rowH = Math.max(...cellLines.map(ls => Math.max(1, ls.length) * lineH * 0.92)) + cellPadY * 2
           p.ensure(rowH)
           const top = p.y
           if (ri === 0) p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: rowH, fill: t.codeBg })
           p.rule(top, x0, x0 + contentW, t.tableBorder, 0.5)
           let cx = x0
           for (let ci = 0; ci < cols; ci++) {
-            p.y = top + 3
-            for (const l of cellLines[ci]) p.drawLine(l, cx + 4, cellBody, { lh: lineH * 0.92, skipEnsure: true })
+            const innerW = Math.max(0, cw[ci] - cellPadX * 2)
+            const align = b.align?.[ci] ?? null
+            p.y = top + cellPadY
+            for (const l of cellLines[ci]) {
+              const offsetX = align === 'center'
+                ? Math.max(0, (innerW - l.w) / 2)
+                : align === 'right'
+                  ? Math.max(0, innerW - l.w)
+                  : 0
+              p.drawLine(l, cx + cellPadX + offsetX, cellBody, { lh: lineH * 0.92, skipEnsure: true })
+            }
             cx += cw[ci]
           }
           p.y = top + rowH
@@ -1156,10 +1383,52 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
       }
 
       case 'hr': {
-        // hr margin:1em 0（循环已给）；border-top:2px solid #ddd
+        // hr margin:1em 0（循环已给）；细灰分割线
         p.ensure(2)
-        p.rule(p.y, x0, x0 + contentW, t.hr, 2)
-        p.y += 2
+        p.rule(p.y, x0, x0 + contentW, t.hr, 1)
+        p.y += 1
+        break
+      }
+
+      case 'details': {
+        // 对齐 _editor-typography.scss 的 details / summary：圆角浅底边框 + 左侧 ▶ + 粗体标题
+        const padV = body * 0.35
+        const padH = body * 0.75
+        const triSize = body * 0.65
+        const triGap = body * 0.45
+        const summaryLines = wrap([run(b.summary ?? 'Details', { font: 'bold', colorKey: 'ink' })], Math.max(body * 4, contentW - padH * 2 - triSize - triGap), body)
+        const lines = summaryLines.length ? summaryLines : [{ pieces: [], w: 0, fragH: 0 } as Line]
+        const textH = lines.reduce((s, l) => s + Math.max(lineH, l.fragH), 0)
+        const boxH = padV * 2 + textH
+        p.ensure(boxH)
+        const top = p.y
+        p.cur.ops.push({
+          op: 'deco',
+          x: x0,
+          y: top,
+          w: contentW,
+          h: boxH,
+          fill: opts.dark ? '#262626' : '#fafafa',
+          stroke: opts.dark ? '#383838' : '#e5e5e5',
+          width: 0.75,
+          radius: 3,
+        })
+        const lh0 = Math.max(lineH, lines[0].fragH)
+        p.cur.ops.push({
+          op: 'path',
+          x: x0 + padH,
+          y: top + padV + (lh0 - triSize) / 2,
+          w: triSize,
+          h: triSize,
+          viewBox: 16,
+          d: 'M4.5 2.5 L12.5 8 L4.5 13.5 Z',
+          fill: t.ink,
+        })
+        p.y = top + padV
+        for (const l of lines) {
+          p.drawLine(l, x0 + padH + triSize + triGap, body, { lh: Math.max(lineH, l.fragH), skipEnsure: true })
+        }
+        p.y = top + boxH
         break
       }
 
@@ -1171,7 +1440,7 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         const padV = body * 0.5
         const padH = body
         const barW = Math.max(2, body * 0.25 * 0.75)
-        const rows: { lines: Line[]; dest?: string; indent: number }[] = []
+        const rows: { lines: Line[]; indent: number }[] = []
         for (const h of ir.headings) {
           // 目录项可点击跳到对应标题。h.anchor 已是 'h-xxx'（heading 分支注册
           // addDest 用的同一个值），不要再拼一次 'h-' —— 否则 dest 变成
@@ -1182,7 +1451,6 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
           const lines = wrap([item], contentW - indent, body)
           rows.push({
             lines: lines.length ? lines : [{ pieces: [], w: 0, fragH: 0 } as Line],
-            dest: anchor,
             indent,
           })
         }
@@ -1198,10 +1466,10 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: total, fill: t.tocBg })
         p.cur.ops.push({ op: 'line', x1: x0, y1: top, x2: x0, y2: top + total, color: t.tocBorder, width: barW })
         p.y = top + padV
+        // 目录项仅作链接源（item.dest → LinkOp），不能在此调用 addDest ——
+        // 否则会抢注 h-xxx 到目录自身位置，覆盖后续真实 heading 的坐标。
         for (const r of rows) {
           for (const l of r.lines) {
-            const t2 = p.y
-            if (r.dest) p.addDest(r.dest, x0 + r.indent, t2)
             p.drawLine(l, x0 + r.indent, body, { lh: rowH(l), skipEnsure: true })
           }
         }
@@ -1231,10 +1499,10 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         const padTop = body * 0.8
         p.ensure(padTop + total)
         p.y += padTop
-        // 回链 ↩ 指向的 ref 锚点：真实引用在正文里，定义处先兜一个退路，
-        // 正文出现 footnoteReference 时会被更精确的位置覆盖。
+        // 回链 ↩ 指向的 ref 锚点：正文出现 footnoteReference 时已注册真实引用坐标；
+        // 定义处仅以 fallback=true 兜底（孤立定义不悬空，且若定义在引用之前可被真实引用覆盖）。
         const refAnchor = b.anchor ? `fnref-${footnoteSlug(label)}` : undefined
-        if (refAnchor) p.addDest(refAnchor, x0, p.y)
+        if (refAnchor) p.addDest(refAnchor, x0, p.y, true)
         lines.forEach((l, i) => {
           const top = p.y
           const h = Math.max(lineH, l.fragH)
