@@ -109,7 +109,7 @@ export const useEditorStore = defineStore('editor', () => {
   const darkMode = computed(() =>
     themeMode.value === 'system' ? systemDarkMode.value : themeMode.value === 'dark',
   )
-  /** 界面布局模式：云纸浮岛 ('island'，默认) / 无界禅意 ('zen')。全局持久化偏好，初值读首帧镜像防闪。 */
+  /** 界面布局模式：Island ('island'，默认) / Zen ('zen')。全局持久化偏好，初值读首帧镜像防闪。 */
   const shellLayout = ref<ShellLayout>(readShellLayoutMirror())
   /** 代码块浅色主题 id(sloth shiki bundledThemesInfo 的 id 字段)。 */
   const codeLightTheme = ref(DEFAULT_LIGHT_THEME)

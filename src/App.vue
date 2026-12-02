@@ -43,7 +43,7 @@ import QuickCommandPanel from '@/components/QuickCommandPanel.vue'
 import TabBar from '@/components/TabBar.vue'
 import Breadcrumbs from '@/components/Breadcrumbs.vue'
 import FileMenuButton from '@/components/FileMenuButton.vue'
-import { ChevronDown, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
+import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Settings, X } from '@lucide/vue'
 import WindowControls from '@/components/WindowControls.vue'
 import StatusCapsule from '@/components/StatusCapsule.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
@@ -57,6 +57,7 @@ import type { HeadingBreadcrumb } from '@/utils/breadcrumbs'
 import { useResizeSplitter } from '@/components/ProseMirrorEditor/composables/useResizeSplitter'
 import { NodeSelection } from 'prosemirror-state'
 import { resolveImageAssetAbsPath, dirnameSync } from '@/utils/imagePath'
+import { basenameOfPath, relativePathWithinRoot } from '@/utils/statusPath'
 import { mark, measure, report } from '@/utils/perf'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauri } from '@tauri-apps/api/core'
@@ -163,21 +164,100 @@ const DiffView = defineAsyncComponent(() => import('@/components/DiffView.vue'))
 // leftPanelView 只剩 'sidebar'(文件树 / 大纲 / 搜索 / 资产 / 历史);设置走 settingsOpen/Active。
 type LeftPanelView = 'sidebar' | null
 const leftPanelView = ref<LeftPanelView>('sidebar')
-// 侧栏展开/收起过渡期间保活 DOM 200ms,让 width 动画丝滑收起后再触发 KeepAlive onDeactivated 解绑监听。
+const isZen = computed(() => store.shellLayout === 'zen')
+// Zen 模式左缘悬停临时预览态(Edge Peek):不改变持久 leftPanelView,移出后自动缩回
+const zenEdgePeek = ref(false)
+const zenEdgeStripRef = ref<HTMLElement | null>(null)
+const sidebarAsideRef = ref<HTMLElement | null>(null)
+const sidebarVisible = computed(() => leftPanelView.value === 'sidebar' || (isZen.value && zenEdgePeek.value))
+
+let zenPeekEnterTimer: ReturnType<typeof setTimeout> | null = null
+let zenPeekLeaveTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearZenPeekTimers() {
+  if (zenPeekEnterTimer) {
+    clearTimeout(zenPeekEnterTimer)
+    zenPeekEnterTimer = null
+  }
+  if (zenPeekLeaveTimer) {
+    clearTimeout(zenPeekLeaveTimer)
+    zenPeekLeaveTimer = null
+  }
+}
+
+function isSidebarInteractionLocked(): boolean {
+  // 右键菜单、底栏工作区菜单(均带 role="menu")或文件树行内输入激活时，锁定 Peek 抽屉不自动缩回
+  return document.querySelector('[data-inline-row], [role="menu"]') !== null
+}
+
+function onZenEdgeEnter() {
+  if (!isZen.value || leftPanelView.value === 'sidebar') return
+  if (zenPeekLeaveTimer) {
+    clearTimeout(zenPeekLeaveTimer)
+    zenPeekLeaveTimer = null
+  }
+  if (zenEdgePeek.value || zenPeekEnterTimer) return
+  zenPeekEnterTimer = setTimeout(() => {
+    zenPeekEnterTimer = null
+    if (isZen.value && leftPanelView.value === null) {
+      zenEdgePeek.value = true
+    }
+  }, 180)
+}
+
+function onZenEdgeLeave() {
+  if (zenPeekEnterTimer) {
+    clearTimeout(zenPeekEnterTimer)
+    zenPeekEnterTimer = null
+  }
+  if (zenEdgePeek.value) {
+    onSidebarMouseLeave()
+  }
+}
+
+function onSidebarMouseEnter() {
+  if (zenPeekLeaveTimer) {
+    clearTimeout(zenPeekLeaveTimer)
+    zenPeekLeaveTimer = null
+  }
+}
+
+function onSidebarMouseLeave() {
+  if (!isZen.value || !zenEdgePeek.value || leftPanelView.value === 'sidebar') return
+  if (zenPeekLeaveTimer) clearTimeout(zenPeekLeaveTimer)
+  zenPeekLeaveTimer = setTimeout(() => {
+    zenPeekLeaveTimer = null
+    if (
+      isSidebarInteractionLocked()
+      || sidebarSplitter.isDragging.value
+      || zenEdgeStripRef.value?.matches(':hover')
+      || sidebarAsideRef.value?.matches(':hover')
+    ) return
+    zenEdgePeek.value = false
+  }, 220)
+}
+
+function dismissZenEdgePeek() {
+  if (!zenEdgePeek.value) return
+  zenEdgePeek.value = false
+  clearZenPeekTimers()
+}
+
+// 侧栏展开/收起过渡期间保活 DOM 200ms,让动画丝滑收起后再触发 KeepAlive onDeactivated 解绑监听。
 const sidebarRendered = ref(true)
 let sidebarUnmountTimer: ReturnType<typeof setTimeout> | null = null
-watch(leftPanelView, (val) => {
+watch(sidebarVisible, (visible) => {
   if (sidebarUnmountTimer) {
     clearTimeout(sidebarUnmountTimer)
     sidebarUnmountTimer = null
   }
-  if (val === 'sidebar') {
+  if (visible) {
     sidebarRendered.value = true
   }
   else {
     sidebarUnmountTimer = setTimeout(() => {
       sidebarUnmountTimer = null
-      if (leftPanelView.value === null) sidebarRendered.value = false
+      if (!sidebarVisible.value) sidebarRendered.value = false
     }, 200)
   }
 })
@@ -244,19 +324,17 @@ const sidebarSplitter = useResizeSplitter({
     workspaceStore.setSidebarWidth(Math.max(n, SIDEBAR_WIDTH_MIN))
   },
   collapseBelow: AUTO_COLLAPSE_BELOW,
-  onCollapse: () => { leftPanelView.value = null },
+  onCollapse: () => {
+    leftPanelView.value = null
+    zenEdgePeek.value = false
+  },
   dragCollapseBelow: DRAG_COLLAPSE_BELOW,
   onDragCollapse: () => {
-    // 收起前先 snapshot 当前 view(sidebar / settings),出区时用 onDragReopen 还原。
-    // 这里在 leftPanelView 已经非空时 snapshot,因为 startDrag 的前提就是侧栏可见
-    // (splitter 本身 v-if="leftPanelView" 才渲染),所以此处拿到的值一定是有效视图。
     dragCollapseRestoreView.value = leftPanelView.value
     leftPanelView.value = null
+    zenEdgePeek.value = false
   },
   onDragReopen: () => {
-    // 拖回阈值之上,恢复 drag-collapse 之前用户正在看的视图。
-    // restore view 是 null 的话什么都不做(理论上 startDrag 已保证非 null,
-    // 但加一层防御:用户可能已经手动用 ActivityBar 切了别的)。
     if (dragCollapseRestoreView.value) leftPanelView.value = dragCollapseRestoreView.value
   },
 })
@@ -265,23 +343,10 @@ const sidebarSplitter = useResizeSplitter({
 watch(() => workspaceStore.sidebarWidth, (n) => {
   sidebarWidthRef.value = n
 })
-// 拖拽开始 → 同步 sidebarWidthRef 为 store 当前值(composable 用此值做 dragStartWidth)。
-// 不放在 isDragging 的普通 watch 里是因为 store 值可能在拖拽间变化(虽然不常见),
-// 每次拖拽开始时强制同步一次最安全。
-//
-// 拖拽开始 / 结束 → 清空 dragCollapseRestoreView。关键:即便 onDragCollapse 触发后
-// 用户没把鼠标拖回阈值之上就 release,这个值也会被清掉,避免下次手动点 ActivityBar
-// 切到新视图时,被一个陈旧的 snapshot 误导触发 onDragReopen 把不该开的东西开回来。
-//
-// **注意**:这一处不再做 sidebarWidthRef = store 的同步 —— 那个同步必须在
-// startDrag 之前**同步**完成,但 watcher 是 async(flush: 'pre'),startDrag 读
-// opts.width.value 在 watcher 跑之前。所以同步挪到 onSplitterMouseDown 包装层
-// (见下方),在 startDrag 调用前同步完成。
 watch(() => sidebarSplitter.isDragging.value, (dragging, was) => {
   if (dragging !== was) dragCollapseRestoreView.value = null
-  // 大文档拖拽卡顿优化:拖拽期间冻结 .velo-editor 内容宽度,避免每帧 text reflow。
-  // 原理见 index.scss 的 body.velo-dragging-sidebar 规则注释。
-  if (dragging) {
+  // 大文档拖拽卡顿优化:推挤式侧栏(Island / Zen 固定展开)拖拽期间冻结 .velo-editor 宽度,避免每帧 text reflow。
+  if (dragging && (!isZen.value || leftPanelView.value === 'sidebar')) {
     const editorEl = document.querySelector('.velo-editor')
     if (editorEl) {
       const w = (editorEl as HTMLElement).getBoundingClientRect().width
@@ -294,26 +359,41 @@ watch(() => sidebarSplitter.isDragging.value, (dragging, was) => {
   }
 })
 
-// mousedown 包装:在调 composable.startDrag 之前先把 sidebarWidthRef 同步到
-// store 的稳定值(snapped,死区已 snap 到 B)。否则 startDrag 读 opts.width.value
-// 拿到的是上一轮 drag 留下的 raw 值(可能落在死区 [A, B] 内),dragStartWidth 偏小,
-// 用户必须额外移动 (B - lastRaw) 像素才能让 pendingNext 跨过 B —— 表现为"线不跟手,
-// 鼠标和线有 ~80px 距离"。
-//
-// 同步写在包装层而不是 startDrag 内,是因为 composable 是通用的,不该耦合 App.vue
-// 的 snap 语义;sync 放调用方最干净。store 自身已 clamp 到 [B, MAX],workspace 切换
-// / 程序 setSidebarWidth 的更新由上面的 workspaceStore.sidebarWidth watcher 处理。
 function onSplitterMouseDown(e: MouseEvent) {
+  if (zenEdgePeek.value) {
+    leftPanelView.value = 'sidebar'
+    zenEdgePeek.value = false
+    clearZenPeekTimers()
+  }
   sidebarWidthRef.value = workspaceStore.sidebarWidth
   sidebarSplitter.startDrag(e)
 }
-// 真正给模板用的显示宽度:见顶部注释
+function onSplitterDoubleClick() {
+  leftPanelView.value = null
+  zenEdgePeek.value = false
+  clearZenPeekTimers()
+}
+// Island 推挤式侧栏的外层布局宽度(Zen 悬浮抽屉始终使用 sidebarInnerWidth，靠定位/透明度显隐)
 const displaySidebarWidth = computed(() => {
+  if (isZen.value) return Math.max(sidebarWidthRef.value, SIDEBAR_WIDTH_MIN)
   if (!leftPanelView.value) return 0
   return Math.max(sidebarWidthRef.value, SIDEBAR_WIDTH_MIN)
 })
 // 侧栏内部内容锁定宽度:收起/展开动画期间保持内容宽度不变,避免文字随外层 width 收缩时换行抖动。
 const sidebarInnerWidth = computed(() => Math.max(sidebarWidthRef.value, SIDEBAR_WIDTH_MIN))
+
+// Zen 模式固定展开态(非 Edge Peek 临时预览):推挤主编辑器右移,避免覆盖正文
+const zenPinnedSidebar = computed(() => isZen.value && leftPanelView.value === 'sidebar')
+// Zen 单行顶栏文档路径前缀与标题
+const zenDocFolderPrefix = computed(() => {
+  const filePath = documentStore.currentFilePath
+  const root = workspaceStore.activeRoot
+  const rel = relativePathWithinRoot(filePath, root)
+  if (!rel || !root) return ''
+  const dirParts = rel.split('/').slice(0, -1)
+  return [basenameOfPath(root), ...dirParts].join(' / ')
+})
+const zenDocTitle = computed(() => documentStore.fileName.replace(/\.md$/i, ''))
 
 // 主题偏好变化（用户改设置 / 磁盘 hydrate）→ 同步 localStorage 镜像，
 // 供下次启动的 public/theme-boot.js 在外部 CSS 之前定色。immediate + sync：
@@ -324,12 +404,47 @@ watch(
   { immediate: true, flush: 'sync' },
 )
 
-// 界面布局偏好变化 → 同步 localStorage 镜像 + <html data-layout>，驱动 Tailwind layout-* 变体与首帧防闪。
+// 布局切换期间临时禁用侧栏与主区过渡动画，避免 Island ↔ Zen 几何切换时出现跨布局插值抖动/滑移
+const layoutSwitching = ref(false)
+let layoutSwitchRaf1: number | null = null
+let layoutSwitchRaf2: number | null = null
+
+function clearLayoutSwitchRafs() {
+  if (layoutSwitchRaf1 !== null) {
+    cancelAnimationFrame(layoutSwitchRaf1)
+    layoutSwitchRaf1 = null
+  }
+  if (layoutSwitchRaf2 !== null) {
+    cancelAnimationFrame(layoutSwitchRaf2)
+    layoutSwitchRaf2 = null
+  }
+}
+
+// 界面布局偏好变化 → 同步 localStorage 镜像 + <html data-layout>，并在切入 Zen 时清理临时态与多余干净后台标签。
 watch(
   () => store.shellLayout,
-  (layout) => {
+  (layout, prevLayout) => {
+    if (prevLayout !== undefined && prevLayout !== layout) {
+      layoutSwitching.value = true
+      clearLayoutSwitchRafs()
+      layoutSwitchRaf1 = requestAnimationFrame(() => {
+        layoutSwitchRaf1 = null
+        layoutSwitchRaf2 = requestAnimationFrame(() => {
+          layoutSwitchRaf2 = null
+          layoutSwitching.value = false
+        })
+      })
+    }
     writeShellLayoutMirror(layout)
     document.documentElement.dataset.layout = layout
+    clearZenPeekTimers()
+    zenEdgePeek.value = false
+    if (layout === 'zen') {
+      documentStore.pruneCleanInactiveTabs()
+      if (settingsOpen.value && !settingsActive.value) {
+        settingsOpen.value = false
+      }
+    }
   },
   { immediate: true, flush: 'sync' },
 )
@@ -705,66 +820,80 @@ function openCommandPalette() {
 // 遵循 sidebarTab:outline/assets 显示空态(无文档上下文),files/search 正常渲染。
 // 齿轮不参与 active 高亮,设置激活态由 TabBar 设置 tab 表达(原始语义)。
 const activeActivity = computed<ActivityBarItem | null>(() => {
-  if (leftPanelView.value === 'sidebar') return workspaceStore.sidebarTab
+  if (sidebarVisible.value) return workspaceStore.sidebarTab
   return null
 })
 
-// 隐藏当前 active 入口时收起侧栏(v0.6.1):避免「面板还开着但无 active 按钮」的悬空态。
-// 例:用户正看大纲,右键菜单勾掉大纲 → 大纲按钮消失,面板也该同步收起。
-// watch 布尔源:仅在「active 项是否被隐藏」状态翻转时 fire,避免数组 deep watch 的多余触发。
 watch(() => {
   const a = activeActivity.value
   return a ? store.isActivityBarItemHidden(a) : false
 }, (hidden) => {
-  if (hidden) leftPanelView.value = null
+  if (hidden) {
+    leftPanelView.value = null
+    dismissZenEdgePeek()
+  }
 })
 
 // 设置 tab 后台保留:切文档标签 / 从文件树开文件时只失活设置(不关闭 tab),
 // 让设置像文档 tab 一样可后台保留。打开设置本身不动 activeId,不会触发此 watch;
 // 只有用户主动切标签 / 开文件时才 fire。特殊:关掉最后一个文档 tab(activeId 变空)
 // 时若设置 tab 还开着,应自动激活设置(像 closeTab 激活相邻 tab 一样)。
-watch(() => documentStore.activeId, () => {
-if (documentStore.tabs.length === 0 && settingsOpen.value) {
-settingsActive.value = true
-}
-else if (settingsActive.value) {
-settingsActive.value = false
-}
-// 切 tab 时自动关闭 diff 视图:diff 绑定的是上一个文件的快照,换文件后无意义
-if (versionHistoryStore.diffViewActive) {
-versionHistoryStore.closeDiffView()
-}
+watch([() => documentStore.activeId, () => documentStore.docActivateToken], () => {
+  if (documentStore.tabs.length === 0 && settingsOpen.value) {
+    settingsActive.value = true
+  }
+  else if (settingsActive.value) {
+    if (isZen.value) closeSettings()
+    else settingsActive.value = false
+  }
+  // 切文档或重新激活文档时自动关闭 diff 视图
+  if (versionHistoryStore.diffViewActive) {
+    versionHistoryStore.closeDiffView()
+  }
+  // Zen 模式下经 Edge Peek 临时抽屉打开文件后自动收起抽屉
+  if (isZen.value && zenEdgePeek.value) {
+    dismissZenEdgePeek()
+  }
 })
 
 function showSidebarTab(tab: SidebarTab) {
   workspaceStore.setSidebarTab(tab)
+  clearZenPeekTimers()
+  zenEdgePeek.value = false
   leftPanelView.value = 'sidebar'
 }
 
-// ActivityBar 齿轮 / 命令面板「打开设置」:只打开或激活,不负责关闭。
-// 无设置 tab → 新开并激活;已存在但失活 → 重新激活;已激活 → no-op(保持)。
-// 关闭设置只走 TabBar 设置 tab 的 X / 中键 / Escape,齿轮不参与关闭。
+// 侧栏底栏设置按钮 / 命令面板「打开设置」:只打开或激活,不负责关闭。
 function showSettingsPanel() {
-settingsOpen.value = true
-settingsActive.value = true
-// 默认收起侧栏:设置类目改为设置页顶部 Tab 切换,不再需要借住大纲区域导航;
-// 用户可随时点 ActivityBar 功能按钮重新展开侧栏浏览文件树 / 搜索等。
-leftPanelView.value = null
+  settingsOpen.value = true
+  settingsActive.value = true
+  clearZenPeekTimers()
+  zenEdgePeek.value = false
+  leftPanelView.value = null
 }
 
 function toggleSidebar() {
-  leftPanelView.value = leftPanelView.value === 'sidebar' ? null : 'sidebar'
+  clearZenPeekTimers()
+  if (leftPanelView.value === 'sidebar') {
+    leftPanelView.value = null
+    zenEdgePeek.value = false
+  }
+  else {
+    zenEdgePeek.value = false
+    leftPanelView.value = 'sidebar'
+  }
 }
 
-// 彻底关闭设置 tab(X / 中键):tab 从 TabBar 消失,回到当前文档。
+// 彻底关闭设置页:回到当前文档。
 function closeSettings() {
-settingsOpen.value = false
-settingsActive.value = false
+  settingsOpen.value = false
+  settingsActive.value = false
 }
 
-/** Sidebar 内 WorkspaceSearchPanel emit('update:open', false):收起侧栏,
- *  与用户点 ActivityBar 已激活的搜索图标等价(X / Esc 走同一路径)。 */
+/** Sidebar 内 WorkspaceSearchPanel emit('update:open', false):收起侧栏 */
 function onWorkspaceSearchClose() {
+  clearZenPeekTimers()
+  zenEdgePeek.value = false
   leftPanelView.value = null
 }
 
@@ -1177,9 +1306,12 @@ onMounted(async () => {
   // 不读盘。用户先看到 Tab 标题,内容异步加载。Phase 2 fire-and-forget 不阻塞
   // onMounted 后续步骤(recentFiles hydrate / CLI / draft 等)。
   if (shouldRestoreActive && persistedOpenTabs.length > 0) {
-    documentStore.createTabsFromPaths(persistedOpenTabs, persistedActiveTab)
+    const tabsToRestore = store.shellLayout === 'zen'
+      ? [persistedActiveTab && persistedOpenTabs.includes(persistedActiveTab) ? persistedActiveTab : persistedOpenTabs[0]]
+      : persistedOpenTabs
+    documentStore.createTabsFromPaths(tabsToRestore, persistedActiveTab)
     tabsReady.value = true
-    void documentStore.loadContentIntoTabs(persistedOpenTabs, { silent: true })
+    void documentStore.loadContentIntoTabs(tabsToRestore, { silent: true })
   }
 
   await recentFilesStore.hydrate()
@@ -1402,10 +1534,12 @@ if (draftTimer) {
 clearInterval(draftTimer)
 draftTimer = null
 }
-if (sidebarUnmountTimer) {
-clearTimeout(sidebarUnmountTimer)
-sidebarUnmountTimer = null
-}
+  if (sidebarUnmountTimer) {
+    clearTimeout(sidebarUnmountTimer)
+    sidebarUnmountTimer = null
+  }
+  clearZenPeekTimers()
+  clearLayoutSwitchRafs()
 // keydown / dirtyFlushTimer / stopWorkspaceWatch 的清理已由各 composable 的 onBeforeUnmount 接管
 window.removeEventListener('blur', onWindowBlur)
 window.removeEventListener('focus', onWindowFocus)
@@ -1493,20 +1627,21 @@ watch(editorRef, (v) => {
           <button
             type="button"
             class="flex size-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
-            :title="leftPanelView === 'sidebar' ? '收起侧栏' : '展开侧栏'"
-            :aria-label="leftPanelView === 'sidebar' ? '收起侧栏' : '展开侧栏'"
-            :aria-pressed="leftPanelView === 'sidebar'"
+            :class="{ 'bg-[var(--surface-hover)] text-[var(--chrome-text-primary)]': isZen && sidebarVisible }"
+            :title="sidebarVisible ? '收起侧栏' : '展开侧栏'"
+            :aria-label="sidebarVisible ? '收起侧栏' : '展开侧栏'"
+            :aria-pressed="sidebarVisible"
             @click="toggleSidebar"
           >
-            <PanelLeftClose v-if="leftPanelView === 'sidebar'" :size="16" aria-hidden="true" />
+            <PanelLeftClose v-if="sidebarVisible" :size="16" aria-hidden="true" />
             <PanelLeftOpen v-else :size="16" aria-hidden="true" />
           </button>
-
         </div>
       </div>
 
-      <!-- 顶栏胶囊标签条 -->
+      <!-- Island 模式:顶栏多标签胶囊条 -->
       <TabBar
+        v-if="!isZen"
         :settings-open="settingsOpen"
         :settings-active="settingsActive"
         @reveal-in-tree="revealFileInTree"
@@ -1516,28 +1651,142 @@ watch(editorRef, (v) => {
         @focus-doc="settingsActive = false"
       />
 
+      <!-- Zen 模式:无多标签单行顶栏(设置返回胶囊 / 当前单文档路径与内联标题面包屑 + 拖拽区) -->
+      <div v-else class="flex h-full min-w-0 flex-1 items-center pl-1 text-xs">
+        <div
+          v-if="settingsOpen && settingsActive"
+          class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--surface-hover)] py-1 pr-1.5 pl-2.5 text-[var(--chrome-text-active)]"
+        >
+          <Settings :size="13" class="shrink-0 opacity-75" aria-hidden="true" />
+          <span class="font-medium">设置</span>
+          <button
+            type="button"
+            class="inline-flex size-4 items-center justify-center rounded-full text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-pressed)] hover:text-[var(--chrome-text-active)]"
+            title="关闭设置 (Esc)"
+            aria-label="关闭设置"
+            @click="closeSettings"
+          >
+            <X :size="12" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div
+          v-else-if="codeBlockReady && tabsReady && documentStore.activeId"
+          class="flex min-w-0 items-center gap-1"
+          data-testid="zen-doc-header"
+        >
+          <button
+            v-if="documentStore.dirty && !documentStore.autoSaveEnabled"
+            type="button"
+            class="mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-amber-500/15"
+            title="未保存修改 — 点击查看 diff"
+            aria-label="查看未保存修改的 diff"
+            @click="() => void versionHistoryStore.openUnsavedDiff()"
+          >
+            <span class="size-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />
+          </button>
+          <span
+            v-if="zenDocFolderPrefix"
+            class="max-w-44 shrink-0 truncate text-[var(--chrome-text-secondary)]"
+          >{{ zenDocFolderPrefix }} /</span>
+          <span
+            class="max-w-56 shrink-0 truncate font-medium text-[var(--chrome-text-active)]"
+            :title="documentStore.fileName"
+          >{{ zenDocTitle }}</span>
+
+          <template v-if="!versionHistoryStore.diffViewActive && store.showBreadcrumbs && headingContext.length > 0">
+            <template v-for="(h, i) in headingContext" :key="i">
+              <ChevronRight class="size-3 shrink-0 text-[var(--chrome-text-secondary)] opacity-50" aria-hidden="true" />
+              <button
+                type="button"
+                class="flex max-w-44 min-w-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-active)]"
+                :title="h.text"
+                @click="onBreadcrumbReveal(h)"
+              >
+                <span class="shrink-0 font-mono opacity-65">{{ '#'.repeat(h.level) }}</span>
+                <span class="truncate">{{ h.text }}</span>
+              </button>
+            </template>
+          </template>
+        </div>
+
+        <span data-tauri-drag-region class="h-full min-w-6 flex-1" />
+
+        <StatusCapsule
+          v-if="codeBlockReady && tabsReady && documentStore.activeId && !settingsActive"
+          variant="zen-header"
+          :is-mac-o-s="isMacOS"
+          :class="isMacOS || !tauri ? 'mr-3' : 'mr-1.5'"
+          :content="documentStore.content"
+          :dirty="documentStore.dirty"
+          :auto-save-enabled="documentStore.autoSaveEnabled"
+          :source-mode="documentStore.sourceMode"
+          :read-only="documentStore.readOnly"
+          :read-only-locked="documentStore.readOnlyLocked"
+          :cursor="cursorPosition"
+          :settings-active="settingsActive"
+          :diff-view-active="versionHistoryStore.diffViewActive"
+          @open-quick-open="openCommandPalette()"
+          @toggle-source-mode="documentStore.toggleSourceMode()"
+          @toggle-read-only="documentStore.readOnly = !documentStore.readOnly"
+          @open-unsaved-diff="() => void versionHistoryStore.openUnsavedDiff()"
+        />
+      </div>
+
       <!-- 右侧窗口控制(Windows/Linux)。relative z-[2000] 浮在全屏遮罩之上。 -->
       <div v-if="!isMacOS" class="relative z-[2000] ml-auto flex h-full shrink-0 items-stretch">
         <WindowControls v-if="tauri" />
       </div>
     </header>
 
-    <!-- header 下方工作区:左侧栏 + 右侧画布浮岛 -->
-    <div class="flex min-h-0 flex-1 flex-row">
-      <!-- 左侧无界单栏:与窗口共享 --surface-0,
-           外层 aside 保持挂载,收起时宽度平滑过渡归 0(拖拽中关闭 transition 保证跟手);
-           内层锁定宽度防动画期间文字挤压换行;Sidebar 走 KeepAlive 避免重建 FileTree。 -->
+    <!-- header 下方工作区:Island 为推挤分栏 + 圆角浮岛;Zen 为全宽无框画布 + 覆盖悬浮抽屉 -->
+    <div class="relative flex min-h-0 flex-1 flex-row">
+      <!-- Zen 模式左缘 Edge Peek 热区:收起态下覆盖 0..12px 桥接窗口左缘与悬浮卡片(left-3),避免鼠标停留左缘时抽屉滑过引发反复开合 -->
+      <div
+        v-if="isZen && !leftPanelView"
+        ref="zenEdgeStripRef"
+        class="absolute inset-y-0 left-0 z-20 w-3"
+        aria-hidden="true"
+        @mouseenter="onZenEdgeEnter"
+        @mouseleave="onZenEdgeLeave"
+      />
+
+      <!-- 侧栏容器(单一 DOM 节点切换 Island 推挤分栏 / Zen 圆角卡片侧栏，Sidebar 与 FileTree 零卸载):
+           注意 Zen 模式下毛玻璃放在内部独立兄弟层，避免在 aside 上设 backdrop-filter / transform 破坏 v-velo-scroll 的 fixed 坐标；
+           Zen 模式下 overflow-hidden 下沉到内层容器，让 .velo-splitter--zen 横跨右边框中心而不被裁切。 -->
       <aside
-        class="shrink-0 overflow-hidden bg-[var(--surface-0)]"
+        ref="sidebarAsideRef"
         :class="[
-          sidebarSplitter.isDragging.value
-            ? 'pointer-events-none transition-none'
-            : 'transition-[width,opacity] duration-200 ease-out',
-          leftPanelView === 'sidebar' ? 'opacity-100' : 'pointer-events-none opacity-0',
+          isZen
+            ? [
+              'absolute top-1 bottom-3 z-30 rounded-2xl border border-[var(--surface-border)] shadow-[var(--shadow-popover)]',
+              sidebarSplitter.isDragging.value
+                ? 'pointer-events-none transition-none'
+                : (layoutSwitching ? 'transition-none' : 'transition-[left,opacity] duration-200 ease-out'),
+              sidebarVisible ? 'left-3 opacity-100' : '-left-3 pointer-events-none opacity-0',
+            ]
+            : [
+              'shrink-0 overflow-hidden bg-[var(--surface-0)]',
+              sidebarSplitter.isDragging.value
+                ? 'pointer-events-none transition-none'
+                : (layoutSwitching ? 'transition-none' : 'transition-[width,opacity] duration-200 ease-out'),
+              sidebarVisible ? 'opacity-100' : 'pointer-events-none opacity-0',
+            ],
         ]"
         :style="{ width: `${displaySidebarWidth}px` }"
+        @mouseenter="onSidebarMouseEnter"
+        @mouseleave="onSidebarMouseLeave"
       >
-        <div class="h-full" :style="{ width: `${sidebarInnerWidth}px` }">
+        <div
+          v-if="isZen"
+          class="pointer-events-none absolute inset-0 rounded-2xl bg-[var(--surface-1)]/92 backdrop-blur-md"
+          aria-hidden="true"
+        />
+        <div
+          class="relative h-full"
+          :class="isZen ? 'w-full overflow-hidden rounded-2xl' : ''"
+          :style="isZen ? undefined : { width: `${sidebarInnerWidth}px` }"
+        >
           <KeepAlive>
             <Sidebar
               v-if="sidebarRendered"
@@ -1562,24 +1811,36 @@ watch(editorRef, (v) => {
             />
           </KeepAlive>
         </div>
+        <div
+          v-if="isZen && sidebarVisible"
+          class="velo-splitter velo-splitter--zen cursor-col-resize bg-transparent"
+          :class="{ 'velo-splitter-dragging': sidebarSplitter.isDragging.value }"
+          @mousedown="onSplitterMouseDown"
+          @dblclick="onSplitterDoubleClick"
+        />
       </aside>
 
-      <!-- 右侧主区:外层留白包裹画布浮岛(zen 模式下 p-0 无边铺满) -->
+      <!-- 右侧主区:Island 模式下外层留白包裹画布浮岛;Zen 模式下固定展开侧栏时同步右移推挤正文,Edge Peek 临时预览不推挤 -->
       <div
         class="flex min-w-0 flex-1 flex-col pr-2 pb-2 layout-zen:p-0"
-        :class="{ 'pl-2': !leftPanelView }"
+        :class="[
+          { 'pl-2': !leftPanelView && !isZen },
+          isZen ? (sidebarSplitter.isDragging.value || layoutSwitching ? 'transition-none' : 'transition-[padding-left] duration-200 ease-out') : '',
+        ]"
+        :style="zenPinnedSidebar ? { paddingLeft: `${displaySidebarWidth + 12}px` } : undefined"
+        @pointerdown="dismissZenEdgePeek"
       >
         <div class="relative flex min-h-0 min-w-0 flex-1">
-          <!-- 侧栏拖拽热区:贴合在编辑器左边框线上,不占额外布局宽度,双击收起 -->
+          <!-- Island 侧栏拖拽热区:贴合在编辑器左边框线上,不占额外布局宽度,双击收起 -->
           <div
-            v-if="leftPanelView"
+            v-if="leftPanelView && !isZen"
             class="velo-splitter cursor-col-resize bg-transparent"
             :class="{ 'velo-splitter-dragging': sidebarSplitter.isDragging.value }"
             @mousedown="onSplitterMouseDown"
-            @dblclick="sidebarSplitter.onSplitterDoubleClick"
+            @dblclick="onSplitterDoubleClick"
           />
 
-          <!-- 右侧纯白圆角画布浮岛(island: rounded-2xl + 微描边 + 轻阴影; zen: 无边铺满) -->
+          <!-- 右侧纯白圆角画布浮岛(Island: rounded-2xl + 微描边 + 轻阴影; Zen: 无边铺满) -->
           <div
             class="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-2)] shadow-[var(--shadow-card)] layout-zen:rounded-none layout-zen:border-0 layout-zen:shadow-none"
           >
@@ -1587,7 +1848,7 @@ watch(editorRef, (v) => {
           v-if="settingsOpen && settingsActive"
           :active-group-id="settingsActiveGroupId"
           @update:active-group-id="settingsActiveGroupId = $event"
-          @close="settingsActive = false"
+          @close="isZen ? closeSettings() : (settingsActive = false)"
         />
         <template v-else>
           <DiffView
@@ -1597,7 +1858,7 @@ watch(editorRef, (v) => {
           />
           <template v-else>
             <Breadcrumbs
-              v-if="codeBlockReady && tabsReady && documentStore.activeId && store.showBreadcrumbs"
+              v-if="!isZen && codeBlockReady && tabsReady && documentStore.activeId && store.showBreadcrumbs"
               :file-name="documentStore.fileName"
               :headings="headingContext"
               @reveal-heading="onBreadcrumbReveal"
@@ -1646,9 +1907,9 @@ watch(editorRef, (v) => {
           </template>
         </template>
 
-        <!-- 右下悬浮状态胶囊(替代原底部通栏 StatusBar 右侧区段) -->
+        <!-- Island 模式:右下悬浮状态胶囊(Zen 模式已精简迁至顶栏右上) -->
         <StatusCapsule
-          v-if="codeBlockReady && tabsReady && documentStore.activeId && !settingsActive"
+          v-if="!isZen && codeBlockReady && tabsReady && documentStore.activeId && !settingsActive"
           :content="documentStore.content"
           :dirty="documentStore.dirty"
           :auto-save-enabled="documentStore.autoSaveEnabled"

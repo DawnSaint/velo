@@ -16,18 +16,22 @@ const themeModeOptions = [
   { value: 'dark', label: '始终暗色' },
 ]
 
-const shellLayoutOptions = [
+const shellLayoutOptions: {
+  value: 'island' | 'zen'
+  label: string
+  desc: string
+  badge?: string
+}[] = [
   {
-    value: 'island' as const,
-    label: '云纸浮岛',
-    desc: '无界浅底侧栏 + 纯白圆角画布浮岛',
+    value: 'island',
+    label: 'Island',
+    desc: '浅底分栏 + 圆角浮岛与多标签',
     badge: '默认',
   },
   {
-    value: 'zen' as const,
-    label: '无界禅意',
-    desc: '全屏无框画布，极简沉浸写作',
-    badge: '预览',
+    value: 'zen',
+    label: 'Zen',
+    desc: '无框单文档画布 + 悬浮覆盖侧栏',
   },
 ]
 
@@ -139,18 +143,18 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
 
 <template>
   <section class="space-y-4 pt-6">
-    <!-- 界面布局(云纸浮岛 / 无界禅意) -->
+    <!-- 界面布局(Island / Zen) -->
     <SettingsItem
       label="界面布局"
-      description="切换外壳空间形态，不影响文档内容与配色"
-      :keywords="['layout', 'shell', 'island', 'zen', '布局', '云纸浮岛', '无界禅意', '界面']"
+      hint="切换外壳空间形态，不影响文档内容与配色"
+      :keywords="['layout', 'shell', 'island', 'zen', '布局', '界面']"
     >
-      <div class="grid grid-cols-2 gap-2.5">
+      <div class="grid shrink-0 grid-cols-2 gap-2.5">
         <button
           v-for="opt in shellLayoutOptions"
           :key="opt.value"
           type="button"
-          class="flex w-44 flex-col gap-2 rounded-xl border p-2.5 text-left transition-colors"
+          class="flex w-42 flex-col gap-2 rounded-xl border p-2.5 text-left transition-colors"
           :class="store.shellLayout === opt.value
             ? 'border-[var(--md-primary-color)] bg-[var(--surface-hover)]'
             : 'border-[var(--surface-border)] hover:bg-[var(--surface-hover)]'"
@@ -171,20 +175,24 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
           </div>
           <div
             v-else
-            class="flex h-12 w-full flex-col rounded-lg border border-[var(--surface-border)] bg-[var(--surface-2)] p-1"
+            class="relative flex h-12 w-full flex-col rounded-lg border border-[var(--surface-border)] bg-[var(--surface-2)] p-1"
             aria-hidden="true"
           >
-            <div class="mb-1 flex items-center justify-between">
+            <div class="mb-1 flex items-center justify-between px-0.5">
               <div class="h-1.5 w-1/3 rounded-full bg-[var(--surface-pressed)]" />
-              <div class="h-1.5 w-1/5 rounded-full bg-[var(--surface-pressed)]" />
+              <div class="h-1.5 w-1/6 rounded-full bg-[var(--surface-pressed)]" />
             </div>
-            <div class="mx-auto my-auto h-5 w-2/3 rounded bg-[var(--surface-hover)]" />
+            <div class="mx-auto my-auto h-5 w-3/5 rounded bg-[var(--surface-hover)]" />
+            <div class="absolute top-3 bottom-1 left-1 w-1/4 rounded border border-[var(--surface-border)] bg-[var(--surface-1)]/95 shadow-xs" />
           </div>
 
           <div class="min-w-0">
             <div class="flex items-center justify-between gap-1 text-xs font-medium text-[var(--chrome-text-active)]">
               <span>{{ opt.label }}</span>
-              <span class="rounded bg-[var(--surface-pressed)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--chrome-text-secondary)]">
+              <span
+                v-if="opt.badge"
+                class="rounded bg-[var(--surface-pressed)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--chrome-text-secondary)]"
+              >
                 {{ opt.badge }}
               </span>
             </div>

@@ -16,6 +16,7 @@ import {
   type SnapshotTrigger,
 } from './persistence'
 import { useWorkspaceStore } from './workspace'
+import { useEditorStore } from './editor'
 import { useVersionHistoryStore } from './versionHistory'
 import { fromMarkdown, toMarkdown } from '@/components/ProseMirrorEditor/editor/markdownIO'
 import {
@@ -108,6 +109,12 @@ export const useDocumentStore = defineStore('document', () => {
   const focusRequestToken = ref(0)
   // 切标签信号;用来触发 EditorInner 恢复缓存 state
   const tabSwitchToken = ref(0)
+  // 用户显式打开/切回文档信号(含点击当前已激活文档路径),用于唤醒编辑器并退回设置页/Diff 视图
+  const docActivateToken = ref(0)
+
+  function isZenLayout(): boolean {
+    return useEditorStore().shellLayout === 'zen'
+  }
 
   function activeDoc(): DocState | undefined {
     return documents.value.get(activeId.value)
@@ -514,10 +521,102 @@ export const useDocumentStore = defineStore('document', () => {
    * 恢复持久 openTabs"上下文下,极少数被外部删的文件失败不应阻塞其他标签的装载。
    * 该参数不会影响其它行为(已开复用 / 新开 / 装载 / 切到该标签)。
    */
+  /** Zen 单文档模式下替换当前文档前的脏盘守卫：开启自动保存且有路径时先静默落盘，仍脏则弹确认框。 */
+  async function confirmOrSaveBeforeZenReplace(d: DocState | undefined): Promise<boolean> {
+    if (!d || d.content === d.lastSavedContent) return true
+    if (autoSaveEnabled.value && d.currentFilePath && !d.userReadOnly && !d.readOnlyLocked) {
+      const saved = await saveDoc(d, 'auto')
+      if (saved) return true
+    }
+    const ok = await useConfirmStore().ask({
+      title: '未保存的修改',
+      message: `「${docFileName(d)}」有未保存的修改，切换后这些内容将丢失。`,
+      detail: d.currentFilePath ?? undefined,
+      confirmText: '放弃修改',
+      cancelText: '继续编辑',
+      kind: 'danger',
+    })
+    return !!ok
+  }
+
+  /** 清理非当前激活的干净后台标签(从 Island 切换到 Zen 单文档模式时静默收敛标签集)。 */
+  function pruneCleanInactiveTabs(): void {
+    for (const d of [...documents.value.values()]) {
+      if (d.id === activeId.value) continue
+      if (d.content !== d.lastSavedContent) continue
+      void stopWatch(d)
+      void clearDraftForDoc(d)
+      invalidateBlockCache(d.id)
+      documents.value.delete(d.id)
+    }
+  }
+
+  /** Zen 模式下以新文档替换当前活动文档(生成新 docId 隔离 echo 与编辑器缓存，销毁旧文档实例)。 */
+  async function replaceActiveDocInZen(c: string, path: string | null, readOnlyLocked_ = false): Promise<void> {
+    const prev = activeDoc()
+    const newId = createTab()
+    const nextDoc = documents.value.get(newId)
+    if (nextDoc) loadContentInto(nextDoc, c, path, readOnlyLocked_)
+    activeId.value = newId
+    tabSwitchToken.value++
+    if (prev && prev.id !== newId) {
+      await stopWatch(prev)
+      await clearDraftForDoc(prev)
+      invalidateBlockCache(prev.id)
+      documents.value.delete(prev.id)
+    }
+    pruneCleanInactiveTabs()
+    docActivateToken.value++
+    void syncTitle()
+  }
+
   async function openPathInTab(path: string, opts: { silent?: boolean } = {}): Promise<boolean> {
+    if (isZenLayout()) {
+      const cur = activeDoc()
+      if (cur?.currentFilePath === path) {
+        docActivateToken.value++
+        useRecentFilesStore().push(path)
+        return true
+      }
+      const existingBg = findTabByPath(path)
+      if (existingBg && existingBg !== activeId.value) {
+        if (!(await confirmOrSaveBeforeZenReplace(cur))) return false
+        if (cur) {
+          await stopWatch(cur)
+          await clearDraftForDoc(cur)
+          invalidateBlockCache(cur.id)
+          documents.value.delete(cur.id)
+        }
+        switchTab(existingBg)
+        pruneCleanInactiveTabs()
+        docActivateToken.value++
+        useRecentFilesStore().push(path)
+        return true
+      }
+      if (!(await confirmOrSaveBeforeZenReplace(cur))) return false
+      let c: string
+      try {
+        c = await readTextFile(path)
+      }
+      catch (e) {
+        if (opts.silent) {
+          console.warn(`[tabs-restore] skip ${path}: ${formatError(e)}`)
+        }
+        else {
+          console.error('打开文件失败', path, e)
+          useNotifyStore().error(`无法打开 ${path}:${formatError(e)}`)
+        }
+        return false
+      }
+      await replaceActiveDocInZen(c, path)
+      useRecentFilesStore().push(path)
+      return true
+    }
+
     const existing = findTabByPath(path)
     if (existing) {
       switchTab(existing)
+      docActivateToken.value++
       useRecentFilesStore().push(path)
       return true
     }
@@ -543,6 +642,7 @@ export const useDocumentStore = defineStore('document', () => {
       switchTab(id)
     }
     loadContent(c, path)
+    docActivateToken.value++
     useRecentFilesStore().push(path)
     return true
   }
@@ -773,6 +873,9 @@ export const useDocumentStore = defineStore('document', () => {
    * **不**创建空标签,活动标签保持原状。
    */
   async function openPathInNewTab(path: string): Promise<boolean> {
+    if (isZenLayout()) {
+      return openPathInTab(path)
+    }
     let c: string
     try {
       c = await readTextFile(path)
@@ -793,13 +896,13 @@ export const useDocumentStore = defineStore('document', () => {
     return true
   }
 
-  /** 装载示例(只读,无磁盘实体)到新标签或复用干净未命名标签。 */
+  /** 装载示例(只读,无磁盘实体)到新标签或复用干净未命名标签(Zen 模式下替换当前干净文档)。 */
   function openSampleTab(content: string, label: string) {
-    if (!isPristineBlank(activeDoc())) {
+    if (!isPristineBlank(activeDoc()) && !isZenLayout()) {
       const id = createTab()
       switchTab(id)
     }
-    const d = activeDoc()!
+    const d = ensureActiveDoc()
     loadContentInto(d, content, null, true)
     // loadContentInto 清了 virtualFileName,sample 需要虚拟标题 → 装载后再设
     d.virtualFileName = label
@@ -942,12 +1045,25 @@ export const useDocumentStore = defineStore('document', () => {
     }
   }
 
-  /** 多标签下的「新建文档」= 新开一个未命名标签;若已在干净空白标签上则只拉焦点(避免叠空白标签) */
+  /** 新建文档：Island 模式下新开一个未命名标签；Zen 单文档模式下经脏盘确认后替换当前文档。若已在干净空白标签上则只拉焦点。 */
   async function newDoc() {
+    if (isZenLayout()) {
+      const cur = activeDoc()
+      if (!isPristineBlank(cur)) {
+        if (!(await confirmOrSaveBeforeZenReplace(cur))) return
+        await replaceActiveDocInZen('', null)
+      }
+      else {
+        docActivateToken.value++
+      }
+      focusRequestToken.value++
+      return
+    }
     if (!isPristineBlank(activeDoc())) {
       const id = createTab()
       switchTab(id)
     }
+    docActivateToken.value++
     focusRequestToken.value++
   }
 
@@ -1370,7 +1486,7 @@ export const useDocumentStore = defineStore('document', () => {
     // 当前 Tab 是其他已打开文件(非空白、非目标文件) → 新开 Tab 避免覆盖用户正在编辑的内容
     // 当前 Tab 就是目标文件 → 直接在当前 Tab 恢复(不新开同文件 Tab,避免 watcher 冲突)
     // 当前 Tab 是干净空白未命名 → 复用它
-    if (d && d.currentFilePath !== filePath && !isPristineBlank(d)) {
+    if (d && d.currentFilePath !== filePath && !isPristineBlank(d) && !isZenLayout()) {
       const nid = createTab()
       switchTab(nid)
     }
@@ -1413,6 +1529,7 @@ export const useDocumentStore = defineStore('document', () => {
     documents,
     activeId,
     tabSwitchToken,
+    docActivateToken,
     tabs,
     openFilePaths,
     content,
@@ -1460,6 +1577,7 @@ export const useDocumentStore = defineStore('document', () => {
     closeOtherTabs,
     closeTabsToRight,
     closeSavedTabs,
+    pruneCleanInactiveTabs,
     closeAllTabs,
     saveTabById,
     reorderTabs,

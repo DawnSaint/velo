@@ -59,19 +59,18 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- variant="row"：左 label 右控件，复用现有 .velo-setting-row 样式 -->
+  <!-- variant="row"：左 label(+hint) 右控件，min-h-8 兼容单行开关与多行卡片控件 -->
   <div
     v-if="variant === 'row'"
     :data-settings-item="itemId"
-    class="flex flex-col justify-center"
+    class="flex min-h-8 items-center justify-between gap-4"
     :class="{ 'cursor-pointer': clickable }"
-    :style="hint ? undefined : { height: '2rem' }"
   >
-    <div class="flex items-center justify-between">
+    <div class="flex min-w-0 flex-col justify-center">
       <span class="velo-setting-label">{{ label }}</span>
-      <slot />
+      <span v-if="hint" class="velo-setting-hint mt-0.5">{{ hint }}</span>
     </div>
-    <span v-if="hint" class="velo-setting-hint">{{ hint }}</span>
+    <slot />
   </div>
   <!-- variant="toplabel"：上 label 下控件，复用现有 .velo-setting-toplabel 样式 -->
   <div

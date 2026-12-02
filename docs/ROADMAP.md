@@ -15,10 +15,10 @@
 
 ## v0.8.0 — 界面焕新与双布局框架
 
-- [ ] **双界面布局框架：云纸浮岛 (`island`) + 无界禅意 (`zen`)** `#shell-layout` `P1` `L` —— [RESEARCH](./research/shell-layout-modes.md)
-  - 布局拓扑（`shellLayout`，默认 `island`）与色彩/排印皮肤（`#theme-presets` / `#theme-market`）正交解耦；采用单一 DOM 树 + `data-layout` 变体原地切换，保证编辑器与文件树实例零卸载
-  - **阶段一（优先实现）— 云纸浮岛 (`island`，默认）**：左侧无界浅底通顶单栏（顶置菜单/折叠/搜索、水平分段胶囊替代竖向 `ActivityBar`、内缩圆角胶囊文件树、底置设置与工作区切换）+ 右侧大圆角纯白画布浮岛（平铺胶囊 `TabBar` 消除左上断层、移除 splitter 重阴影、右下悬浮状态胶囊替代底部通栏、Antigravity 风格欢迎空态），UI 壳层全局启用内置 `Google Sans` + `Noto Sans SC`
-  - **阶段二 — 无界禅意 (`zen`)**：全屏无框纯白画布 + 单行合一顶栏（倾向「当前文档名下拉切换胶囊」极简方案，细部交互实现前再收口）+ 圆角毛玻璃悬浮抽屉；侧栏收起时支持鼠标移至窗口左边缘自动滑出预览（Edge Peek）验证体感
+- [x] **双界面布局框架：~~云纸浮岛 (`island`) + 无界禅意 (`zen`)~~ → `Island` + `Zen`** `#shell-layout` `P1` `L` —— [RESEARCH](./research/shell-layout-modes.md)
+  - 布局拓扑（`shellLayout`，默认 `island`）与色彩/排印皮肤（`#theme-presets` / `#theme-market`）正交解耦；采用单一 DOM 树 + `data-layout` 变体原地切换，保证编辑器与文件树实例零卸载，两套模式统一采用英文命名 `Island` 与 `Zen`
+  - **阶段一（优先实现）— `Island`（默认）**：左侧无界浅底通顶单栏（顶置菜单/折叠、水平分段胶囊替代竖向 `ActivityBar`、内缩圆角胶囊文件树、底置设置与工作区切换）+ 右侧大圆角纯白画布浮岛（平铺胶囊 `TabBar` 消除左上断层、移除 splitter 重阴影、右下悬浮状态胶囊替代底部通栏、Antigravity 风格欢迎空态），UI 壳层全局启用内置 `Google Sans` + `Noto Sans SC`
+  - **阶段二 — `Zen`**：全屏无框纯白画布 + 单行合一顶栏（~~倾向「当前文档名下拉切换胶囊」极简方案~~ → 去掉多 Tab 功能，改为单文档原地切换与未保存修改确认保护，顶栏单行内联工作区相对路径、文档标题、内联标题面包屑、设置返回胶囊与右上精简状态条）+ 圆角毛玻璃卡片侧栏（固定展开推挤正文右移，收起时支持左缘悬停 Edge Peek 临时预览）
   - 外观设置页布局切换卡片、命令面板快速切换入口，以及 `theme-boot.js` 首帧 `dark × layout` 定色防闪同步
 
 

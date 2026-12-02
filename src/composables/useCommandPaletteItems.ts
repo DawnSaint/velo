@@ -186,9 +186,9 @@ export function useCommandPaletteItems(opts: {
       },
       {
         id: 'editor.toggleShellLayout',
-        title: editorStore.shellLayout === 'island' ? '切换界面布局：无界禅意' : '切换界面布局：云纸浮岛',
+        title: editorStore.shellLayout === 'island' ? '切换界面布局：Zen' : '切换界面布局：Island',
         group: 'app',
-        keywords: ['layout', 'shell', 'island', 'zen', '布局', '云纸浮岛', '无界禅意', '界面'],
+        keywords: ['layout', 'shell', 'island', 'zen', '布局', '界面'],
         run: () => { editorStore.shellLayout = editorStore.shellLayout === 'island' ? 'zen' : 'island' },
       },
       {

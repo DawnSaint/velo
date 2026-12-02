@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import { useDocumentStore } from '../document'
+import { useEditorStore } from '../editor'
 import { useRecentFilesStore } from '../recentFiles'
 import { useNotifyStore } from '../notify'
 import { useWorkspaceStore } from '../workspace'
@@ -1638,6 +1639,98 @@ describe('C0 + C0b + C3: pendingPmDoc + 大文档跳过 canonical + 延迟 fromM
       expect(store.lastSavedContent).toBe(rawDisk)
       expect(store.dirty).toBe(false)
       expect(vi.mocked(remove)).toHaveBeenCalled()
+    })
+  })
+
+  describe('Zen 模式单文档切换', () => {
+    beforeEach(() => {
+      localStorage.clear()
+      useEditorStore().shellLayout = 'zen'
+    })
+
+    it('干净文档下 openPathInTab / openPathInNewTab 均原地替换为单文档，不叠加多标签', async () => {
+      const store = await setupOpenedFile('# Doc A', '/a.md')
+      expect(store.tabs.length).toBe(1)
+
+      vi.mocked(readTextFile).mockResolvedValueOnce('# Doc B')
+      const ok1 = await store.openPathInTab('/b.md')
+      expect(ok1).toBe(true)
+      expect(store.tabs.length).toBe(1)
+      expect(store.currentFilePath).toBe('/b.md')
+      expect(store.content).toBe('# Doc B')
+
+      vi.mocked(readTextFile).mockResolvedValueOnce('# Doc C')
+      const ok2 = await store.openPathInNewTab('/c.md')
+      expect(ok2).toBe(true)
+      expect(store.tabs.length).toBe(1)
+      expect(store.currentFilePath).toBe('/c.md')
+      expect(store.content).toBe('# Doc C')
+    })
+
+    it('未保存修改切换文件时弹确认：取消保留原文档，确认后替换为新文档', async () => {
+      const store = await setupOpenedFile('# Doc A', '/a.md')
+      store.setContent('# Doc A edited')
+      expect(store.dirty).toBe(true)
+
+      confirmAsk.mockResolvedValueOnce(false)
+      const cancelled = await store.openPathInTab('/b.md')
+      expect(cancelled).toBe(false)
+      expect(store.currentFilePath).toBe('/a.md')
+      expect(store.content).toBe('# Doc A edited')
+      expect(vi.mocked(readTextFile)).not.toHaveBeenCalledWith('/b.md')
+
+      confirmAsk.mockResolvedValueOnce(true)
+      vi.mocked(readTextFile).mockResolvedValueOnce('# Doc B')
+      const confirmed = await store.openPathInTab('/b.md')
+      expect(confirmed).toBe(true)
+      expect(store.tabs.length).toBe(1)
+      expect(store.currentFilePath).toBe('/b.md')
+      expect(store.content).toBe('# Doc B')
+      expect(store.dirty).toBe(false)
+    })
+
+    it('开启自动保存时切换文件先静默写盘，不弹确认框', async () => {
+      const store = await setupOpenedFile('# Doc A', '/a.md')
+      store.autoSaveEnabled = true
+      store.setContent('# Doc A auto')
+      vi.mocked(writeTextFile).mockResolvedValueOnce()
+      vi.mocked(readTextFile).mockResolvedValueOnce('# Doc B')
+
+      const ok = await store.openPathInTab('/b.md')
+      expect(ok).toBe(true)
+      expect(confirmAsk).not.toHaveBeenCalled()
+      expect(vi.mocked(writeTextFile)).toHaveBeenCalledWith('/a.md', '# Doc A auto')
+      expect(store.tabs.length).toBe(1)
+      expect(store.currentFilePath).toBe('/b.md')
+    })
+
+    it('newDoc 在 Zen 模式下经确认替换当前文档而非新增标签', async () => {
+      const store = await setupOpenedFile('# Doc A', '/a.md')
+      await store.newDoc()
+      expect(store.tabs.length).toBe(1)
+      expect(store.currentFilePath).toBeNull()
+      expect(store.content).toBe('')
+    })
+
+    it('pruneCleanInactiveTabs 清理干净后台标签但保留未保存后台标签', async () => {
+      const editorStore = useEditorStore()
+      editorStore.shellLayout = 'island'
+      const store = useDocumentStore()
+      store.init('')
+      vi.mocked(readTextFile)
+        .mockResolvedValueOnce('A')
+        .mockResolvedValueOnce('B')
+        .mockResolvedValueOnce('C')
+      await store.openPathsInTabs(['/a.md', '/b.md', '/c.md'])
+      // 令 /b.md 变脏，最后激活 /c.md
+      const bTab = store.tabs.find(t => t.fileName === 'b.md')!
+      store.setContentForDoc(bTab.id, 'B dirty')
+      expect(store.tabs.length).toBe(3)
+
+      editorStore.shellLayout = 'zen'
+      store.pruneCleanInactiveTabs()
+
+      expect(store.tabs.map(t => t.fileName)).toEqual(['b.md', 'c.md'])
     })
   })
 })

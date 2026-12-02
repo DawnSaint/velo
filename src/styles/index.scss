@@ -200,8 +200,9 @@
   background-color: var(--scrollbar-thumb-hover);
 }
 
-/* 侧栏分隔条:绝对定位贴合在编辑器左边框线上(不占额外布局宽度),
- * island 模式下避让上下 16px 圆角(rounded-2xl),zen 模式下通高;
+/* 侧栏分隔条:绝对定位贴合在分界边线上(不占额外布局宽度),
+ * Island 模式下挂在画布卡片左边线并避让上下 16px 圆角(rounded-2xl),
+ * Zen 模式下(.velo-splitter--zen)横跨悬浮卡片右边线中心(right:-5px + width:9px 对齐 1px 边框),
  * hover / 拖拽时 ::after 浮现 3px 主题色细线作抓取反馈。 */
 .velo-splitter {
   position: absolute;
@@ -212,9 +213,12 @@
   z-index: 10;
 }
 
-[data-layout="zen"] .velo-splitter {
-  top: 0;
-  bottom: 0;
+.velo-splitter--zen {
+  top: 16px;
+  bottom: 16px;
+  left: auto;
+  right: -5px;
+  width: 9px;
 }
 
 .velo-splitter::after {

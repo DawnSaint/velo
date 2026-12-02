@@ -32,7 +32,7 @@ export interface PersistedSettings {
     monoFont?: string
     /** 主题模式：跟随系统 / 始终浅色 / 始终暗色。 */
     themeMode?: 'system' | 'light' | 'dark'
-    /** 界面布局模式：云纸浮岛 (island) / 无界禅意 (zen)。默认 'island'。 */
+    /** 界面布局模式：Island ('island') / Zen ('zen')。默认 'island'。 */
     shellLayout?: 'island' | 'zen'
     codeLightTheme?: string
     codeDarkTheme?: string

@@ -62,4 +62,28 @@ describe('StatusCapsule', () => {
     const wrapper = mountCapsule({ settingsActive: true, dirty: true })
     expect(wrapper.find('[data-status-capsule]').exists()).toBe(false)
   })
+
+  it('renders condensed zen-header variant with command palette icon, source toggle, and word count', async () => {
+    const wrapper = mountCapsule({ variant: 'zen-header', dirty: true })
+    expect(wrapper.find('[data-testid="zen-status-bar"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('Ctrl+P')
+    expect(wrapper.text()).toContain('字')
+    // Zen 精简态不展示光标行列与右下角未保存文本，且正常可编辑态不展示只读锁
+    expect(wrapper.text()).not.toContain('2:3')
+    expect(wrapper.text()).not.toContain('未保存')
+    expect(wrapper.find('[aria-label="切换到阅读模式"]').exists()).toBe(false)
+
+    await wrapper.get('[aria-label="命令面板"]').trigger('click')
+    expect(wrapper.emitted('open-quick-open')).toHaveLength(1)
+
+    await wrapper.get('[aria-haspopup="dialog"]').trigger('click')
+    expect(wrapper.text()).toContain('文档统计')
+  })
+
+  it('shows read-only exit indicator in zen-header only when readOnly is active', async () => {
+    const wrapper = mountCapsule({ variant: 'zen-header', readOnly: true })
+    const btn = wrapper.get('[aria-label="切换到可编辑"]')
+    await btn.trigger('click')
+    expect(wrapper.emitted('toggle-read-only')).toHaveLength(1)
+  })
 })

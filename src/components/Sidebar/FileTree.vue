@@ -803,7 +803,7 @@ function displayHiddenSuffix(node: TreeNode): string {
         <div
           v-for="(h, idx) in stickyHeaders"
           :key="h.node.fullPath"
-          class="sticky-row pointer-events-auto border-b border-transparent bg-[var(--surface-0)] px-2.5"
+          class="sticky-row pointer-events-auto border-b border-transparent bg-[var(--surface-0)] px-2.5 layout-zen:bg-[var(--surface-1)]"
           :class="{ 'sticky-shadow': idx === stickyHeaders.length - 1 }"
         >
           <div
