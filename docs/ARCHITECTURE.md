@@ -61,7 +61,7 @@ velo/
 ├── docs/                        架构文档、决策记录、变更日志
 │   └── architecture/            模块文档（editor / file-tree / export / tauri / styles / testing / find-replace / document-io / workspace-search / icons）
 ├── src/
-│   ├── App.vue                  应用根组件：顶栏 + 主体（ActivityBar + 侧栏 + 编辑器）+ 状态栏
+│   ├── App.vue                  应用根组件：顶部固定通栏 header + 下方侧栏/画布浮岛 + 悬浮状态胶囊
 │   ├── main.ts                  应用入口
 │   ├── stores/                  Pinia stores（editor / document / outline / folding / workspace / recentFiles / confirm / export / persistence / versionHistory）
 │   ├── tauri/                   Tauri API 薄封装层（fs / dialog / path / window / git / workspace / fonts），业务侧只 import 这里
@@ -72,7 +72,7 @@ velo/
 │   ├── styles/                  Tailwind + Sass partial
 │   ├── test/                    测试基建（vitest setup）
 │   └── components/
-│       ├── Sidebar/             左侧栏（tab 容器 + 大纲 + 文件树 + 资产面板）
+│       ├── Sidebar/             左侧栏（水平分段胶囊导航 + 大纲 + 文件树 + 资产 + 版本历史 + 底栏设置与工作区切换）
 │       ├── settings/            设置页（分组注册表 + 整页 SettingsPage + 各分组组件）
 │       ├── ProseMirrorEditor/   WYSIWYG 编辑器核心
 │       │   ├── editor/          schema / markdownIO / shortcuts / 源码编辑 session / transactionMeta
@@ -84,9 +84,8 @@ velo/
 │       │   └── composables/     useProseMirror / useResizeSplitter
 │       ├── icons/               图标资源
 │       ├── ContextMenuShell.vue 右键菜单通用壳（Teleport + 定位 + 壳样式）
-│       ├── TabBar.vue           顶栏标签条（多标签 + 拖拽重排 + 右键菜单）
-│       ├── ActivityBar.vue      左贴边功能栏（文件 / 工作区 / 大纲 / 搜索 / 资产 / 版本历史 / 设置）
-│       ├── StatusBar.vue        底部状态栏
+│       ├── TabBar.vue           顶栏胶囊标签条（多标签 + 拖拽重排 + 右键菜单）
+│       ├── StatusCapsule.vue    画布右下角悬浮状态胶囊（未保存 diff / 源码与只读切换 / 字数统计 / 光标行列）
 │       ├── SourceModeEditor.vue 源代码模式（CodeMirror 6 + shiki 高亮）
 │       ├── crossModeSync.ts     跨模式光标 / 滚动同步（WYSIWYG ↔ 源码模式）
 │       └── (其他)               ActivityBarContextMenu / TabContextMenu / ToastContainer / ZoomIndicator / Breadcrumbs / QuickCommandPanel / FileMenuButton / DiffView / WelcomeDialog / WindowControls / WorkspaceSearchPanel / VeloConfirmDialog
@@ -115,7 +114,7 @@ velo/
 **生命周期**: `EditorInner.vue` onMounted 起裸 `EditorView`,onBeforeUnmount destroy。外部 modelValue 变化时用 `lastSelfEmitted` 值对比探测自 emit 的 echo,非 echo 则 `view.updateState(EditorState.create(...))` 替换内部 state。`loadContentInto` 始终以磁盘原文(raw)作为 `content` / `lastSavedContent` 基线,打开文档零静默改写;小文档(≤ 2000 行)同步解析存入 `DocState.pendingPmDoc` 供 `EditorInner` 一次性消费跳过冗余 `fromMarkdown`(C0),同时建立块级原文切片基线;大文档(> 2000 行)跳过同步解析让遮罩先绘制,由 `EditorInner` 异步解析并建立同一份切片基线(C3,详见 [`architecture/document-io.md`](./architecture/document-io.md))。
 **源代码模式**: `documentStore.sourceMode` 控制渲染哪个编辑器实例。`true` = `SourceModeEditor.vue`(CodeMirror 6,软换行 + 持久行号 + shiki 高亮,无 schema / 无 PM plugin,用户输入经 `updateListener` 排 150ms debounce 后 `emit('update:modelValue')` 回写 `documentStore.content`,切标签 / 卸载 / 切模式前 flush、外部 modelValue 变化 cancel、按 docId 写入防串标签);`false` = `ProseMirrorEditor`。两者 `v-if` 互斥挂载,`documentStore.content` 始终唯一数据源,自动保存 / 失焦保存 / 草稿 / fs:watch 透明穿透。echo 哨兵 `lastSelfEmitted` 同 PM 路径。主题切换走 ensureTheme → dispatch CM6 StateEffect → ViewPlugin rebuild(主题名镜像在 StateField,防 ensureTheme 未 resolve 期间全黑,见 [`architecture/editor.md`](./architecture/editor.md) 的 shiki 两条正交路径说明)。源代码模式的 shiki 高亮不参与键入同步路径:每次 `docChanged` 只平移旧 decoration,tokenize 延迟到停止输入后且只处理 `visibleRanges` 对应行(见 [`architecture/editor.md`](./architecture/editor.md))。
 
-**状态栏**: `App.vue` 汇总 `documentStore` 的内容 / 文件 / dirty / sourceMode、`workspaceStore` 的 active root / known roots，以及当前挂载编辑器上报的光标行列，传给 `StatusBar.vue` 展示。光标行列是 UI-only 状态，不进入 `documentStore`、不持久化；文档统计直接从 `documentStore.content` 计算。源码模式切换入口放在状态栏,仍只翻转 `documentStore.sourceMode`。
+**状态胶囊与底栏**: `App.vue` 汇总 `documentStore` 的内容 / dirty / sourceMode / readOnly 与当前挂载编辑器上报的光标行列，传给画布右下角悬浮的 `StatusCapsule.vue` 展示；工作区切换器与设置入口收纳在 `Sidebar.vue` 底部。光标行列是 UI-only 状态，不进入 `documentStore`、不持久化；文档统计直接从 `documentStore.content` 计算。源码模式切换入口放在状态胶囊，仍只翻转 `documentStore.sourceMode`。
 
 **面包屑**: 编辑器顶部常驻 `Breadcrumbs.vue`,显示「文件名 > 标题祖先链」。标题祖先链由当前挂载编辑器经 `heading-context-change` 事件上报(WYSIWYG 走 `headingChainFromDoc` 遍历 PM doc 节点;源码模式走 `headingChainFromMarkdown` 扫 raw markdown 行),与光标行列同属 UI-only 状态,不进 `documentStore`、不持久化。点击标题段复用 `onRevealHeading` 跳转(WYSIWYG 走 DOM `revealHeadingInDom`,源码模式走 `findHeadingRawOffset` + CM6 setSelection)。
 

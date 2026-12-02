@@ -33,6 +33,7 @@ import { useContextMenu, clampToViewport } from '@/composables/useContextMenu'
 import { ASSET_IMAGE_MIME } from '@/components/ProseMirrorEditor/image/treeDrop'
 import { basename as basenameSync } from './treeUtils'
 import AssetContextMenu from './AssetContextMenu.vue'
+import SidebarPanelHeader from './SidebarPanelHeader.vue'
 
 const props = defineProps<{
   modelValue: string
@@ -525,9 +526,10 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
-    <!-- 滚动内容(无顶部标题栏,直接展示折叠分组) -->
-    <div v-velo-scroll class="min-h-0 flex-1 overflow-y-auto">
+  <div class="flex h-full min-w-0 flex-col overflow-hidden">
+    <SidebarPanelHeader title="资产" />
+
+    <div v-velo-scroll class="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
       <!-- 空态 -->
       <div
         v-if="allImages.length === 0"
@@ -702,7 +704,8 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
   align-items: center;
   gap: 4px;
   width: 100%;
-  padding: 0.5em 1em;
+  padding: 6px 8px;
+  border-radius: 8px;
   font-size: 12px;
   font-weight: 600;
   color: var(--chrome-text-primary);
@@ -714,7 +717,7 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
 }
 
 .asset-section__header:hover {
-  background: var(--color-gray-100);
+  background: var(--surface-hover);
 }
 
 .dark .asset-section__header {
@@ -722,7 +725,7 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
 }
 
 .dark .asset-section__header:hover {
-  background: color-mix(in srgb, var(--color-gray-800) 50%, transparent);
+  background: var(--surface-hover);
 }
 
 .asset-section__header--warn {
@@ -769,7 +772,7 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
 }
 
 .asset-subgroup {
-  padding: 0 4px;
+  padding: 0;
 }
 
 .asset-subgroup__label {
@@ -790,30 +793,30 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 4px 8px;
-  border-radius: 6px;
+  padding: 5px 8px;
+  border-radius: 8px;
   cursor: pointer;
   transition: background-color 120ms ease;
   text-align: left;
 }
 
 .asset-item:hover {
-  background: var(--color-gray-100);
+  background: var(--surface-hover);
 }
 
 .dark .asset-item:hover {
-  background: color-mix(in srgb, var(--color-gray-800) 50%, transparent);
+  background: var(--surface-hover);
 }
 
-/* 右键选中态：复用 hover 底色 + 字体加粗，与 hover 区分靠 font-weight */
+/* 右键选中态：与文件树选中态一致 */
 .asset-item.asset-item--selected,
 .asset-item.asset-item--selected:hover {
-  background: var(--color-gray-100);
+  background: var(--surface-pressed);
 }
 
 .dark .asset-item.asset-item--selected,
 .dark .asset-item.asset-item--selected:hover {
-  background: color-mix(in srgb, var(--color-gray-800) 50%, transparent);
+  background: var(--surface-pressed);
 }
 
 .asset-item__thumb {

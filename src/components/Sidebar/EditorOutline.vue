@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onMounted, onUnmounted, onDeactivated, ref, watch, type CSSProperties } from 'vue'
 import { ChevronRight, ChevronsDownUp, List } from '@lucide/vue'
+import SidebarPanelHeader from './SidebarPanelHeader.vue'
 import { useOutlineStore } from '@/stores/outline'
 import { parseHeadings, type HeadingItem } from '@/utils/outline'
 import { revealHeadingInDom } from '@/utils/revealHeading'
@@ -305,38 +306,34 @@ onUnmounted(detachScrollListener)
        防止窄态时子元素溢出。
   -->
   <div class="flex h-full min-w-0 flex-col overflow-hidden">
+    <SidebarPanelHeader title="大纲">
+      <template v-if="!isDocEmpty && !settingsActive" #actions>
+        <button
+          class="flex size-5.5 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
+          title="全部折叠"
+          @click.stop="collapseAll"
+        >
+          <ChevronsDownUp :size="13" :stroke-width="1.75" class="pointer-events-none" />
+        </button>
+      </template>
+    </SidebarPanelHeader>
+
     <!-- 空态:文档无标题 或 设置页激活(无文档上下文) -->
     <div
       v-if="isDocEmpty || settingsActive"
-      class="flex h-full flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600"
+      class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600"
     >
       <List :size="32" :stroke-width="1.2" />
       <span class="text-xs">暂无标题</span>
     </div>
 
-    <template v-else>
-      <!-- 头部 -->
-      <div class="flex shrink-0 items-center justify-between border-b border-[var(--surface-border)] px-4 py-2.5">
-        <div class="flex items-center gap-1.5">
-          <List class="h-4 w-4 text-[var(--text-secondary)]" />
-          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">大纲</span>
-        </div>
-        <button
-          class="flex size-5.5 items-center justify-center rounded text-gray-500 hover:bg-[var(--surface-pressed)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          title="全部折叠"
-          @click.stop="collapseAll"
-        >
-          <ChevronsDownUp class="size-3.5 pointer-events-none" :stroke-width="2" />
-        </button>
-      </div>
-
-      <div v-velo-scroll class="min-h-0 flex-1 overflow-y-auto">
+    <div v-else v-velo-scroll class="min-h-0 flex-1 overflow-y-auto pb-2">
       <div
         v-for="item in flatList"
         :key="item.key"
         :style="indentStyle(item.indent)"
         :class="[
-          'group flex items-center gap-1 h-7.5 pr-2 text-sm transition-colors cursor-pointer hover:bg-[var(--surface-hover)]',
+          'group mx-2.5 flex h-7.5 cursor-pointer items-center gap-1 rounded-lg pr-2 text-[13px] transition-colors hover:bg-[var(--surface-hover)]',
           { 'outline-current-row': item.key === currentKey },
         ]"
         :title="item.displayText"
@@ -361,7 +358,7 @@ onUnmounted(detachScrollListener)
           class="truncate"
           :class="item.key === currentKey
             ? 'font-bold'
-            : 'text-gray-700 dark:text-gray-300'"
+            : 'text-[var(--chrome-text-primary)]'"
           :style="item.key === currentKey
             ? { color: 'var(--md-primary-color, #1F71D9)' }
             : undefined"
@@ -369,8 +366,7 @@ onUnmounted(detachScrollListener)
           {{ item.displayText }}
         </span>
       </div>
-      </div>
-    </template>
+    </div>
   </div>
 </template>
 

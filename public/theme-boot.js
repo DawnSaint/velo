@@ -8,12 +8,16 @@
    这里的 KEY / 枚举 / 判定 / 色值必须与 src/utils/themeBoot.ts 保持一致
    （本文件在 Vite 之前由浏览器直接执行，不能 import TS 模块）。 */
 (function () {
-  var KEY = 'velo.theme-mode'
+  var THEME_KEY = 'velo.theme-mode'
+  var LAYOUT_KEY = 'velo.shell-layout'
   var mode = 'system'
+  var layout = 'island'
   try {
-    var stored = localStorage.getItem(KEY)
-    if (stored === 'system' || stored === 'light' || stored === 'dark') mode = stored
-  } catch { /* localStorage 不可用：按系统偏好走 */ }
+    var storedMode = localStorage.getItem(THEME_KEY)
+    if (storedMode === 'system' || storedMode === 'light' || storedMode === 'dark') mode = storedMode
+    var storedLayout = localStorage.getItem(LAYOUT_KEY)
+    if (storedLayout === 'island' || storedLayout === 'zen') layout = storedLayout
+  } catch { /* localStorage 不可用：按默认偏好走 */ }
 
   var systemDark = typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -21,7 +25,12 @@
 
   var root = document.documentElement
   root.classList.toggle('dark', dark)
-  // CSS 还没加载时给 html 一层不透明兜底背景，颜色 = index.scss 的 --surface-0。
+  root.dataset.layout = layout
+  // CSS 还没加载时给 html 一层不透明兜底背景，颜色 = index.scss 的 dark × layout 对应 --surface-0。
   // CSS 生效后 body 的 background-color 会盖住它，两者同色，无跳变。
-  root.style.backgroundColor = dark ? '#15171c' : '#e9ebf0'
+  if (layout === 'zen') {
+    root.style.backgroundColor = dark ? '#101215' : '#ffffff'
+  } else {
+    root.style.backgroundColor = dark ? '#111317' : '#f7f8fa'
+  }
 })()

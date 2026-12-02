@@ -355,7 +355,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (restoreActive && data.active && workspaces.value[data.active]) {
       activeRoot.value = data.active
       const w = workspaces.value[data.active]
-      if (w.sidebarTab) sidebarTab.value = w.sidebarTab
+      if (w.sidebarTab) sidebarTab.value = w.sidebarTab === 'assets' ? 'outline' : w.sidebarTab
     }
     else if (restoreActive) {
       setActiveRoot(null)

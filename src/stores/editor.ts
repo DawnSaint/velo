@@ -6,7 +6,16 @@ import type { CJKFormattingSettings, RuleScopes } from '@/lib/cjkFormatter'
 import { createDefaultFormatting, RULE_DEFS } from '@/lib/cjkFormatter'
 import { buildFontStack } from '@/utils/fontStacks'
 import { isMacOS } from '@/utils/platform'
-import { readThemeModeMirror, readSystemDark, writeThemeModeMirror } from '@/utils/themeBoot'
+import {
+  readThemeModeMirror,
+  readSystemDark,
+  writeThemeModeMirror,
+  readShellLayoutMirror,
+  writeShellLayoutMirror,
+  type ShellLayout,
+} from '@/utils/themeBoot'
+
+export type { ShellLayout }
 
 // ========== 侧栏宽度常量(v0.5.5) ==========
 // canonical home 在 editorStore(全局 UI 偏好);workspace.ts re-export 保持
@@ -100,6 +109,8 @@ export const useEditorStore = defineStore('editor', () => {
   const darkMode = computed(() =>
     themeMode.value === 'system' ? systemDarkMode.value : themeMode.value === 'dark',
   )
+  /** 界面布局模式：云纸浮岛 ('island'，默认) / 无界禅意 ('zen')。全局持久化偏好，初值读首帧镜像防闪。 */
+  const shellLayout = ref<ShellLayout>(readShellLayoutMirror())
   /** 代码块浅色主题 id(sloth shiki bundledThemesInfo 的 id 字段)。 */
   const codeLightTheme = ref(DEFAULT_LIGHT_THEME)
   /** 代码块深色主题 id。 */
@@ -222,6 +233,10 @@ export const useEditorStore = defineStore('editor', () => {
       // 「用户手改配置文件 / 镜像过期」的情况，下次启动首帧即定色。
       writeThemeModeMirror(e.themeMode)
     }
+    if (e.shellLayout === 'island' || e.shellLayout === 'zen') {
+      shellLayout.value = e.shellLayout
+      writeShellLayoutMirror(e.shellLayout)
+    }
     if (typeof e.codeLightTheme === 'string') codeLightTheme.value = e.codeLightTheme
     if (typeof e.codeDarkTheme === 'string') codeDarkTheme.value = e.codeDarkTheme
     if (e.startupMode === 'last-file' || e.startupMode === 'new-doc') startupMode.value = e.startupMode
@@ -271,6 +286,7 @@ export const useEditorStore = defineStore('editor', () => {
       cjkFont: cjkFont.value,
       monoFont: monoFont.value,
       themeMode: themeMode.value,
+      shellLayout: shellLayout.value,
       codeLightTheme: codeLightTheme.value,
       codeDarkTheme: codeDarkTheme.value,
       startupMode: startupMode.value,
@@ -295,6 +311,7 @@ export const useEditorStore = defineStore('editor', () => {
     fontFamily,
     fontMono,
     themeMode,
+    shellLayout,
     systemDarkMode,
     darkMode,
     codeLightTheme,

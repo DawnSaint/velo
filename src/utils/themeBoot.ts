@@ -11,8 +11,11 @@
 
 /** localStorage 镜像 key。与 public/theme-boot.js 的 KEY 保持一致。 */
 const THEME_MODE_KEY = 'velo.theme-mode'
+/** localStorage 镜像 key：界面布局模式。与 public/theme-boot.js 保持一致。 */
+const SHELL_LAYOUT_KEY = 'velo.shell-layout'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
+export type ShellLayout = 'island' | 'zen'
 
 /** 读取上次保存的主题偏好；无镜像 / 非法值 / localStorage 不可用时回退 'system'。 */
 export function readThemeModeMirror(): ThemeMode {
@@ -27,6 +30,22 @@ export function readThemeModeMirror(): ThemeMode {
 /** 写镜像。写失败只影响下次启动的首帧定色，不影响当前会话。 */
 export function writeThemeModeMirror(mode: ThemeMode): void {
   try { localStorage.setItem(THEME_MODE_KEY, mode) }
+  catch { /* 存储被禁用：静默降级 */ }
+}
+
+/** 读取上次保存的界面布局偏好；无镜像 / 非法值 / localStorage 不可用时回退 'island'。 */
+export function readShellLayoutMirror(): ShellLayout {
+  try {
+    const raw = localStorage.getItem(SHELL_LAYOUT_KEY)
+    if (raw === 'island' || raw === 'zen') return raw
+  }
+  catch { /* 隐私模式 / 存储被禁用：按默认走 */ }
+  return 'island'
+}
+
+/** 写界面布局镜像。写失败只影响下次启动的首帧定色，不影响当前会话。 */
+export function writeShellLayoutMirror(layout: ShellLayout): void {
+  try { localStorage.setItem(SHELL_LAYOUT_KEY, layout) }
   catch { /* 存储被禁用：静默降级 */ }
 }
 

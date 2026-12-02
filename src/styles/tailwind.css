@@ -10,3 +10,5 @@
  * - `.dark *` 匹配嵌套在 .dark 容器内的元素 (子节点自身不带 .dark 也能翻面)
  * - `:where()` 零特异性,不污染 cascade 权重 (跟 v3 `.dark` 同优先级) */
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant layout-island (&:where([data-layout="island"], [data-layout="island"] *));
+@custom-variant layout-zen (&:where([data-layout="zen"], [data-layout="zen"] *));

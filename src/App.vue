@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount, provide, computed, nextTick, defineAsyncComponent } from 'vue'
-import { useEditorStore } from '@/stores/editor'
+import { useEditorStore, type ActivityBarItem } from '@/stores/editor'
 import { useDocumentStore } from '@/stores/document'
 import { useSystemStore } from '@/stores/system'
 import { useOutlineStore } from '@/stores/outline'
@@ -42,11 +42,10 @@ import WelcomeDialog from '@/components/WelcomeDialog.vue'
 import QuickCommandPanel from '@/components/QuickCommandPanel.vue'
 import TabBar from '@/components/TabBar.vue'
 import Breadcrumbs from '@/components/Breadcrumbs.vue'
-import ActivityBar, { type ActivityBarItem } from '@/components/ActivityBar.vue'
 import FileMenuButton from '@/components/FileMenuButton.vue'
-import { ChevronDown } from '@lucide/vue'
+import { ChevronDown, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import WindowControls from '@/components/WindowControls.vue'
-import StatusBar from '@/components/StatusBar.vue'
+import StatusCapsule from '@/components/StatusCapsule.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
 import VeloConfirmDialog from '@/components/VeloConfirmDialog.vue'
 import ImagePreviewLightbox from '@/components/ImagePreviewLightbox.vue'
@@ -68,7 +67,7 @@ import {
   takeWindowCliArgs,
   type CliArgsPayload,
 } from '@/tauri/window'
-import { writeThemeModeMirror } from '@/utils/themeBoot'
+import { writeThemeModeMirror, writeShellLayoutMirror } from '@/utils/themeBoot'
 
 import { isMacOS as isMacOSPlatform } from '@/utils/platform'
 const tauri = isTauri()
@@ -161,9 +160,27 @@ const SettingsPage = defineAsyncComponent(() => import('@/components/settings/Se
 const DiffView = defineAsyncComponent(() => import('@/components/DiffView.vue'))
 
 // 设置页不再挤在左侧栏(#settings-panel 重做):改为整页接管编辑器主区域。
-// leftPanelView 只剩 'sidebar'(文件树 / 大纲 / 搜索 / 资产);设置走 settingsOpen/Active。
+// leftPanelView 只剩 'sidebar'(文件树 / 大纲 / 搜索 / 资产 / 历史);设置走 settingsOpen/Active。
 type LeftPanelView = 'sidebar' | null
-const leftPanelView = ref<LeftPanelView>(null)
+const leftPanelView = ref<LeftPanelView>('sidebar')
+// 侧栏展开/收起过渡期间保活 DOM 200ms,让 width 动画丝滑收起后再触发 KeepAlive onDeactivated 解绑监听。
+const sidebarRendered = ref(true)
+let sidebarUnmountTimer: ReturnType<typeof setTimeout> | null = null
+watch(leftPanelView, (val) => {
+  if (sidebarUnmountTimer) {
+    clearTimeout(sidebarUnmountTimer)
+    sidebarUnmountTimer = null
+  }
+  if (val === 'sidebar') {
+    sidebarRendered.value = true
+  }
+  else {
+    sidebarUnmountTimer = setTimeout(() => {
+      sidebarUnmountTimer = null
+      if (leftPanelView.value === null) sidebarRendered.value = false
+    }, 200)
+  }
+})
 // 设置 tab 两态:settingsOpen = tab 是否存在于 TabBar(持久,切文档 tab 不消失);
 // settingsActive = tab 是否激活(编辑器显示设置页 vs 文档)。切换文档 tab 只失活
 // 不关闭(X / 中键 / Escape 才真正关)。像文档 tab 一样可后台保留。
@@ -204,8 +221,8 @@ const sidebarRef = ref<InstanceType<typeof Sidebar> | null>(null)
 // 关键:只在拖拽过程中还原 —— 拖拽结束后清空,避免下次普通点击 ActivityBar 误把
 // 侧栏强行重开(参见 isDragging watcher 末尾的复位)。
 // 双阈值:A = DRAG_COLLAPSE_BELOW(80,左),B = SIDEBAR_WIDTH_MIN(200,右)。
-// 窗口 resize 兜底阈值:ActivityBar 48 + 侧栏最小 200 + 编辑器最小 360 = 608。
-const AUTO_COLLAPSE_BELOW = SIDEBAR_WIDTH_MIN + 48 + 360
+// 窗口 resize 兜底阈值:侧栏最小 200 + 编辑器最小 360 = 560。
+const AUTO_COLLAPSE_BELOW = SIDEBAR_WIDTH_MIN + 360
 const DRAG_COLLAPSE_BELOW = 80
 // drag-reopen snapshot:onDragCollapse 触发时把"当前 view"存到这里,
 // onDragReopen 时还原。null 表示"本次拖拽还没收过侧栏"。isDragging watcher
@@ -291,18 +308,12 @@ function onSplitterMouseDown(e: MouseEvent) {
   sidebarSplitter.startDrag(e)
 }
 // 真正给模板用的显示宽度:见顶部注释
-//
-// 死区 snap 是关键:在拖拽中或 reopen 后,siderbarWidthRef 可能落在 [A, B] 死区
-// (例如用户拖到 150 但视觉应该停在 B=200)。displaySidebarWidth 把任何 < B 的值
-// snap 到 B,这样视觉宽度与 splitter 位置始终 >= B,鼠标与线对齐。
-//
-// 注意:不用"是否拖拽中"分支(siderbarWidthRef vs store)——onCommit 已经把死区
-// 内的 raw 写成了 B,store 总是 >= B;sidebarWidthRef 在死区内也只是临时值,
-// display snap 一下就行,不需要切源。简化后只有一个表达式。
 const displaySidebarWidth = computed(() => {
   if (!leftPanelView.value) return 0
   return Math.max(sidebarWidthRef.value, SIDEBAR_WIDTH_MIN)
 })
+// 侧栏内部内容锁定宽度:收起/展开动画期间保持内容宽度不变,避免文字随外层 width 收缩时换行抖动。
+const sidebarInnerWidth = computed(() => Math.max(sidebarWidthRef.value, SIDEBAR_WIDTH_MIN))
 
 // 主题偏好变化（用户改设置 / 磁盘 hydrate）→ 同步 localStorage 镜像，
 // 供下次启动的 public/theme-boot.js 在外部 CSS 之前定色。immediate + sync：
@@ -310,6 +321,16 @@ const displaySidebarWidth = computed(() => {
 watch(
   () => store.themeMode,
   (mode) => writeThemeModeMirror(mode),
+  { immediate: true, flush: 'sync' },
+)
+
+// 界面布局偏好变化 → 同步 localStorage 镜像 + <html data-layout>，驱动 Tailwind layout-* 变体与首帧防闪。
+watch(
+  () => store.shellLayout,
+  (layout) => {
+    writeShellLayoutMirror(layout)
+    document.documentElement.dataset.layout = layout
+  },
   { immediate: true, flush: 'sync' },
 )
 
@@ -720,15 +741,6 @@ function showSidebarTab(tab: SidebarTab) {
   leftPanelView.value = 'sidebar'
 }
 
-function toggleSidebarTab(tab: SidebarTab) {
-  if (leftPanelView.value === 'sidebar' && workspaceStore.sidebarTab === tab) {
-    leftPanelView.value = null
-    return
-  }
-  workspaceStore.setSidebarTab(tab)
-  leftPanelView.value = 'sidebar'
-}
-
 // ActivityBar 齿轮 / 命令面板「打开设置」:只打开或激活,不负责关闭。
 // 无设置 tab → 新开并激活;已存在但失活 → 重新激活;已激活 → no-op(保持)。
 // 关闭设置只走 TabBar 设置 tab 的 X / 中键 / Escape,齿轮不参与关闭。
@@ -740,18 +752,14 @@ settingsActive.value = true
 leftPanelView.value = null
 }
 
+function toggleSidebar() {
+  leftPanelView.value = leftPanelView.value === 'sidebar' ? null : 'sidebar'
+}
+
 // 彻底关闭设置 tab(X / 中键):tab 从 TabBar 消失,回到当前文档。
 function closeSettings() {
 settingsOpen.value = false
 settingsActive.value = false
-}
-
-// ActivityBar 功能按钮(files/outline/search/assets)统一入口。
-// 设置激活时也走正常 toggle:点当前 active tab(如 outline)收起侧栏,点其他
-// tab 切换侧栏内容但设置保持激活(编辑器区仍是 SettingsPage)。用户不会因
-// 点侧栏功能按钮而意外离开设置 —— 只有点文件树里的文件 / 切文档 tab 才失活设置。
-function onSelectSidebarActivity(tab: SidebarTab) {
-  toggleSidebarTab(tab)
 }
 
 /** Sidebar 内 WorkspaceSearchPanel emit('update:open', false):收起侧栏,
@@ -1394,6 +1402,10 @@ if (draftTimer) {
 clearInterval(draftTimer)
 draftTimer = null
 }
+if (sidebarUnmountTimer) {
+clearTimeout(sidebarUnmountTimer)
+sidebarUnmountTimer = null
+}
 // keydown / dirtyFlushTimer / stopWorkspaceWatch 的清理已由各 composable 的 onBeforeUnmount 接管
 window.removeEventListener('blur', onWindowBlur)
 window.removeEventListener('focus', onWindowFocus)
@@ -1422,142 +1434,155 @@ watch(editorRef, (v) => {
 <template>
   <div
     :class="{ 'dark': store.darkMode }"
-    class="flex h-screen flex-col text-gray-900 dark:text-gray-100"
+    class="flex h-screen flex-col bg-[var(--surface-0)] text-[var(--chrome-text-active)]"
   >
+    <!-- 顶部通栏 header:固定不动,侧栏展开/收起只影响 header 下方区域。
+         严禁在根 div 或 header 上创建 stacking context(不加 z-index / transform / isolation / overflow-hidden),
+         确保右侧 WindowControls(z-[2000]) 仍可浮在所有 Teleport 全屏遮罩之上。 -->
     <header
-      class="flex h-9.5 shrink-0 items-stretch bg-[var(--surface-0)] text-gray-700 dark:text-gray-300"
+      class="flex h-10 shrink-0 items-center text-[var(--chrome-text-primary)]"
       :data-tauri-drag-region="isMacOS || undefined"
     >
-      <!-- macOS 交通灯避让区:overlay 标题栏下交通灯浮在 header 左上角,
-           留出 78px 空白让按钮不被遮挡;同时作为窗口拖拽热区。 -->
-      <div
-        v-if="isMacOS"
-        data-tauri-drag-region
-        class="shrink-0"
-        style="width: 78px"
-      />
-      <!-- 点击在按钮正下方展开文件下拉面板。 -->
-      <div class="flex shrink-0 items-center justify-center w-11">
-        <FileMenuButton
-          :is-tauri="tauri"
-          :exporting="exportStore.exporting"
-          :recent-entries="recentFilesStore.entries"
-          :always-on-top="isAlwaysOnTop"
-          :focus-mode="focusMode"
-          :typewriter-mode="typewriterMode"
-          :has-document="!settingsActive && !!documentStore.activeId"
-          @new-doc="documentStore.newDoc()"
-          @new-window="createNewAppWindow()"
-          @open-file="documentStore.open()"
-          @open-folder="openFolderAsWorkspace()"
-          @save="documentStore.save()"
-          @save-as="documentStore.saveAs()"
-          @export="exportStore.openExportPanel()"
-          @format-cjk="formatCJK()"
-          @open-recent="openRecentFile"
-          @toggle-always-on-top="toggleAlwaysOnTop()"
-          @toggle-focus-mode="toggleFocusMode()"
-          @toggle-typewriter-mode="toggleTypewriterMode()"
-        >
-          <template #trigger="{ open, toggle, registerRef }">
-            <button
-              :ref="registerRef"
-              type="button"
-              class="flex w-full items-center justify-center rounded-md text-gray-500 transition-colors hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-              :class="{ 'text-gray-700 dark:text-gray-200': open }"
-              title="文件"
-              aria-label="文件"
-              aria-haspopup="menu"
-              :aria-expanded="open"
-              @click="toggle"
-            >
-              <ChevronDown :size="18" aria-hidden="true" />
-            </button>
-          </template>
-        </FileMenuButton>
+      <!-- 左上角固定一套工具按钮:macOS 交通灯避让 + 文件菜单 + 侧栏展开/收起 + 快捷搜索 -->
+      <div class="mr-1 flex h-full shrink-0 items-center text-[var(--chrome-text-secondary)]">
+        <div
+          v-if="isMacOS"
+          data-tauri-drag-region
+          class="h-full shrink-0"
+          style="width: 78px"
+        />
+        <div class="flex shrink-0 items-center gap-0.5 pl-2.5">
+          <FileMenuButton
+            :is-tauri="tauri"
+            :exporting="exportStore.exporting"
+            :recent-entries="recentFilesStore.entries"
+            :always-on-top="isAlwaysOnTop"
+            :focus-mode="focusMode"
+            :typewriter-mode="typewriterMode"
+            :has-document="!settingsActive && !!documentStore.activeId"
+            @new-doc="documentStore.newDoc()"
+            @new-window="createNewAppWindow()"
+            @open-file="documentStore.open()"
+            @open-folder="openFolderAsWorkspace()"
+            @save="documentStore.save()"
+            @save-as="documentStore.saveAs()"
+            @export="exportStore.openExportPanel()"
+            @format-cjk="formatCJK()"
+            @open-recent="openRecentFile"
+            @toggle-always-on-top="toggleAlwaysOnTop()"
+            @toggle-focus-mode="toggleFocusMode()"
+            @toggle-typewriter-mode="toggleTypewriterMode()"
+          >
+            <template #trigger="{ open, toggle, registerRef }">
+              <button
+                :ref="registerRef"
+                type="button"
+                class="flex size-7 items-center justify-center rounded-lg text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
+                :class="{ 'bg-[var(--surface-hover)] text-[var(--chrome-text-primary)]': open }"
+                title="文件"
+                aria-label="文件"
+                aria-haspopup="menu"
+                :aria-expanded="open"
+                @click="toggle"
+              >
+                <ChevronDown :size="18" aria-hidden="true" />
+              </button>
+            </template>
+          </FileMenuButton>
+
+          <button
+            type="button"
+            class="flex size-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
+            :title="leftPanelView === 'sidebar' ? '收起侧栏' : '展开侧栏'"
+            :aria-label="leftPanelView === 'sidebar' ? '收起侧栏' : '展开侧栏'"
+            :aria-pressed="leftPanelView === 'sidebar'"
+            @click="toggleSidebar"
+          >
+            <PanelLeftClose v-if="leftPanelView === 'sidebar'" :size="16" aria-hidden="true" />
+            <PanelLeftOpen v-else :size="16" aria-hidden="true" />
+          </button>
+
+        </div>
       </div>
 
-      <!-- 顶栏标签栏(v0.6.0 多标签) -->
-      <TabBar :settings-open="settingsOpen" :settings-active="settingsActive" @reveal-in-tree="revealFileInTree" @tab-clicked="onTabClicked" @close-settings="closeSettings" @focus-settings="settingsActive = true" @focus-doc="settingsActive = false" />
+      <!-- 顶栏胶囊标签条 -->
+      <TabBar
+        :settings-open="settingsOpen"
+        :settings-active="settingsActive"
+        @reveal-in-tree="revealFileInTree"
+        @tab-clicked="onTabClicked"
+        @close-settings="closeSettings"
+        @focus-settings="settingsActive = true"
+        @focus-doc="settingsActive = false"
+      />
 
-      <!-- 右侧段:仅窗口控制。wrapper items-stretch 让 WindowControls 撑满顶栏高度,按钮贴齐窗口右缘。 -->
-      <!-- macOS 原生装饰自带交通灯(关闭/最小化/全屏),不需要自绘窗口按钮;
-           Windows/Linux 无原生装饰,继续用 WindowControls。 -->
-      <!-- relative z-[2000]:浮在所有 Teleport 全屏遮罩(≤1400)之上,弹窗打开时仍可最小化 / 最大化 / 关闭;
-           前提是 header 及祖先不建 stacking context。 -->
-      <div v-if="!isMacOS" class="relative z-[2000] ml-auto flex shrink-0 items-stretch">
+      <!-- 右侧窗口控制(Windows/Linux)。relative z-[2000] 浮在全屏遮罩之上。 -->
+      <div v-if="!isMacOS" class="relative z-[2000] ml-auto flex h-full shrink-0 items-stretch">
         <WindowControls v-if="tauri" />
       </div>
     </header>
 
-    <div class="flex flex-1 overflow-hidden bg-[var(--surface-0)]">
-      <ActivityBar
-        :active="activeActivity"
-        @select-files="onSelectSidebarActivity('files')"
-        @select-outline="onSelectSidebarActivity('outline')"
-        @select-search="onSelectSidebarActivity('search')"
-@select-assets="onSelectSidebarActivity('assets')"
-@select-history="onSelectSidebarActivity('history')"
-@select-settings="showSettingsPanel"
-      />
-
-      <!-- 左侧功能区(v0.5.5:宽度由 splitter 决定,w-64/w-0 二元切换弃用)。
-           外层 aside 保持挂载,只在收起时宽度归 0;Sidebar 走 KeepAlive,
-           避免 ActivityBar 收起 / settings 切换 / auto-collapse 后重新展开 files
-           时销毁 FileTree 并触发根目录 loading。splitter 仍随 leftPanelView 隐藏,
-           避免 0 宽侧栏旁出现孤立分隔线。 -->
+    <!-- header 下方工作区:左侧栏 + 右侧画布浮岛 -->
+    <div class="flex min-h-0 flex-1 flex-row">
+      <!-- 左侧无界单栏:与窗口共享 --surface-0,
+           外层 aside 保持挂载,收起时宽度平滑过渡归 0(拖拽中关闭 transition 保证跟手);
+           内层锁定宽度防动画期间文字挤压换行;Sidebar 走 KeepAlive 避免重建 FileTree。 -->
       <aside
-        class="shrink-0 overflow-hidden bg-[var(--surface-1)]"
-        :class="{ 'pointer-events-none': sidebarSplitter.isDragging.value }"
+        class="shrink-0 overflow-hidden bg-[var(--surface-0)]"
+        :class="[
+          sidebarSplitter.isDragging.value
+            ? 'pointer-events-none transition-none'
+            : 'transition-[width,opacity] duration-200 ease-out',
+          leftPanelView === 'sidebar' ? 'opacity-100' : 'pointer-events-none opacity-0',
+        ]"
         :style="{ width: `${displaySidebarWidth}px` }"
       >
-        <KeepAlive>
-          <Sidebar
-            v-if="leftPanelView === 'sidebar'"
-            ref="sidebarRef"
-            :model-value="documentStore.content"
-            :file-path="documentStore.currentFilePath"
-            :workspace-search-initial-query="workspaceSearchInitialQuery"
-            :workspace-search-scope-dir="workspaceSearchScopeDir"
-            :workspace-search-replace-status="workspaceSearchReplaceStatus"
-            :workspace-search-rerun-token="workspaceSearchRerunToken"
-            :settings-active="settingsActive"
-            @workspace-search-close="onWorkspaceSearchClose"
-            @workspace-search-open-result="openWorkspaceSearchResult"
-            @workspace-search-clear-scope="onWorkspaceSearchClearScope"
-            @workspace-search-apply-replace="onWorkspaceSearchApplyReplace"
-            @search-in-folder="onSearchInFolder"
-            @locate-image="onLocateImage"
-            @reorganize-asset="onReorganizeAsset"
-          />
-        </KeepAlive>
+        <div class="h-full" :style="{ width: `${sidebarInnerWidth}px` }">
+          <KeepAlive>
+            <Sidebar
+              v-if="sidebarRendered"
+              ref="sidebarRef"
+              :model-value="documentStore.content"
+              :file-path="documentStore.currentFilePath"
+              :workspace-search-initial-query="workspaceSearchInitialQuery"
+              :workspace-search-scope-dir="workspaceSearchScopeDir"
+              :workspace-search-replace-status="workspaceSearchReplaceStatus"
+              :workspace-search-rerun-token="workspaceSearchRerunToken"
+              :settings-active="settingsActive"
+              @workspace-search-close="onWorkspaceSearchClose"
+              @workspace-search-open-result="openWorkspaceSearchResult"
+              @workspace-search-clear-scope="onWorkspaceSearchClearScope"
+              @workspace-search-apply-replace="onWorkspaceSearchApplyReplace"
+              @search-in-folder="onSearchInFolder"
+              @locate-image="onLocateImage"
+              @reorganize-asset="onReorganizeAsset"
+              @select-settings="showSettingsPanel"
+              @pick-workspace="() => void workspaceStore.pickWorkspace()"
+              @set-active-root="handleSetActiveRoot"
+            />
+          </KeepAlive>
+        </div>
       </aside>
 
-      <!-- 侧栏分隔条(v0.5.5):4px 透明点击热区(w-1);常态由 ::before
-           画朝右渐变 shadow 作视觉分隔(从 splitter 左缘延伸到编辑器区内);
-           hover/drag 时 ::after 出现 3px 主题色硬线作拖拽抓取反馈。
-           CSS 规则在 index.scss。收起时不渲染。 -->
+      <!-- 右侧主区:外层留白包裹画布浮岛(zen 模式下 p-0 无边铺满) -->
       <div
-        v-if="leftPanelView"
-        class="velo-splitter w-1 shrink-0 cursor-col-resize bg-[var(--surface-2)]"
-        :class="{ 'velo-splitter-dragging': sidebarSplitter.isDragging.value }"
-        @mousedown="onSplitterMouseDown"
-        @dblclick="sidebarSplitter.onSplitterDoubleClick"
-      />
+        class="flex min-w-0 flex-1 flex-col pr-2 pb-2 layout-zen:p-0"
+        :class="{ 'pl-2': !leftPanelView }"
+      >
+        <div class="relative flex min-h-0 min-w-0 flex-1">
+          <!-- 侧栏拖拽热区:贴合在编辑器左边框线上,不占额外布局宽度,双击收起 -->
+          <div
+            v-if="leftPanelView"
+            class="velo-splitter cursor-col-resize bg-transparent"
+            :class="{ 'velo-splitter-dragging': sidebarSplitter.isDragging.value }"
+            @mousedown="onSplitterMouseDown"
+            @dblclick="sidebarSplitter.onSplitterDoubleClick"
+          />
 
-      <!-- 编辑器区域 + 空态(v0.6.0 形态)。
-           v-if="codeBlockReady" 守门:**shiki highlighter 装好用户主题**后才
-           mount ProseMirrorEditor。PM mount 时 plugin state.highlighter 立即
-           ready → `decorations(state)` 第一次跑就写正确 token inline style
-           → 首屏零闪烁。单纯守 settingsReady(只等 store hydrate)不够 —— PM
-           mount 早于 `await getHighlighter()` resolve,plugin 第一次跑
-           decorations 时 hl 仍是 null,代码块先按 SCSS 默认色渲染,等
-           setMeta 触发后才有 token 色 → 用户看到"先默认后用户"闪烁。 -->
-      <div class="relative flex flex-1 flex-col min-w-0 overflow-hidden bg-[var(--surface-2)]">
-        <!-- 设置页(#settings-panel 重做):整页接管编辑器主区域,顶部 Tab 切换类目
-             (编辑器 / 外观 / 文档 / 系统)。取代旧流式布局 + 侧栏大纲虚拟模式导航。
-             设置 tab 后台保留:切文档 tab 只失活(v-if 用 settingsActive),
-             X / 中键 / Escape 才真正关(settingsOpen)。 -->
+          <!-- 右侧纯白圆角画布浮岛(island: rounded-2xl + 微描边 + 轻阴影; zen: 无边铺满) -->
+          <div
+            class="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-2)] shadow-[var(--shadow-card)] layout-zen:rounded-none layout-zen:border-0 layout-zen:shadow-none"
+          >
         <SettingsPage
           v-if="settingsOpen && settingsActive"
           :active-group-id="settingsActiveGroupId"
@@ -1565,87 +1590,84 @@ watch(editorRef, (v) => {
           @close="settingsActive = false"
         />
         <template v-else>
-        <DiffView
-          v-if="versionHistoryStore.diffViewActive"
-          @restore="(snap) => void documentStore.restoreVersionContent(snap.filePath, snap.content ?? '')"
-          @revert="(filePath) => void documentStore.revertUnsavedChanges(filePath)"
-        />
-        <template v-else>
-        <Breadcrumbs
-          v-if="codeBlockReady && tabsReady && documentStore.activeId && store.showBreadcrumbs"
-          :file-name="documentStore.fileName"
-          :headings="headingContext"
-          @reveal-heading="onBreadcrumbReveal"
-        />
-        <div class="flex flex-1 overflow-hidden">
-          <template v-if="codeBlockReady && tabsReady && documentStore.activeId">
-            <ProseMirrorEditor
-              v-if="!documentStore.sourceMode"
-              ref="editorRef"
-              v-model:find-open="findOpen"
-              :model-value="documentStore.content"
-              :font-family="store.fontFamily"
-              :font-size="store.fontSize"
-              :dark-mode="store.darkMode"
-              :read-only="documentStore.readOnly"
-              :focus-mode="focusMode"
-              :typewriter-mode="typewriterMode"
-              @update:model-value="documentStore.setContent"
-              @cursor-position-change="updateCursorPosition"
-              @heading-context-change="updateHeadingContext"
-              @open-global-search="openGlobalSearchFromFind"
-            />
-            <SourceModeEditor
-              v-else
-              ref="srcRef"
-              v-model:find-open="findOpen"
-              :model-value="documentStore.content"
-              :font-size="store.fontSize"
-              :dark-mode="store.darkMode"
-              :read-only="documentStore.readOnly"
-              :focus-mode="focusMode"
-              :typewriter-mode="typewriterMode"
-              @update:model-value="documentStore.setContent"
-              @cursor-position-change="updateCursorPosition"
-              @heading-context-change="updateHeadingContext"
-              @open-global-search="openGlobalSearchFromFind"
-            />
-          </template>
-          <!-- 无标签空状态:WelcomeDialog 作为内联占位,提供新建 / 打开入口 -->
-          <WelcomeDialog
-            v-else-if="codeBlockReady && tabsReady && !documentStore.activeId"
-            @create-blank="onWelcomeBlank"
-            @open-file="onWelcomeOpenFile"
+          <DiffView
+            v-if="versionHistoryStore.diffViewActive"
+            @restore="(snap) => void documentStore.restoreVersionContent(snap.filePath, snap.content ?? '')"
+            @revert="(filePath) => void documentStore.revertUnsavedChanges(filePath)"
           />
+          <template v-else>
+            <Breadcrumbs
+              v-if="codeBlockReady && tabsReady && documentStore.activeId && store.showBreadcrumbs"
+              :file-name="documentStore.fileName"
+              :headings="headingContext"
+              @reveal-heading="onBreadcrumbReveal"
+            />
+            <div class="flex flex-1 overflow-hidden">
+              <template v-if="codeBlockReady && tabsReady && documentStore.activeId">
+                <ProseMirrorEditor
+                  v-if="!documentStore.sourceMode"
+                  ref="editorRef"
+                  v-model:find-open="findOpen"
+                  :model-value="documentStore.content"
+                  :font-family="store.fontFamily"
+                  :font-size="store.fontSize"
+                  :dark-mode="store.darkMode"
+                  :read-only="documentStore.readOnly"
+                  :focus-mode="focusMode"
+                  :typewriter-mode="typewriterMode"
+                  @update:model-value="documentStore.setContent"
+                  @cursor-position-change="updateCursorPosition"
+                  @heading-context-change="updateHeadingContext"
+                  @open-global-search="openGlobalSearchFromFind"
+                />
+                <SourceModeEditor
+                  v-else
+                  ref="srcRef"
+                  v-model:find-open="findOpen"
+                  :model-value="documentStore.content"
+                  :font-size="store.fontSize"
+                  :dark-mode="store.darkMode"
+                  :read-only="documentStore.readOnly"
+                  :focus-mode="focusMode"
+                  :typewriter-mode="typewriterMode"
+                  @update:model-value="documentStore.setContent"
+                  @cursor-position-change="updateCursorPosition"
+                  @heading-context-change="updateHeadingContext"
+                  @open-global-search="openGlobalSearchFromFind"
+                />
+              </template>
+              <!-- 无标签空状态:WelcomeDialog 作为内联占位,提供新建 / 打开入口 -->
+              <WelcomeDialog
+                v-else-if="codeBlockReady && tabsReady && !documentStore.activeId"
+                @create-blank="onWelcomeBlank"
+                @open-file="onWelcomeOpenFile"
+              />
+            </div>
+          </template>
+        </template>
+
+        <!-- 右下悬浮状态胶囊(替代原底部通栏 StatusBar 右侧区段) -->
+        <StatusCapsule
+          v-if="codeBlockReady && tabsReady && documentStore.activeId && !settingsActive"
+          :content="documentStore.content"
+          :dirty="documentStore.dirty"
+          :auto-save-enabled="documentStore.autoSaveEnabled"
+          :source-mode="documentStore.sourceMode"
+          :read-only="documentStore.readOnly"
+          :read-only-locked="documentStore.readOnlyLocked"
+          :cursor="cursorPosition"
+          :settings-active="settingsActive"
+          :diff-view-active="versionHistoryStore.diffViewActive"
+          @toggle-source-mode="documentStore.toggleSourceMode()"
+          @toggle-read-only="documentStore.readOnly = !documentStore.readOnly"
+          @open-unsaved-diff="() => void versionHistoryStore.openUnsavedDiff()"
+        />
+          </div>
         </div>
-        </template>
-        </template>
       </div>
     </div>
 
-    <StatusBar
-      :active-root="workspaceStore.activeRoot"
-      :known-roots="workspaceStore.knownRoots"
-      :current-file-path="documentStore.currentFilePath"
-      :content="documentStore.content"
-      :dirty="documentStore.dirty"
-      :auto-save-enabled="documentStore.autoSaveEnabled"
-      :source-mode="documentStore.sourceMode"
-      :read-only="documentStore.readOnly"
-      :read-only-locked="documentStore.readOnlyLocked"
-      :cursor="cursorPosition"
-      :settings-active="settingsActive"
-      :diff-view-active="versionHistoryStore.diffViewActive"
-      @pick-workspace="() => void workspaceStore.pickWorkspace()"
-      @set-active-root="handleSetActiveRoot"
-      @toggle-source-mode="documentStore.toggleSourceMode()"
-      @toggle-read-only="documentStore.readOnly = !documentStore.readOnly"
-      @open-unsaved-diff="() => void versionHistoryStore.openUnsavedDiff()"
-    />
-
-    <!-- 统一命令面板(v0.6.2):合并原 Ctrl+P 查找文件 + Ctrl+Shift+P 命令面板。
-         单一浮层,首字符分发模式('' = file / '>' = command;@ / # / : 后续接入)。
-         :key 强制 remount 以支持面板已开时按 Ctrl+P / Ctrl+Shift+P 切换模式。 -->
+    <!-- 统一命令面板(v0.6.2):合并原 Ctrl+P 查找文件 + Ctrl+Shift+P 命令面板。 -->
     <QuickCommandPanel
       v-if="quickCommandOpen"
       :key="quickCommandMountKey"

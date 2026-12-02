@@ -58,6 +58,27 @@ describe('editor store 默认值', () => {
     expect(store.themeMode).toBe('system')
   })
 
+  it('shellLayout 默认 island，并支持 hydrate / snapshot', () => {
+    const store = useEditorStore()
+    expect(store.shellLayout).toBe('island')
+
+    store.hydrateSettings({
+      fontSize: '16px',
+      primaryColor: '#1F71D9',
+      shellLayout: 'zen',
+    })
+    expect(store.shellLayout).toBe('zen')
+    expect(store.snapshotSettings().shellLayout).toBe('zen')
+
+    // 非法值跳过，不破坏当前值
+    store.hydrateSettings({
+      fontSize: '16px',
+      primaryColor: '#1F71D9',
+      shellLayout: 'invalid' as unknown as 'island',
+    })
+    expect(store.shellLayout).toBe('zen')
+  })
+
   it('darkMode computed：themeMode=light 时 false，themeMode=dark 时 true', () => {
     const store = useEditorStore()
     store.themeMode = 'light'

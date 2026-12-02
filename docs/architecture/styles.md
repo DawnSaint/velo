@@ -66,8 +66,9 @@
 
 ### Tailwind v4
 
-- 无配置文件（CSS-first），入口 `src/styles/tailwind.css` 只有 `@import "tailwindcss"` + 自定义 dark variant。
-- 自定义 dark variant：`@custom-variant dark (&:where(.dark, .dark *))`，把 `.dark` 类作为暗色触发器（而非默认 `prefers-color-scheme`）。
+- 无配置文件（CSS-first），入口 `src/styles/tailwind.css` 包含 `@import "tailwindcss"` + 自定义变体：
+  - `@custom-variant dark (&:where(.dark, .dark *))`（以 `.dark` 类触发暗色）
+  - `@custom-variant layout-island (&:where([data-layout="island"], [data-layout="island"] *))` 与 `@custom-variant layout-zen (...)`（由 `<html data-layout="island|zen">` 驱动单一 DOM 树的布局变体切换）
 - `vite.config.ts` 中 `cssCodeSplit: false`，所有 CSS 打包成单文件。
 
 ### Vue scoped style
@@ -81,7 +82,7 @@
 ### 暗色模式
 
 - **三态**：`editorStore.themeMode` = `'system'`（默认）/ `'light'` / `'dark'`；`darkMode` 是 computed，不直接持久化。旧设置文件的 `darkMode: boolean` 在 hydrate 时迁移。
-- **首屏定色**：`themeMode` 有一份 localStorage 镜像（`src/utils/themeBoot.ts`），供 `index.html` 的同步脚本 `public/theme-boot.js` 在外部 CSS 之前定下 `.dark`；store 初值也读镜像，磁盘 hydrate 后回写。三者同源，避免异步读盘导致整页翻面。改 KEY / 枚举 / 色值必须同步 `public/theme-boot.js`（纯 JS，不能 import TS；CSP 只允许 `'self'`）。
+- **首屏定色**：`themeMode` 与 `shellLayout` 各有一份 localStorage 镜像（`src/utils/themeBoot.ts`），供 `index.html` 的同步脚本 `public/theme-boot.js` 在外部 CSS 之前按 `dark × layout` 定下 `.dark`、`data-layout` 与兜底背景色；store 初值也读镜像，磁盘 hydrate 后回写。三者同源，避免异步读盘导致整页翻面。改 KEY / 枚举 / 色值必须同步 `public/theme-boot.js`（纯 JS，不能 import TS；CSP 只允许 `'self'`）。
 - **两种触发源**：Vue 组件 UI 用全局 `<html class="dark">` / 根 div `.dark`（Tailwind `dark:`）；编辑器内容用 `.velo-editor.dark`（SCSS 三路选择器，`_editor-dark.scss` 用 `:is(.dark .velo-editor, .velo-editor.dark)` 折叠）。
 - **导出 HTML** 无运行时 class 切换，走 `@media (prefers-color-scheme: dark)`。
 
@@ -101,6 +102,7 @@
 | `--md-doc-primary-color` | 文档内容强调色 | ✓ 仅 `themeColorAffectsDoc` 开启时注入 |
 | `--md-font-family` / `--md-font-size` | 正文字体族 / 字号 | ✓ store 字体偏好 / `props.fontSize` |
 | `--font-mono` | 等宽字体栈 | ✓ store（`_fonts.scss` 的 `:root` 值作 fallback） |
+| `--font-chrome-mono` | UI 壳层等宽字体栈（`Google Sans Code` + fallback，用于状态胶囊等数字/行列读数，不干扰正文 `--font-mono`） | ✗ |
 | `--shiki-light` / `--shiki-dark` | shiki token 颜色 | ✗ |
 | `--diff-*`（add/del/fmt 线条语义色） | diff 标记 | ✗ |
 | `--toc-level` | TOC 缩进层级 | ✓ 运行时计算 |

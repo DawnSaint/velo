@@ -16,6 +16,21 @@ const themeModeOptions = [
   { value: 'dark', label: '始终暗色' },
 ]
 
+const shellLayoutOptions = [
+  {
+    value: 'island' as const,
+    label: '云纸浮岛',
+    desc: '无界浅底侧栏 + 纯白圆角画布浮岛',
+    badge: '默认',
+  },
+  {
+    value: 'zen' as const,
+    label: '无界禅意',
+    desc: '全屏无框画布，极简沉浸写作',
+    badge: '预览',
+  },
+]
+
 /* ---------- 字体选配 ---------- */
 // 三类字体独立选择：拉丁（西文正文）/ 中日韩 / 等宽（代码）。
 // key 对应 fontStacks 映射表的键；label 为字体名（专有名词不翻译）。
@@ -124,6 +139,63 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
 
 <template>
   <section class="space-y-4 pt-6">
+    <!-- 界面布局(云纸浮岛 / 无界禅意) -->
+    <SettingsItem
+      label="界面布局"
+      description="切换外壳空间形态，不影响文档内容与配色"
+      :keywords="['layout', 'shell', 'island', 'zen', '布局', '云纸浮岛', '无界禅意', '界面']"
+    >
+      <div class="grid grid-cols-2 gap-2.5">
+        <button
+          v-for="opt in shellLayoutOptions"
+          :key="opt.value"
+          type="button"
+          class="flex w-44 flex-col gap-2 rounded-xl border p-2.5 text-left transition-colors"
+          :class="store.shellLayout === opt.value
+            ? 'border-[var(--md-primary-color)] bg-[var(--surface-hover)]'
+            : 'border-[var(--surface-border)] hover:bg-[var(--surface-hover)]'"
+          :aria-pressed="store.shellLayout === opt.value"
+          @click="store.shellLayout = opt.value"
+        >
+          <!-- 缩略布局示意图 -->
+          <div
+            v-if="opt.value === 'island'"
+            class="flex h-12 w-full gap-1 rounded-lg border border-[var(--surface-border)] bg-[var(--surface-0)] p-1"
+            aria-hidden="true"
+          >
+            <div class="w-1/4 rounded bg-[var(--surface-pressed)]" />
+            <div class="flex flex-1 flex-col gap-0.5">
+              <div class="h-1.5 w-1/2 rounded-sm bg-[var(--surface-2)]" />
+              <div class="flex-1 rounded-md border border-[var(--surface-border)] bg-[var(--surface-2)]" />
+            </div>
+          </div>
+          <div
+            v-else
+            class="flex h-12 w-full flex-col rounded-lg border border-[var(--surface-border)] bg-[var(--surface-2)] p-1"
+            aria-hidden="true"
+          >
+            <div class="mb-1 flex items-center justify-between">
+              <div class="h-1.5 w-1/3 rounded-full bg-[var(--surface-pressed)]" />
+              <div class="h-1.5 w-1/5 rounded-full bg-[var(--surface-pressed)]" />
+            </div>
+            <div class="mx-auto my-auto h-5 w-2/3 rounded bg-[var(--surface-hover)]" />
+          </div>
+
+          <div class="min-w-0">
+            <div class="flex items-center justify-between gap-1 text-xs font-medium text-[var(--chrome-text-active)]">
+              <span>{{ opt.label }}</span>
+              <span class="rounded bg-[var(--surface-pressed)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--chrome-text-secondary)]">
+                {{ opt.badge }}
+              </span>
+            </div>
+            <div class="mt-0.5 truncate text-[11px] text-[var(--chrome-text-secondary)]">
+              {{ opt.desc }}
+            </div>
+          </div>
+        </button>
+      </div>
+    </SettingsItem>
+
     <!-- 主色 -->
     <SettingsItem label="主色" :keywords="['primary', 'color', '主题色', 'accent']">
       <span class="flex items-center gap-2">

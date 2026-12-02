@@ -579,28 +579,36 @@
     "color": "rgba(0",
     "type": "rgb"
   },
-  "src/styles/index.scss:#15171c": {
-    "color": "#15171c",
+  "src/styles/index.scss:#101215": {
+    "color": "#101215",
     "type": "hex"
   },
-  "src/styles/index.scss:#1a1a1a": {
-    "color": "#1a1a1a",
+  "src/styles/index.scss:#111317": {
+    "color": "#111317",
     "type": "hex"
   },
-  "src/styles/index.scss:#1b1e24": {
-    "color": "#1b1e24",
+  "src/styles/index.scss:#111827": {
+    "color": "#111827",
+    "type": "hex"
+  },
+  "src/styles/index.scss:#151820": {
+    "color": "#151820",
+    "type": "hex"
+  },
+  "src/styles/index.scss:#181b22": {
+    "color": "#181b22",
     "type": "hex"
   },
   "src/styles/index.scss:#1f2937": {
     "color": "#1f2937",
     "type": "hex"
   },
-  "src/styles/index.scss:#22262d": {
-    "color": "#22262d",
+  "src/styles/index.scss:#20242d": {
+    "color": "#20242d",
     "type": "hex"
   },
-  "src/styles/index.scss:#2a2f38": {
-    "color": "#2a2f38",
+  "src/styles/index.scss:#232730": {
+    "color": "#232730",
     "type": "hex"
   },
   "src/styles/index.scss:#374151": {
@@ -623,8 +631,8 @@
     "color": "#888",
     "type": "hex"
   },
-  "src/styles/index.scss:#9ca3af": {
-    "color": "#9ca3af",
+  "src/styles/index.scss:#8b93a1": {
+    "color": "#8b93a1",
     "type": "hex"
   },
   "src/styles/index.scss:#aaa": {
@@ -635,20 +643,20 @@
     "color": "#d1d5db",
     "type": "hex"
   },
-  "src/styles/index.scss:#e5e5e5": {
-    "color": "#e5e5e5",
+  "src/styles/index.scss:#eaecef": {
+    "color": "#eaecef",
     "type": "hex"
   },
-  "src/styles/index.scss:#e9ebf0": {
-    "color": "#e9ebf0",
+  "src/styles/index.scss:#f3f4f6": {
+    "color": "#f3f4f6",
     "type": "hex"
   },
-  "src/styles/index.scss:#f3f4f8": {
-    "color": "#f3f4f8",
+  "src/styles/index.scss:#f7f8fa": {
+    "color": "#f7f8fa",
     "type": "hex"
   },
-  "src/styles/index.scss:#fbfbfd": {
-    "color": "#fbfbfd",
+  "src/styles/index.scss:#f9fafc": {
+    "color": "#f9fafc",
     "type": "hex"
   },
   "src/styles/index.scss:#ffffff": {
@@ -663,8 +671,8 @@
     "color": "rgba(144",
     "type": "rgb"
   },
-  "src/styles/index.scss:rgba(16": {
-    "color": "rgba(16",
+  "src/styles/index.scss:rgba(15": {
+    "color": "rgba(15",
     "type": "rgb"
   },
   "src/styles/index.scss:rgba(255": {

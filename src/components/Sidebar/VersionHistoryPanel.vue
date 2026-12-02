@@ -16,6 +16,7 @@
 
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { History, GitBranch, GitCommit, RefreshCw, Loader2, Check } from '@lucide/vue'
+import SidebarPanelHeader from './SidebarPanelHeader.vue'
 import { useVersionHistoryStore, UNSAVED_ID } from '@/stores/versionHistory'
 import { useDocumentStore } from '@/stores/document'
 import { diffLines } from '@/utils/lineDiff'
@@ -231,39 +232,35 @@ onBeforeUnmount(cancelRefreshTimer)
 <template>
   <div class="flex h-full min-w-0 flex-col overflow-hidden">
     <!-- 头部 -->
-    <div class="flex shrink-0 items-center justify-between border-b border-[var(--surface-border)] px-4 py-2.5">
-      <div class="flex items-center gap-1.5">
-        <History class="h-4 w-4 text-[var(--text-secondary)]" />
-        <span class="text-sm font-medium text-gray-700 dark:text-gray-200">版本历史</span>
-      </div>
-      <!-- Git 历史开关 + 刷新按钮 -->
-      <div v-if="gitRepoStatus !== undefined && gitRepoStatus !== null" class="flex items-center gap-1">
+    <SidebarPanelHeader title="版本历史">
+      <template v-if="gitRepoStatus !== undefined && gitRepoStatus !== null" #actions>
         <button
-          class="rounded-md p-1 transition-colors hover:bg-[var(--surface-hover)]"
+          class="flex size-5.5 items-center justify-center rounded transition-colors hover:bg-[var(--surface-hover)]"
           :class="versionHistory.includeGit
             ? 'text-orange-500 dark:text-orange-400'
             : 'text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300'"
           :title="(versionHistory.includeGit ? '关闭 Git 历史加载' : '开启 Git 历史加载') + '（按当前路径查询，不跟踪文件重命名）'"
           @click="onToggleGit"
         >
-          <GitBranch class="h-3 w-3" />
+          <GitBranch :size="13" :stroke-width="1.75" />
         </button>
         <button
-          class="rounded-md p-1 text-gray-400 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
+          class="flex size-5.5 items-center justify-center rounded text-gray-400 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
           :class="{ 'text-green-600 dark:text-green-400': refreshState === 'success' }"
           :title="refreshState === 'success' ? '已刷新' : '刷新 Git 历史'"
           :disabled="refreshState !== 'idle'"
           @click="onRefreshGit"
         >
-          <Check v-if="refreshState === 'success'" class="h-3 w-3" :stroke-width="2.5" />
+          <Check v-if="refreshState === 'success'" :size="13" :stroke-width="2.5" />
           <RefreshCw
             v-else
-            class="h-3 w-3"
+            :size="13"
+            :stroke-width="1.75"
             :class="{ 'animate-spin': refreshState === 'refreshing' }"
           />
         </button>
-      </div>
-    </div>
+      </template>
+    </SidebarPanelHeader>
 
     <!-- 加载中(Git 历史加载期间不显示列表) -->
     <div
@@ -288,14 +285,14 @@ onBeforeUnmount(cancelRefreshTimer)
     <div
       v-else
       v-velo-scroll
-      class="min-h-0 flex-1 overflow-y-auto"
+      class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-2"
     >
       <button
         v-for="entry in entries"
         :key="entry.id"
-        class="group flex w-full cursor-pointer flex-col gap-1 px-3 py-2 text-left transition-colors"
+        class="group flex w-full cursor-pointer flex-col gap-1 rounded-lg px-2.5 py-2 text-left transition-colors"
         :class="selectedId === entry.id
-          ? 'bg-[var(--surface-hover)]'
+          ? 'bg-[var(--surface-pressed)]'
           : 'hover:bg-[var(--surface-hover)]'"
         @click="onSelectEntry(entry.id)"
         @mouseenter="isGit(entry) ? onGitMouseEnter(entry, $event) : undefined"

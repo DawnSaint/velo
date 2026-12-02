@@ -486,82 +486,78 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-full min-w-0 flex-1 items-stretch">
-    <div class="flex min-w-0 flex-col">
-      <!-- 顶部拖拽热区:header 加高后 tab 上方留白,可拖动整个窗口 -->
-      <div data-tauri-drag-region class="min-h-0 flex-1" />
-      <div ref="tabStripRef" class="tab-bar flex shrink-0 min-w-0 items-end" @mouseleave="onTabStripLeave" @wheel="onTabStripWheel">
-        <div
-          v-for="(tab, i) in displayTabs"
-          :key="tab.id"
-          class="tab group"
-          :style="tabStyle"
-          :class="{
-            'tab-active': tab.displayActive,
-            'tab-divider': i > 0 && !tab.displayActive && !displayTabs[i - 1].displayActive,
-            'tab-divider-left': i === 0 && !tab.displayActive,
-            'tab-divider-right': i === displayTabs.length - 1 && !tab.displayActive,
-            'tab-dragging': draggingId === tab.id,
-            'tab-drop-before': dropTarget?.tabId === tab.id && dropTarget.side === 'before',
-            'tab-drop-after': dropTarget?.tabId === tab.id && dropTarget.side === 'after',
-          }"
-          role="tab"
-          :aria-selected="tab.displayActive"
-          :title="tab.isSettings ? '设置' : (tab.fileName + (tab.dirty ? ' •' : ''))"
-          tabindex="0"
-          draggable="true"
-          @click="tab.isSettings ? onSettingsTabClick() : onTabClick(tab.id)"
-          @auxclick.middle.prevent="tab.isSettings ? onCloseSettings() : onClose(tab.id)"
-          @keydown.enter="tab.isSettings ? onSettingsTabClick() : documentStore.switchTab(tab.id)"
-          @dragstart="onDragStart($event, tab.id)"
-          @dragover="onDragOver($event, tab.id)"
-          @dragleave="onDragLeave(tab.id)"
-          @drop="onTabDrop($event)"
-          @dragend="onDragEnd"
-          @contextmenu.prevent="tab.isSettings ? undefined : onTabContextMenu($event, tab.id)"
-        >
-          <div class="tab-content flex w-full items-center gap-1">
-            <template v-if="tab.isSettings">
-              <Settings :size="13" class="shrink-0 text-gray-500 dark:text-gray-400" />
-              <span class="tab-title">设置</span>
-              <button
-                type="button"
-                class="tab-close"
-                title="关闭设置"
-                @click.stop="onCloseSettings"
-              >
-                <X :size="13" />
-              </button>
-            </template>
-            <template v-else>
-              <span class="tab-dot" :class="{ 'tab-dot-on': tab.dirty }" />
-              <span class="tab-title">{{ tab.fileName }}</span>
-              <button
-                type="button"
-                class="tab-close"
-                :title="`关闭 ${tab.fileName}`"
-                @click.stop="onClose(tab.id)"
-              >
-                <X :size="13" />
-              </button>
-            </template>
-          </div>
+  <div class="flex h-full min-w-0 flex-1 items-center">
+    <div ref="tabStripRef" class="tab-bar flex h-full min-w-0 items-center gap-1 px-1" @mouseleave="onTabStripLeave" @wheel="onTabStripWheel">
+      <div
+        v-for="(tab, i) in displayTabs"
+        :key="tab.id"
+        class="tab group"
+        :style="tabStyle"
+        :class="{
+          'tab-active': tab.displayActive,
+          'tab-divider': i > 0 && !tab.displayActive && !displayTabs[i - 1].displayActive,
+          'tab-divider-left': i === 0 && !tab.displayActive,
+          'tab-divider-right': i === displayTabs.length - 1 && !tab.displayActive,
+          'tab-dragging': draggingId === tab.id,
+          'tab-drop-before': dropTarget?.tabId === tab.id && dropTarget.side === 'before',
+          'tab-drop-after': dropTarget?.tabId === tab.id && dropTarget.side === 'after',
+        }"
+        role="tab"
+        :aria-selected="tab.displayActive"
+        :title="tab.isSettings ? '设置' : (tab.fileName + (tab.dirty ? ' •' : ''))"
+        tabindex="0"
+        draggable="true"
+        @click="tab.isSettings ? onSettingsTabClick() : onTabClick(tab.id)"
+        @auxclick.middle.prevent="tab.isSettings ? onCloseSettings() : onClose(tab.id)"
+        @keydown.enter="tab.isSettings ? onSettingsTabClick() : documentStore.switchTab(tab.id)"
+        @dragstart="onDragStart($event, tab.id)"
+        @dragover="onDragOver($event, tab.id)"
+        @dragleave="onDragLeave(tab.id)"
+        @drop="onTabDrop($event)"
+        @dragend="onDragEnd"
+        @contextmenu.prevent="tab.isSettings ? undefined : onTabContextMenu($event, tab.id)"
+      >
+        <div class="tab-content flex w-full items-center gap-1.5">
+          <template v-if="tab.isSettings">
+            <Settings :size="13" class="shrink-0 opacity-75" />
+            <span class="tab-title">设置</span>
+            <button
+              type="button"
+              class="tab-close"
+              title="关闭设置"
+              @click.stop="onCloseSettings"
+            >
+              <X :size="12" />
+            </button>
+          </template>
+          <template v-else>
+            <span v-if="tab.dirty" class="tab-dot tab-dot-on" />
+            <span class="tab-title">{{ tab.fileName.replace(/\.md$/i, '') }}</span>
+            <button
+              type="button"
+              class="tab-close"
+              :title="`关闭 ${tab.fileName}`"
+              @click.stop="onClose(tab.id)"
+            >
+              <X :size="12" />
+            </button>
+          </template>
         </div>
-
-        <button
-          type="button"
-          class="tab-new"
-          title="新标签 (Ctrl+N)"
-          @click="documentStore.newDoc()"
-          @dragover="onDragOverNewTab"
-          @drop="onDropToEnd"
-        >
-          <Plus :size="15" />
-        </button>
       </div>
+
+      <button
+        type="button"
+        class="tab-new"
+        title="新标签 (Ctrl+N)"
+        @click="documentStore.newDoc()"
+        @dragover="onDragOverNewTab"
+        @drop="onDropToEnd"
+      >
+        <Plus :size="14" />
+      </button>
     </div>
     <!-- 拖拽区(填满标签右侧空白);标签溢出时缩到 0 -->
-    <span data-tauri-drag-region class="flex-1" />
+    <span data-tauri-drag-region class="h-full flex-1" />
   </div>
 
   <!-- 右键菜单(Teleport 在子组件内)。 -->
@@ -601,27 +597,31 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 默认宽 200px;溢出时 flex-shrink 等等比压缩至 min-width 80px。
- * 非活动标签无边框,仅相邻两个非活动标签之间用竖线分隔(类右上角三件套)。
- * hover 高亮落在内层 .tab-content(.tab 留 4px padding 作间隔,呈内嵌灰块);
- * 活动标签 bg 在 .tab 上铺满到底,与编辑器衔接。 */
+/* 云纸浮岛胶囊标签:平铺在白纸卡片正上方,相邻非活动标签之间及首尾用细竖线分隔。
+ * 默认宽 176px,溢出时等比压缩至 80px;激活态为白底微描边胶囊。 */
 .tab {
   position: relative;
   display: inline-flex;
-  height: 34px;
-  padding: 4px;
+  align-items: center;
+  height: 32px;
   flex: 0 1 auto;
-  width: 200px;
+  width: 176px;
   min-width: 80px;
+  border-radius: 8px;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--chrome-text-secondary);
   user-select: none;
+  cursor: pointer;
+  transition: background-color 100ms ease, color 100ms ease;
 
-  &:not(.tab-active):hover .tab-content {
+  &:not(.tab-active):hover {
     background: var(--surface-hover);
     color: var(--chrome-text-primary);
   }
 
+  /* 伪元素同时承载非活动标签间的分割线(1px)与拖拽放置指示线(2px),
+   * 落在 .tab-bar 的 4px gap 正中(相对含 1px transparent border 的 padding-box)。 */
   &::before,
   &::after {
     content: '';
@@ -629,30 +629,34 @@ onBeforeUnmount(() => {
     top: 50%;
     transform: translateY(-50%);
     width: 1px;
-    height: calc(var(--spacing) * 5);
+    height: 15px;
     border-radius: 1px;
     background: transparent;
     pointer-events: none;
+    transition: background-color 100ms ease;
   }
-  &::before { left: 0; }
-  &::after { right: 0; }
+  &::before { left: -3px; }
+  &::after { right: -3px; }
+
   &.tab-divider::before,
   &.tab-divider-left::before,
   &.tab-divider-right::after {
-    background: var(--surface-border);
+    background: color-mix(in srgb, var(--chrome-text-secondary) 28%, transparent);
+  }
+
+  /* hover 胶囊浮现时隐去紧贴左右两侧的分割线,避免视觉粘连 */
+  &:not(.tab-active):not(.tab-drop-before):hover::before,
+  &:not(.tab-active):not(.tab-drop-after):hover::after,
+  &:not(.tab-active):hover + .tab:not(.tab-drop-before)::before {
+    background: transparent;
   }
 
   &.tab-active {
     background: var(--surface-2);
     color: var(--chrome-text-active);
-    border-top-left-radius: 8px;
-    border-top-right-radius: 8px;
-    transition: none;
-  }
-  /* tab 变 active 时 .tab-content 的 hover 背景必须瞬间消失(无 transition)。
-   * 否则 100ms 过渡在双 rAF(~33ms)内未完成,fromMarkdown 阻塞主线程后
-   * 浏览器冻结在半褪色状态,大文档加载期间 tab 一直显示残留 hover 灰底。 */
-  &.tab-active .tab-content {
+    border-color: var(--surface-border);
+    box-shadow: var(--shadow-card);
+    font-weight: 500;
     transition: none;
   }
 
@@ -662,16 +666,18 @@ onBeforeUnmount(() => {
 
   &.tab-drop-before::before,
   &.tab-drop-after::after {
-    background: var(--chrome-accent-blue);
     width: 2px;
+    height: 18px;
+    background: var(--chrome-accent-blue);
+    transition: none;
   }
-
+  &.tab-drop-before::before { left: -4px; }
+  &.tab-drop-after::after { right: -4px; }
 }
 
 .tab-content {
-  padding: 0 0.5rem;
-  border-radius: 6px;
-  transition: background-color 100ms ease;
+  padding: 0 0.5rem 0 0.625rem;
+  min-width: 0;
 }
 
 .tab-title {
@@ -680,7 +686,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .tab-dot {
@@ -708,7 +714,7 @@ onBeforeUnmount(() => {
 }
 .tab:hover .tab-close,
 .tab-active .tab-close {
-  opacity: 0.6;
+  opacity: 0.55;
 }
 .tab-close:hover {
   opacity: 1 !important;
@@ -719,13 +725,11 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
-  margin-left: 4px;
-  margin-bottom: 6px;
   color: var(--chrome-text-secondary);
-  border-radius: 4px;
+  border-radius: 7px;
   transition: background-color 100ms ease, color 100ms ease;
   &:hover {
     background: var(--surface-hover);
@@ -733,34 +737,7 @@ onBeforeUnmount(() => {
   }
 }
 
-.dark .tab {
-  color: var(--chrome-text-secondary);
-  &:not(.tab-active):hover .tab-content {
-    background: var(--surface-hover);
-    color: var(--chrome-text-primary);
-  }
-  &.tab-divider::before,
-  &.tab-divider-left::before,
-  &.tab-divider-right::after {
-    background: var(--surface-border);
-  }
-  &.tab-drop-before::before,
-  &.tab-drop-after::after {
-    background: var(--chrome-accent-blue);
-  }
-  &.tab-active {
-    background: var(--surface-2);
-    color: var(--chrome-text-active);
-  }
-}
-.dark .tab-close:hover {
-  background: var(--surface-hover);
-}
 .dark .tab-dot-on {
   background: var(--color-amber-400);
-}
-.dark .tab-new:hover {
-  background: var(--surface-hover);
-  color: var(--chrome-text-primary);
 }
 </style>

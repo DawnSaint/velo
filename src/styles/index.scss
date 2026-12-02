@@ -51,42 +51,51 @@
    --shadow-card      卡片浮起阴影(亮色有值，暗色 none)
    --shadow-popover   遮罩级浮层阴影(亮暗都有，暗色更重) */
 :root {
-  --surface-0: #e9ebf0;
-  --surface-1: #f3f4f8;
-  --surface-2: #fbfbfd;
+  --surface-0: #f7f8fa;
+  --surface-1: #f9fafc;
+  --surface-2: #ffffff;
   --surface-3: #ffffff;
-  --surface-border: rgba(16, 24, 40, 0.07);
-  --surface-hover: rgba(16, 24, 40, 0.05);
-  --surface-pressed: rgba(16, 24, 40, 0.09);
-  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.05), 0 4px 12px -2px rgba(16, 24, 40, 0.06);
-  --shadow-popover: 0 8px 24px rgba(16, 24, 40, 0.12);
+  --surface-border: rgba(15, 23, 42, 0.065);
+  --surface-hover: rgba(15, 23, 42, 0.045);
+  --surface-pressed: #eaecef;
+  --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.03);
+  --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.1);
   --editor-text-muted: #888;
   --chrome-text-secondary: #6b7280;   /* gray-500 */
   --chrome-text-primary: #374151;     /* gray-700 */
-  --chrome-text-active: #1f2937;      /* gray-800 */
+  --chrome-text-active: #111827;      /* gray-900 */
   --chrome-accent-blue: #3b82f6;      /* blue-500 */
+  --font-chrome-mono: 'Google Sans Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
   --code-header-dark-bg: #1f2937;     /* gray-800 */
   --code-dark-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
   --scrollbar-thumb: rgba(144, 146, 152, 0.3);
   --scrollbar-thumb-hover: rgba(144, 146, 152, 0.5);
 }
 .dark {
-  --surface-0: #15171c;
-  --surface-1: #1b1e24;
-  --surface-2: #22262d;
-  --surface-3: #2a2f38;
-  --surface-border: rgba(255, 255, 255, 0.06);
+  --surface-0: #111317;
+  --surface-1: #151820;
+  --surface-2: #181b22;
+  --surface-3: #20242d;
+  --surface-border: rgba(255, 255, 255, 0.07);
   --surface-hover: rgba(255, 255, 255, 0.05);
-  --surface-pressed: rgba(255, 255, 255, 0.09);
+  --surface-pressed: #232730;
   --shadow-card: none;
-  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --shadow-popover: 0 14px 32px rgba(0, 0, 0, 0.55);
   --editor-text-muted: #aaa;
-  --chrome-text-secondary: #9ca3af;   /* gray-400 */
+  --chrome-text-secondary: #8b93a1;
   --chrome-text-primary: #d1d5db;     /* gray-300 */
-  --chrome-text-active: #d1d5db;      /* gray-300 */
+  --chrome-text-active: #f3f4f6;      /* gray-100 */
   --chrome-accent-blue: #60a5fa;      /* blue-400 */
   --scrollbar-thumb: rgba(255, 255, 255, 0.2);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.35);
+}
+[data-layout="zen"] {
+  --surface-0: #ffffff;
+  --surface-2: #ffffff;
+}
+[data-layout="zen"].dark {
+  --surface-0: #101215;
+  --surface-2: #101215;
 }
 
 @layer base {
@@ -101,15 +110,15 @@
   }
 
   body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+    font-family: 'Google Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
     background-color: var(--surface-0);
-    color: #1a1a1a;
+    color: var(--chrome-text-active);
   }
 
   .dark body,
   body.dark {
     background-color: var(--surface-0);
-    color: #e5e5e5;
+    color: var(--chrome-text-active);
   }
 
   /* Tailwind preflight 不重置 button 的 cursor,UA 默认是 default(箭头)。
@@ -191,52 +200,35 @@
   background-color: var(--scrollbar-thumb-hover);
 }
 
-/* 侧栏分隔条(v0.5.5)。
- * 4px 透明点击热区(w-1);常态由 ::before 画朝右渐变 shadow 作视觉分隔
- * (从 splitter 左缘 / sidebar 右缘延伸 10px,覆盖 4px splitter + 6px 编辑器区),
- * hover 或 .velo-splitter-dragging 时 ::after 出现 3px 主题色硬线作拖拽抓取反馈。
- *
- * shadow 画在 splitter::before 而非编辑器区::before,因为编辑器区的
- * overflow-hidden 会裁剪负偏移部分(left:-4px),导致 shadow 与功能区之间
- * 出现 4px 空隙。splitter 自身无 overflow,::before 可自由向右延伸。
- *
- * z-index:1 使 splitter 的 stacking context 整体浮在编辑器区(z-index:auto)
- * 及其内容之上,shadow 和 hover 线都不会被编辑器子组件的不透明背景覆盖。
- * ::after 在 ::before 之后绘制(DOM 顺序),确保 hover 线盖在 shadow 渐变之上。
- *
- * 全局样式(与 .velo-scroll 同级),不跟任何组件绑定。 */
+/* 侧栏分隔条:绝对定位贴合在编辑器左边框线上(不占额外布局宽度),
+ * island 模式下避让上下 16px 圆角(rounded-2xl),zen 模式下通高;
+ * hover / 拖拽时 ::after 浮现 3px 主题色细线作抓取反馈。 */
 .velo-splitter {
-  position: relative;
-  z-index: 1;
+  position: absolute;
+  top: 16px;
+  bottom: 16px;
+  left: -4px;
+  width: 9px;
+  z-index: 10;
 }
 
-/* shadow 渐变:splitter 左缘(sidebar 右缘)→ 右 10px 渐变到透明。
-   亮色用带蓝调的墨色 rgba(16,24,40,…) 而非纯黑——纯黑投影发脏。 */
-.velo-splitter::before {
-  content: '';
-  position: absolute;
+[data-layout="zen"] .velo-splitter {
   top: 0;
   bottom: 0;
-  left: 0;
-  width: 10px;
-  pointer-events: none;
-  background: linear-gradient(to right, rgba(16, 24, 40, 0.08), transparent);
-}
-.dark .velo-splitter::before {
-  background: linear-gradient(to right, rgba(0, 0, 0, 0.4), transparent);
 }
 
-/* hover/drag 拖拽线:3px 主题色硬线,画在 ::after 确保盖在 shadow 之上。 */
 .velo-splitter::after {
   content: '';
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
+  left: 50%;
   width: 3px;
+  transform: translateX(-50%);
+  border-radius: 9999px;
   pointer-events: none;
   background-color: transparent;
-  transition: background-color 120ms ease;
+  transition: background-color 140ms ease;
 }
 .velo-splitter:hover::after,
 .velo-splitter.velo-splitter-dragging::after {

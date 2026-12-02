@@ -34,7 +34,9 @@
 | `Sidebar/useCopyPaste.ts` | 复制 / 粘贴（clipboard ref / 目录递归 / `pasteInto`） |
 | `Sidebar/treeUtils.ts` | 纯函数：路径 / 排序 / 命名校验 / 错误格式 |
 | `Sidebar/RootActionButtons.vue` | 根行四个操作按钮（消除普通行与 sticky 头的重复模板） |
-| `Sidebar/Sidebar.vue` | 侧栏容器，按 `sidebarTab` v-if 互斥渲染 |
+| `Sidebar/SidebarSegmentedNav.vue` | 侧栏顶部水平分段胶囊视图切换（拖拽重排 + 右键显隐配置，替代旧竖向 ActivityBar） |
+| `Sidebar/SidebarPanelHeader.vue` | 侧栏各面板统一头部（固定高度 + `mx-2.5` 与分段胶囊/底栏对齐 + `#actions` 操作插槽） |
+| `Sidebar/Sidebar.vue` | 侧栏容器（分段胶囊 + 按 `sidebarTab` v-if 互斥渲染 + 底部设置与工作区切换器） |
 
 composable 之间通过回调参数解耦（`closeContextMenu` / `cancelInline` 由 FileTree 传入），不互相引用。
 

@@ -185,6 +185,13 @@ export function useCommandPaletteItems(opts: {
         run: () => { editorStore.themeMode = editorStore.darkMode ? 'light' : 'dark' },
       },
       {
+        id: 'editor.toggleShellLayout',
+        title: editorStore.shellLayout === 'island' ? '切换界面布局：无界禅意' : '切换界面布局：云纸浮岛',
+        group: 'app',
+        keywords: ['layout', 'shell', 'island', 'zen', '布局', '云纸浮岛', '无界禅意', '界面'],
+        run: () => { editorStore.shellLayout = editorStore.shellLayout === 'island' ? 'zen' : 'island' },
+      },
+      {
         id: 'editor.formatCJK',
         title: '格式化排版',
         shortcut: 'Ctrl+Shift+L',
@@ -249,6 +256,7 @@ export function useCommandPaletteItems(opts: {
         title: '显示资产面板',
         group: 'workspace',
         keywords: ['assets', 'images', 'pictures'],
+        hidden: true,
         run: () => opts.showSidebarTab('assets'),
       },
       {

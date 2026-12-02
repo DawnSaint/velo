@@ -22,6 +22,7 @@ import { useImagePreviewStore } from '@/stores/imagePreview'
 import { useContextMenu, clampToViewport } from '@/composables/useContextMenu'
 import FileTreeContextMenu from './FileTreeContextMenu.vue'
 import RootActionButtons from './RootActionButtons.vue'
+import SidebarPanelHeader from './SidebarPanelHeader.vue'
 import { useTreeData, type TreeNode } from './useTreeData'
 import { useDragMove } from './useDragMove'
 import { useInlineEdit } from './useInlineEdit'
@@ -601,37 +602,56 @@ onBeforeUnmount(() => {
 function displayName(node: TreeNode): string {
   return isRootNode(node) ? rootDisplay.value : node.name
 }
+
+/** 是否普通 .md 文件(视觉上隐藏 .md 后缀以减噪,sr-only 保留完整文件名给无障碍/检索)。 */
+function isPlainMdFile(node: TreeNode): boolean {
+  return !node.isDir && /\.md$/i.test(node.name)
+}
+
+function displayStem(node: TreeNode): string {
+  const full = displayName(node)
+  return isPlainMdFile(node) ? full.replace(/\.md$/i, '') : full
+}
+
+function displayHiddenSuffix(node: TreeNode): string {
+  if (!isPlainMdFile(node)) return ''
+  const match = displayName(node).match(/\.md$/i)
+  return match ? match[0] : ''
+}
 </script>
 
 <template>
   <!-- min-w-0(v0.5.5):替换原 min-w-64,允许 splitter 拉到 200px。行内 truncate 由
        各 row 自己处理。overflow-hidden 防窄态溢出。 -->
-  <div ref="treeRootRef" class="relative flex h-full min-w-0 flex-col overflow-hidden" @mouseenter="workspaceHovered = true" @mouseleave="workspaceHovered = false">
-    <!-- 空态:没选工作区(根名已下沉成 flatItems 第一行,v0.5.1) -->
-    <div v-if="!workspace.activeRoot" class="flex flex-1 items-center justify-center px-4">
-      <button
-        class="rounded-md border border-dashed border-gray-300 px-3 py-2 text-xs text-gray-500 transition-colors hover:border-gray-400 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200"
-        @click="chooseWorkspace"
-      >
-        打开一个文件夹作为工作区
-      </button>
-    </div>
+  <div ref="treeRootRef" class="flex h-full min-w-0 flex-col overflow-hidden" @mouseenter="workspaceHovered = true" @mouseleave="workspaceHovered = false">
+    <SidebarPanelHeader title="工作区" />
 
-    <!-- 文件列表 -->
-    <div
-      v-else
-      ref="scrollContainerRef"
-      v-velo-scroll
-      class="min-h-0 flex-1 overflow-y-auto"
-      :class="{ 'bg-blue-50/40 dark:bg-blue-950/20': dragOverTarget !== null && dragOverTarget === workspace.activeRoot }"
-      @scroll.passive="onScroll"
-      @dragover.self="onContainerDragOver"
-      @drop.self="onContainerDrop"
-      @dragleave.self="dragOverTarget = null"
-      @dblclick.self="onContainerDblClick"
-      @contextmenu.self="onContainerContextMenu"
-    >
-      <div v-if="rootNode?.loading" class="select-none px-3 py-2" role="status" aria-live="polite">
+    <div class="relative flex min-h-0 flex-1 flex-col">
+      <!-- 空态:没选工作区(根名已下沉成 flatItems 第一行,v0.5.1) -->
+      <div v-if="!workspace.activeRoot" class="flex flex-1 items-center justify-center px-4">
+        <button
+          class="rounded-md border border-dashed border-gray-300 px-3 py-2 text-xs text-gray-500 transition-colors hover:border-gray-400 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200"
+          @click="chooseWorkspace"
+        >
+          打开一个文件夹作为工作区
+        </button>
+      </div>
+
+      <!-- 文件列表 -->
+      <div
+        v-else
+        ref="scrollContainerRef"
+        v-velo-scroll
+        class="min-h-0 flex-1 overflow-y-auto pb-2"
+        :class="{ 'bg-blue-50/40 dark:bg-blue-950/20': dragOverTarget !== null && dragOverTarget === workspace.activeRoot }"
+        @scroll.passive="onScroll"
+        @dragover.self="onContainerDragOver"
+        @drop.self="onContainerDrop"
+        @dragleave.self="dragOverTarget = null"
+        @dblclick.self="onContainerDblClick"
+        @contextmenu.self="onContainerContextMenu"
+      >
+        <div v-if="rootNode?.loading" class="select-none px-3.5 py-2" role="status" aria-live="polite">
         <div class="mb-3 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
           <Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin text-blue-500 dark:text-blue-400" />
           <span>正在加载文件树…</span>
@@ -660,7 +680,7 @@ function displayName(node: TreeNode): string {
             v-if="item.kind === 'inlineNew'"
             data-inline-row
             :style="indentStyle(item.depth)"
-            class="flex items-center gap-1 h-8 pr-2 text-xs"
+            class="mx-2.5 flex h-8 items-center gap-1 pr-2 text-xs"
           >
             <span v-if="item.subKind === 'newDir'" class="flex size-4 shrink-0 items-center justify-center">
               <ChevronRight class="size-3 text-gray-400" :stroke-width="2.5" />
@@ -687,7 +707,7 @@ function displayName(node: TreeNode): string {
             v-else-if="inlineRename && inlineRename.node === item.node"
             data-inline-row
             :style="indentStyle(item.depth)"
-            class="flex items-center gap-1 h-8 pr-2 text-xs"
+            class="mx-2.5 flex h-8 items-center gap-1 pr-2 text-xs"
           >
             <span v-if="item.node.isDir" class="flex size-4 shrink-0 items-center justify-center">
               <ChevronRight class="size-3 text-gray-400" :stroke-width="2.5" />
@@ -714,9 +734,10 @@ function displayName(node: TreeNode): string {
           <div
             v-else
             :style="indentStyle(item.depth)"
-            class="group flex cursor-pointer items-center gap-1 h-7.5 pr-2 text-sm transition-colors hover:bg-[var(--surface-hover)]"
+            class="group mx-2.5 flex h-7.5 cursor-pointer items-center gap-1 rounded-lg pr-2 text-[13px] transition-colors hover:bg-[var(--surface-hover)]"
             :class="{
-              'bg-[var(--surface-pressed)]': !item.node.isDir && item.node.fullPath === activeFile,
+              'bg-[var(--surface-pressed)] font-medium text-[var(--chrome-text-active)]': !item.node.isDir && item.node.fullPath === activeFile,
+              'text-[var(--chrome-text-primary)]': item.node.isDir || item.node.fullPath !== activeFile,
               'ring-1 ring-blue-400 dark:ring-blue-500': item.node.isDir && item.node.fullPath === dragOverTarget,
             }"
             :title="item.node.fullPath"
@@ -736,19 +757,24 @@ function displayName(node: TreeNode): string {
                  - 根:始终显示(根永远是目录,即使为空也保留折叠/展开 affordance)
                  - 子目录:已加载且为空 → 不显示箭头(避免误导用户可展开);其余照常
                  旋转跟随 item.expanded:根折叠时 rotate=0,展开时 rotate-90 -->
-            <span class="flex size-4 shrink-0 items-center justify-center">
+            <span v-if="item.node.isDir" class="flex size-4 shrink-0 items-center justify-center">
               <ChevronRight
-                v-if="item.node.isDir"
                 class="size-3 text-gray-400 transition-transform"
                 :class="{ 'rotate-90': item.expanded }"
                 :stroke-width="2.5"
               />
             </span>
-            <!-- 图标(图片 / .md 文件;目录不显示图标) -->
+            <span v-else class="flex w-3 shrink-0" />
+            <!-- 仅图片保留图标;普通 .md 文件隐藏冗余纸张图标减噪 -->
             <Image v-if="!item.node.isDir && isImageName(item.node.name)" class="size-3.5 shrink-0 text-gray-400" />
-            <File v-else-if="!item.node.isDir" class="size-3.5 shrink-0 text-gray-400" />
-            <span class="truncate text-gray-700 dark:text-gray-200">
-              {{ displayName(item.node) }}
+            <span
+              class="truncate"
+              :class="{
+                'font-medium text-[var(--chrome-text-active)]': isRootNode(item.node) || (!item.node.isDir && item.node.fullPath === activeFile),
+                'text-[var(--chrome-text-secondary)] group-hover:text-[var(--chrome-text-primary)]': !item.node.isDir && item.node.fullPath !== activeFile,
+              }"
+            >
+              {{ displayStem(item.node) }}<span v-if="displayHiddenSuffix(item.node)" class="sr-only">{{ displayHiddenSuffix(item.node) }}</span>
             </span>
             <!-- 根行工具按钮:hover 工作区时显示 -->
             <RootActionButtons
@@ -767,42 +793,47 @@ function displayName(node: TreeNode): string {
       </div>
     </div>
 
-    <!-- Sticky 目录头 overlay:滚动时级联粘贴根 → 子目录 → 子子目录...
-         overlay 在 scrollContainer 外层(treeRootRef 内),absolute top-0 不随滚动移动。
-         最后一行带 shadow 模拟"浮起"层级分隔。 -->
-    <div
-      v-if="stickyHeaders.length"
-      class="pointer-events-none absolute inset-x-0 top-0 z-10"
-    >
+      <!-- Sticky 目录头 overlay:滚动时级联粘贴根 → 子目录 → 子子目录...
+           overlay 在 scrollContainer 外层,absolute top-0 不随滚动移动。
+           最后一行带 shadow 模拟"浮起"层级分隔。 -->
       <div
-        v-for="(h, idx) in stickyHeaders"
-        :key="h.node.fullPath"
-        :style="indentStyle(h.depth)"
-        class="sticky-row pointer-events-auto flex cursor-pointer items-center gap-1 h-7.5 border-b border-transparent pr-2 text-sm bg-[var(--surface-1)] hover:bg-[var(--surface-0)]"
-        :class="{ 'sticky-shadow': idx === stickyHeaders.length - 1 }"
-        :title="h.node.fullPath"
-        @click="onFileClick(h.node)"
+        v-if="stickyHeaders.length"
+        class="pointer-events-none absolute inset-x-0 top-0 z-10"
       >
-        <span class="flex size-4 shrink-0 items-center justify-center">
-          <ChevronRight
-            class="size-3 text-gray-400 transition-transform"
-            :class="{ 'rotate-90': stickyIsExpanded(h.node) }"
-            :stroke-width="2.5"
-          />
-        </span>
-        <span class="truncate text-gray-700 dark:text-gray-200">
-          {{ stickyDisplayName(h.node) }}
-        </span>
-        <!-- 根行工具按钮:sticky 根也展示,hover 工作区时可见 -->
-        <RootActionButtons
-          v-if="isRootNode(h.node)"
-          :visible="workspaceHovered"
-          :refresh-state="refreshState"
-          @new-file="openInlineNew(workspace.activeRoot!, 'newFile')"
-          @new-dir="openInlineNew(workspace.activeRoot!, 'newDir')"
-          @refresh="refreshRoot"
-          @collapse-all="collapseAll"
-        />
+        <div
+          v-for="(h, idx) in stickyHeaders"
+          :key="h.node.fullPath"
+          class="sticky-row pointer-events-auto border-b border-transparent bg-[var(--surface-0)] px-2.5"
+          :class="{ 'sticky-shadow': idx === stickyHeaders.length - 1 }"
+        >
+          <div
+            :style="indentStyle(h.depth)"
+            class="flex h-7.5 cursor-pointer items-center gap-1 rounded-lg pr-2 text-[13px] transition-colors hover:bg-[var(--surface-hover)]"
+            :title="h.node.fullPath"
+            @click="onFileClick(h.node)"
+          >
+            <span class="flex size-4 shrink-0 items-center justify-center">
+              <ChevronRight
+                class="size-3 text-gray-400 transition-transform"
+                :class="{ 'rotate-90': stickyIsExpanded(h.node) }"
+                :stroke-width="2.5"
+              />
+            </span>
+            <span class="truncate text-gray-700 dark:text-gray-200">
+              {{ stickyDisplayName(h.node) }}
+            </span>
+            <!-- 根行工具按钮:sticky 根也展示,hover 工作区时可见 -->
+            <RootActionButtons
+              v-if="isRootNode(h.node)"
+              :visible="workspaceHovered"
+              :refresh-state="refreshState"
+              @new-file="openInlineNew(workspace.activeRoot!, 'newFile')"
+              @new-dir="openInlineNew(workspace.activeRoot!, 'newDir')"
+              @refresh="refreshRoot"
+              @collapse-all="collapseAll"
+            />
+          </div>
+        </div>
       </div>
     </div>
   </div>

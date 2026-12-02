@@ -18,6 +18,7 @@
 
 import { ChevronDown, ChevronRight, Folder, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import SidebarPanelHeader from './Sidebar/SidebarPanelHeader.vue'
 import { buildPattern, type FindOptions } from '@/components/ProseMirrorEditor/findreplace/findMatches'
 import {
   createWorkspaceSearchController,
@@ -436,8 +437,10 @@ function isCollapsed(fullPath: string): boolean {
     data-workspace-search-panel
     data-testid="workspace-search-panel"
   >
-    <div class="my-3 shrink-0 px-2">
-      <div class="flex items-center gap-1 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-2)] mx-2 pl-1 pr-2 h-8 transition-colors focus-within:border-[var(--md-primary-color)]">
+    <SidebarPanelHeader title="全局搜索" />
+
+    <div class="mb-2 shrink-0 px-2.5">
+      <div class="flex h-8 items-center gap-1 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-2)] pl-1 pr-2 transition-colors focus-within:border-[var(--md-primary-color)]">
         <div class="relative min-w-0 flex-1 flex items-center">
           <button
             class="absolute top-1/2 -translate-y-1/2 flex w-6 h-6 shrink-0 items-center justify-center rounded text-gray-500 transition-colors dark:text-gray-400"
@@ -499,7 +502,7 @@ function isCollapsed(fullPath: string): boolean {
       </div>
       <div
         v-if="showReplace"
-        class="mx-2 mt-2 flex items-center gap-2 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-2)] pl-3 pr-2 h-8"
+        class="mt-2 flex h-8 items-center gap-2 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-2)] pl-3 pr-2"
       >
         <input
           ref="replacementInputRef"
@@ -533,7 +536,7 @@ function isCollapsed(fullPath: string): boolean {
       <!-- scope chip:仅当 scopeDir 是工作区根的子目录时显示 -->
       <div
         v-if="scopeLabel"
-        class="mx-2 mt-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-pressed)] px-2 py-0.5 text-[11px] text-gray-600 dark:text-gray-300"
+        class="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-pressed)] px-2 py-0.5 text-[11px] text-gray-600 dark:text-gray-300"
         data-testid="workspace-search-scope-chip"
       >
         <Folder class="size-3 shrink-0" :stroke-width="2" />
@@ -565,7 +568,7 @@ function isCollapsed(fullPath: string): boolean {
       </div>
     </div>
 
-    <div ref="listRef" v-velo-scroll class="min-h-0 flex-1 overflow-y-auto">
+    <div ref="listRef" v-velo-scroll class="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
       <div v-if="!props.root || invalidRegex || (!groups.length && !isSearching && (query.trim() || invalidRegex))" class="py-8 text-center text-xs text-gray-400">
         {{ statusText }}
       </div>
@@ -573,7 +576,7 @@ function isCollapsed(fullPath: string): boolean {
         <template v-for="(group, groupIdx) in groups" :key="group.file.fullPath">
           <button
             type="button"
-            class="sticky top-0 z-10 flex w-full items-center gap-2 px-2 py-1 text-left text-xs bg-[var(--surface-1)] transition-colors hover:bg-[var(--surface-hover)]"
+            class="sticky top-0 z-10 flex w-full items-center gap-2 rounded-lg bg-[var(--surface-0)] px-2 py-1 text-left text-xs transition-colors hover:bg-[var(--surface-hover)]"
             :data-testid="`workspace-search-group-${groupIdx}`"
             :aria-expanded="!isCollapsed(group.file.fullPath)"
             :title="group.file.relPath"
@@ -608,14 +611,14 @@ function isCollapsed(fullPath: string): boolean {
           -->
           <div
             v-if="!isCollapsed(group.file.fullPath)"
-            class="ml-[14px] border-l border-[var(--surface-border)] pl-3"
+            class="ml-[14px] border-l border-[var(--surface-border)] pl-1.5"
           >
             <div
               v-for="(hit, hitIdx) in group.hits"
               :key="hit.id"
               :data-flat-idx="flatRows.findIndex(r => r.groupIndex === groupIdx && r.hitIndex === hitIdx)"
               :data-testid="`workspace-search-hit-${groupIdx}-${hitIdx}`"
-              class="flex cursor-pointer gap-2 rounded pr-2 py-1.5 text-xs"
+              class="flex cursor-pointer gap-2 rounded-lg px-1.5 py-1.5 text-xs"
               :class="hoveredFlatIndex === flatRows.findIndex(r => r.groupIndex === groupIdx && r.hitIndex === hitIdx)
                 ? 'velo-ws-hovered'
                 : ''"
@@ -668,9 +671,6 @@ function isCollapsed(fullPath: string): boolean {
  * (selected 优先,"hover 是预览、selected 是确认"语义)。
  */
 .velo-ws-hovered {
-  background-color: var(--color-gray-100);
-}
-.dark .velo-ws-hovered {
-  background-color: var(--chrome-text-primary);
+  background-color: var(--surface-hover);
 }
 </style>

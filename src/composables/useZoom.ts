@@ -11,7 +11,7 @@
 //   zoomCommands 调 showZoomIndicator() 显示;ZoomIndicator 组件读此 ref
 //   决定显隐,用户拖动浮层滑块直接改 store.zoomLevel。
 
-import { ref, watch, type Ref } from 'vue'
+import { onScopeDispose, ref, watch, type Ref } from 'vue'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { isTauri } from '@tauri-apps/api/core'
 import { useEditorStore } from '@/stores/editor'
@@ -68,6 +68,12 @@ export function useZoom(settingsReady: Ref<boolean>): void {
     // 避免 hydrate 把默认值改写为用户值时触发多余的 100% → 用户值跳变。
     if (!settingsReady.value) return
     applyZoom(level)
+  })
+
+  // 组件卸载 / HMR 重载时释放守卫,否则新实例进 useZoom 会被旧模块的 initialized=true 拦住,
+  // 导致 watch 被旧 scope 销毁后新实例不再响应 zoomLevel 变化。
+  onScopeDispose(() => {
+    initialized = false
   })
 }
 
