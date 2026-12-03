@@ -4,6 +4,20 @@ All notable changes to this project will be documented in this file.
 
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.0](https://github.com/DawnSaint/velo/compare/v0.7.17...v0.8.0) (2026-12-03)
+
+
+### Features
+
+* **export:** retire webview pdf export and refine pdf preview fidelity ([25a913d](https://github.com/DawnSaint/velo/commit/25a913d269381396f6fba263ae2e17e8a6ed2742))
+* **ui:** complete zen layout mode and polish sidebar interactions ([fb82be8](https://github.com/DawnSaint/velo/commit/fb82be851b7cf5c3d3e18787a276e139e47f7247))
+* **ui:** redesign shell layout with island/zen modes and unified sidebar ([03aeb16](https://github.com/DawnSaint/velo/commit/03aeb16081b1cc349ba0dcc339f58327356714dc))
+
+
+### Bug Fixes
+
+* **tauri:** allow unix fs and asset scopes and remove uos portable build ([50c4cc9](https://github.com/DawnSaint/velo/commit/50c4cc916ed3038f97886be77c86456edc67e785))
+
 ## [0.7.17](https://github.com/DawnSaint/velo/compare/v0.7.16...v0.7.17) (2026-11-28)
 
 
