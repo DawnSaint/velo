@@ -18,9 +18,13 @@
       ],
       "assetProtocol": {
         "enable": true,
-        "scope": [
-          "**"
-        ]
+        "scope": {
+          "requireLiteralLeadingDot": false,
+          "allow": [
+            "**",
+            "/**"
+          ]
+        }
       }
     }
   },
@@ -57,6 +61,9 @@
     }
   },
   "plugins": {
+    "fs": {
+      "requireLiteralLeadingDot": false
+    },
     "updater": {
       "endpoints": [
         "https://github.com/DawnSaint/velo/releases/latest/download/latest.json"

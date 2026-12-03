@@ -109,7 +109,7 @@ export interface LinkOp {
  * 矢量路径算子（alert 图标等小型 SVG path，viewBox 从 (0,0) 起、y 向下）。
  * 预览直接渲染内联 <svg><path>，PDF 侧经 svgPathToPdfOps 转矢量路径，两端同源锐利。
  */
-export interface PathOp {
+interface PathOp {
   op: 'path'
   x: number
   y: number

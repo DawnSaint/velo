@@ -108,7 +108,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   /** 弹原生目录选择对话框,选中后切到该工作区。取消返回 null。 */
   async function pickWorkspace(): Promise<string | null> {
-    const selected = await openDialog({ directory: true, multiple: false })
+    const selected = await openDialog({ directory: true, multiple: false, recursive: true })
     if (typeof selected !== 'string') return null
     setActiveRoot(selected)
     return selected

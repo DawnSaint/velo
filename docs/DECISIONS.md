@@ -460,3 +460,13 @@
 - **Context**: PDF 预览（ADR-20261119-001 的纯 TS 链路）只能读打包的 Noto Sans SC 和 JetBrains Mono，不跟随用户的字体设置，`①②`、emoji 这类字符缺字后只能降级显示。根因是前端读不到系统字体（`queryLocalFonts` 只有 Chromium 有，还要用户授权），和 PDF 格式本身无关。候选：A 保留 TS 布局引擎，由 Rust 提供系统字体和平台缺字回退，彩色字形用 Type3 字体输出；B 用离屏 WebView 按编辑器 CSS 排版再从 DOM 实测位置（实测调参后重排慢 1~2 个数量级，1MB 文档要 0.5–2s，而且字体问题照样要靠 A 的方案解决）；C 在三个平台都补上原生打印，预览改用 pdf.js（没有即时预览，WebKit 不支持 `@page` 页边距盒，三个平台输出也各不相同）。A 内部还要定一处：Rust 把整个字体文件传给前端、由前端 wasm 做子集化和 shaping，还是 Rust 直接做完再传结果。
 - **Decision**: 选 A，子集化和 shaping 都放在 Rust 侧做。实测系统 CJK 字体有 18–70MB，TTC 里多个 face 共用同一张字形表，只拆出单个 face 体积几乎不变，所以跨 IPC 传整个字体不可行；Rust 侧子集化约 1ms，产物只有几十 KB。shaping 用 rustybuzz，和字体数据一起留在 Rust，前端不用再加载第二套 harfbuzz wasm。彩色 emoji 用 Type3 字体加 ToUnicode 映射，导出后仍可选中、搜索。
 - **Consequences**: PDF 字体跟随编辑器设置，不再缺字降级，彩色 emoji 和组合 emoji 都能正确显示，调参后重排仍是毫秒级纯计算。代价：同一份文档在不同机器上导出的 PDF 不再完全相同（编辑器本身也是这样）；Rust 产出的子集字体没有 cmap 表，不能给 `@font-face` 用，所以预览里的系统字体直接用本机 font-family 渲染，预览和导出不再用同一份字体数据；非 Tauri 环境退回打包字体加同形字替换；版式参数靠手工和编辑器 CSS 对齐，漂移风险还在（B 留作远期选项，目标是删掉这份手抄参数表）。是否下线 WebView PrintToPdf 导出另行评估。（原调研文档已删，结论以本条为准）
+
+---
+
+## v0.8.0 — Linux 发行基线
+
+### ADR-20261203-001: Linux 仅维护现代系统原生包，不引入老发行版（UOS V20）自包含兼容构建
+
+- **Context**: 在统信 UOS V20（1070，Debian 10 基座，内核 4.19）上直接安装 `.deb` 会先后撞上两道硬墙：① 缺少 `libwebkit2gtk-4.1-0`（源内仅有 `4.0` / 2.38.6）；② 宿主为 `glibc 2.28`（CI `ubuntu-22.04` 产物要求 `GLIBC_2.35`）。候选四条路线：A 自包含 AppImage（Arch 容器 + `sharun` + `uruntime` 打包完整 webkit/gtk/mesa/glibc）；B 玲珑 `.uab`（依赖社区测试源 `webkit2gtk-for-linyaps` runtime）；C fork 6 个 Rust crate 降级回 `webkit2gtk-4.0` + 关 `linux-body` 改走 Android 同款 `postMessage` IPC 回退通道；D 不兼容老系统，要求宿主具备 `libwebkit2gtk-4.1`（Ubuntu 22.04+ / UOS V25 1071+）。实测路线 A 可在 UOS V20 零终端跑通，但单包膨胀至 150 MB+（超过 Electron），违背 Velo 轻量定位，且新图形栈在老内核下易退回软件渲染；路线 B 依赖非官方测试源；路线 C 每次升 Tauri 需持续重打 patch。
+- **Decision**: 选 D。撤出 CI 中的 `linux-x64-portable` 构建与 `make-appimage.sh`，Linux 统一维持复用系统 WebKit 的轻量原生包。
+- **Consequences**: 保持打包体积与 CI 简洁，无 Tauri 依赖树 fork 维护债；代价是暂不支持 UOS V20 / 麒麟 V10 等老 glibc 发行版。若未来有政企强需求重启适配，三条可行降级方案的实测门槛与踩坑（`sharun`/`uruntime`、玲珑 `uab`、fork 回 4.0 + `postMessage` IPC）已沉淀在 `docs/architecture/tauri.md` 附录，可直接复用。（原调研文档已删，结论以本条为准）
