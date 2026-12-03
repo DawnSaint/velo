@@ -13,7 +13,7 @@ import { getCharRefSegments } from '../../editor/charRef'
 import { getSourceEditRanges } from '../../editor/sourceEditSession'
 import { SKIP_CONTENT_EMIT } from '../../editor/transactionMeta'
 import { findHighlight, findHighlightKey } from '../../findreplace/findHighlight'
-import { createPmBackend } from '../../findreplace/backend'
+import { createPmBackend } from '../../findreplace/pmBackend'
 import {
   charRefSourceEditKey,
   charRefSourceEditPlugin,

@@ -21,22 +21,22 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import {
   ensureTheme,
   ensureMarkdownGrammar,
-} from '@/components/ProseMirrorEditor/nodes/CodeBlockLangs'
+} from '@/lib/codeHighlight/codeBlockLangs'
 import {
   shikiExtensions,
   setShikiTheme,
-} from '@/components/ProseMirrorEditor/nodes/shikiCmPlugin'
-import FindReplace from '@/components/ProseMirrorEditor/findreplace/FindReplace.vue'
-import { createCmBackend } from '@/components/ProseMirrorEditor/findreplace/backend'
-import { cmFindHighlightField } from '@/components/ProseMirrorEditor/findreplace/cmFindHighlight'
-import { cmLineHighlightField, cmLineHighlightDeco } from '@/components/ProseMirrorEditor/findreplace/cmLineHighlight'
-import { handleTreePathDrop, pickImageFile, escapeMdAlt, escapeMdUrl, parseAssetImageMime } from '@/components/ProseMirrorEditor/image/treeDrop'
+} from '@/components/editor/shikiCmPlugin'
+import FindReplace from '@/components/editor/findreplace/FindReplace.vue'
+import { createCmBackend } from '@/components/editor/findreplace/cmBackend'
+import { cmFindHighlightField } from '@/components/editor/findreplace/cmFindHighlight'
+import { cmLineHighlightField, cmLineHighlightDeco } from '@/components/editor/findreplace/cmLineHighlight'
+import { handleTreePathDrop, pickImageFile, escapeMdAlt, escapeMdUrl, parseAssetImageMime } from '@/components/editor/treeDrop'
 import { saveImageAsset } from '@/utils/imageStorage'
 import type { CursorPosition } from '@/utils/editorCursor'
 import { headingChainFromMarkdown, type HeadingBreadcrumb } from '@/utils/breadcrumbs'
 import { attachVeloScroll, detachVeloScroll } from '@/directives/veloScroll'
 import { measureSync } from '@/utils/perf'
-import { cmDocChangeExtension } from '@/components/ProseMirrorEditor/findreplace/cmDocChange'
+import { cmDocChangeExtension } from '@/components/editor/findreplace/cmDocChange'
 
 const props = withDefaults(defineProps<{
   modelValue?: string

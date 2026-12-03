@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { preprocessBlankLines } from '../preserveEmptyLine'
+import { preprocessBlankLines } from '@/lib/markdown/plugins/preserveEmptyLine'
 
 // 新公式:blankLineCount = match.length / 2 - 1
 // for 循环 `i < blankLineCount` 在 blankLineCount 非整数时是 ceil 行为:

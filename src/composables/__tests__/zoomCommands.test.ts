@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
-import { zoomIn, zoomOut, zoomReset } from '../zoomCommands'
+import { zoomIn, zoomOut, zoomReset } from '@/composables/zoomCommands'
 import { useEditorStore, ZOOM_LEVEL_MIN, ZOOM_LEVEL_MAX, ZOOM_LEVEL_DEFAULT, ZOOM_LEVEL_STEP } from '@/stores/editor'
 
 describe('zoomCommands (v0.7.12)', () => {

@@ -14,10 +14,9 @@
 import remarkStringify from 'remark-stringify'
 import type { Schema, Node as PMNode, Mark, MarkType } from 'prosemirror-model'
 import type { Root, RootContent, BlockContent, DefinitionContent, PhrasingContent, Table, ListItem } from 'mdast'
-import { resolveShikiLang } from '../nodes/CodeBlockLangs'
 import { parseHtmlImageSource, serializeHtmlImageSource } from '../image/imageSource'
 import type { FrontmatterLang } from '../syntax/block/frontmatter'
-import { createParseProcessor, preprocessSource, preprocessSourceWithMap } from './parseProcessor'
+import { createParseProcessor, preprocessSource, preprocessSourceWithMap } from '@/lib/markdown/parseProcessor'
 import { CHAR_REF_MARK, scanCharRefs } from './charRef'
 import type { CharRefAt, CharRefSegment } from './charRef'
 import { ESCAPE_MARK, expandEscapedText, isEscapableChar } from './escape'
@@ -434,7 +433,7 @@ function getWorker(): Worker | null {
   if (_worker) return _worker
   try {
     _worker = new Worker(
-      new URL('./markdownWorker.ts', import.meta.url),
+      new URL('../../../lib/markdown/markdownWorker.ts', import.meta.url),
       { type: 'module' },
     )
     _worker.onerror = (e) => {
@@ -682,38 +681,8 @@ function annotatedTextToPM(
   return out
 }
 
-// ============================================================
-//
-// 给 shiki 预装 grammar 用。doc 里出现的 lang 在 App.vue 启动期装进
-// createHighlighter,首屏代码块立即出 token;未出现的 lang 留到运行时
-// `ensureLanguage` 异步追加。走 mdast 不走 regex,CommonMark 缩进 / 自定义
-// 容器 / 引用块嵌套的 fence 都能正确识别,跟 editor 实际看到的语义一致。
-// `processor.parse` 是纯 AST 构造(无 PM 转换、无 stringify),代价可忽略。
-export function extractLangsFromDoc(md: string): string[] {
-  if (!md) return []
-  const tree = processor.parse(md) as Root
-  const seen = new Set<string>()
-  // 访问器需要覆盖 frontmatter 节点(toml 不在 RootContent 联合中),故用宽的
-  // 形状类型,通过 type 字段分发。
-  type VisitNode = Root | RootContent | { type: FrontmatterLang; value: string }
-  const visit = (n: VisitNode): void => {
-    if (n.type === 'code' && n.lang) {
-      seen.add(resolveShikiLang(n.lang))
-    }
-    // frontmatter(remark-frontmatter 输出的 mdast `yaml` / `toml` 节点)始终走对应
-    // shiki grammar 高亮(yaml / toml 各自独立 grammar),提前装进 seed 列表,
-    // 首屏直接出 token 免闪烁。节点类型本身即为 shiki lang id,直接透传。
-    if (n.type === 'yaml' || n.type === 'toml') {
-      seen.add(n.type)
-    }
-    // mdast 节点只有 block / root / 部分 phrasing 节点带 children,统一读
-    if ('children' in n && Array.isArray((n as { children?: unknown }).children)) {
-      for (const c of (n as { children: RootContent[] }).children) visit(c)
-    }
-  }
-  visit(tree)
-  return [...seen]
-}
+// extractLangsFromDoc 已下沉到引擎无关的 `@/lib/markdown/extractLangs`，保留 re-export 兼容内部调用与测试。
+export { extractLangsFromDoc } from '@/lib/markdown/extractLangs'
 
 // remarkEncodeLinkUrls 在 parse 前把 URL 内部空格 encode 成 %20,mdast link 节点的
 // url 字段因此含 %20。mdast → PM 的 link 分支(decodeURIComponent)把它还原为可读形式,

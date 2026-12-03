@@ -11,7 +11,7 @@ import { hasEscapeMark } from '../../editor/escape'
 import { getSourceEditRanges } from '../../editor/sourceEditSession'
 import { SKIP_CONTENT_EMIT } from '../../editor/transactionMeta'
 import { findHighlight } from '../../findreplace/findHighlight'
-import { createPmBackend } from '../../findreplace/backend'
+import { createPmBackend } from '../../findreplace/pmBackend'
 import {
   escapeSourceEditEscapeKeymap,
   escapeSourceEditKey,

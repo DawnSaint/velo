@@ -69,8 +69,8 @@ function fakeTokenize(code: string, lightTheme: string, _darkTheme: string) {
   return { tokens: lines }
 }
 
-vi.mock('@/components/ProseMirrorEditor/nodes/CodeBlockLangs', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/ProseMirrorEditor/nodes/CodeBlockLangs')>()
+vi.mock('@/lib/codeHighlight/codeBlockLangs', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/codeHighlight/codeBlockLangs')>()
   return {
     ...actual,
     getHighlighterSync: () => fakeHl,
@@ -115,7 +115,7 @@ vi.mock('@/components/ProseMirrorEditor/nodes/CodeBlockLangs', async (importOrig
 // ============================================================
 
 import SourceModeEditor from '../SourceModeEditor.vue'
-import { buildShikiDecorationsForRange } from '../ProseMirrorEditor/nodes/shikiCmPlugin'
+import { buildShikiDecorationsForRange } from '@/components/editor/shikiCmPlugin'
 
 // ============================================================
 //  工具

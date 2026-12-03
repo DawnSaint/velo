@@ -23,7 +23,7 @@ import {
   isIndexEscaped,
   sliceEscapedText,
   type EscapableMdastText,
-} from '../editor/escape'
+} from '@/lib/markdown/escapeUtils'
 
 const EMOJI_RE = /:([\w+-]+):/g
 

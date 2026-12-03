@@ -51,24 +51,6 @@ module.exports = {
       severity: 'error',
       from: {
         path: 'src/lib/',
-        // 白名单：以下文件暂时豁免，每条必须写明原因
-        pathNot: [
-          // htmlRenderer 复用编辑器的 remark 插件链 + markdownIO 来保持
-          // 导出 HTML 与编辑器 WYSIWYG 预览一致的渲染管线。
-          // TODO: 将 remark 插件 + markdownIO 抽取到 src/lib/ 消除此耦合
-          'src/lib/export/htmlRenderer\\.ts',
-          // shikiHtml 需要 CodeBlockLangs 的语言列表来决定代码高亮主题。
-          // TODO: 将语言列表抽取到 src/lib/ 消除此耦合
-          'src/lib/export/shikiHtml\\.ts',
-          // renderMarkdown 复用 createParseProcessor 保证 parse 语义与编辑器一致。
-          // TODO: 将 parseProcessor 抽取到 src/lib/ 消除此耦合
-          'src/lib/renderMarkdown\\.ts',
-          // pdfPreview 复用同一套 remark 插件链（preserveEmptyLine / alert /
-          // encodeLinkUrls / highlight / strictMath / emoji），保证 PDF 解析
-          // 语义与编辑器 / 导出 HTML 一致。
-          // TODO: 将 remark 插件抽取到 src/lib/ 消除此耦合
-          'src/lib/export/pdfPreview/index\\.ts',
-        ],
       },
       to: {
         path: ['src/stores/', 'src/components/', 'src/composables/'],
@@ -87,12 +69,8 @@ module.exports = {
         pathNot: [
           // document store 需要 markdownIO（fromMarkdown / toMarkdown）和 schema
           // 来解析 / 序列化 markdown。这是 Velo 最核心的耦合点。
-          // TODO: 将 markdownIO + schema 抽取到 src/lib/ 消除此耦合
+          // TODO: 将 markdownIO + schema 抽取到 src/lib/ 或引擎适配层消除此耦合
           'src/stores/document\\.ts',
-          // editor store 需要 CodeBlockLangs 的 DEFAULT_LIGHT_THEME / DEFAULT_DARK_THEME
-          // 来初始化 shiki 代码高亮主题。
-          // TODO: 将主题常量抽取到 src/lib/ 或 src/styles/ 消除此耦合
-          'src/stores/editor\\.ts',
         ],
       },
       to: {

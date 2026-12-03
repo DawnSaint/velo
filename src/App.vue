@@ -17,16 +17,11 @@ import {
   BASELINE_LANGS,
   DEFAULT_LIGHT_THEME,
   DEFAULT_DARK_THEME,
-} from '@/components/ProseMirrorEditor/nodes/CodeBlockLangs'
-import { extractLangsFromDoc } from '@/components/ProseMirrorEditor/editor/markdownIO'
-import { codeHighlightKey } from '@/components/ProseMirrorEditor/nodes/CodeHighlightWidget'
-import { cjkSpacingKey } from '@/components/ProseMirrorEditor/plugins/cjkLetterSpacing'
-import { autoPairKey } from '@/components/ProseMirrorEditor/plugins/autoPair'
-import { cjkAutoFormatKey } from '@/components/ProseMirrorEditor/plugins/cjkAutoFormat'
-import { schema } from '@/components/ProseMirrorEditor/editor/schema'
-import { cmdFormatCJKDocument } from '@/components/ProseMirrorEditor/editor/shortcuts/commands/cjkCommands'
+} from '@/lib/codeHighlight/codeBlockLangs'
+import { extractLangsFromDoc } from '@/lib/markdown/extractLangs'
 import ProseMirrorEditor from '@/components/ProseMirrorEditor/index.vue'
 import SourceModeEditor from '@/components/SourceModeEditor.vue'
+import type { WysiwygEditorHandle, ReorganizeAssetPayload } from '@/components/editor/types'
 import { useWorkspaceWatch } from '@/composables/useWorkspaceWatch'
 import { useCommandPaletteItems } from '@/composables/useCommandPaletteItems'
 import { useWorkspaceSearch } from '@/composables/useWorkspaceSearch'
@@ -35,8 +30,8 @@ import { useCrossModeSync } from '@/composables/useCrossModeSync'
 import { useUpdater } from '@/composables/useUpdater'
 import { useZoom } from '@/composables/useZoom'
 import { useStaleEntry, probeExistingPath } from '@/composables/useStaleEntry'
-import { createPmBackend, createCmBackend } from '@/components/ProseMirrorEditor/findreplace/backend'
-import { findIntentKey } from '@/components/ProseMirrorEditor/findreplace/findIntent'
+import { createCmBackend } from '@/components/editor/findreplace/cmBackend'
+import { findIntentKey } from '@/components/editor/findreplace/findIntent'
 import Sidebar from '@/components/Sidebar/Sidebar.vue'
 import WelcomeDialog from '@/components/WelcomeDialog.vue'
 import QuickCommandPanel from '@/components/QuickCommandPanel.vue'
@@ -54,9 +49,8 @@ import PdfPreviewPanel from '@/components/PdfPreviewPanel.vue'
 import ZoomIndicator from '@/components/ZoomIndicator.vue'
 import { DEFAULT_CURSOR_POSITION, type CursorPosition } from '@/utils/editorCursor'
 import type { HeadingBreadcrumb } from '@/utils/breadcrumbs'
-import { useResizeSplitter } from '@/components/ProseMirrorEditor/composables/useResizeSplitter'
-import { NodeSelection } from 'prosemirror-state'
-import { resolveImageAssetAbsPath, dirnameSync } from '@/utils/imagePath'
+import { useResizeSplitter } from '@/composables/useResizeSplitter'
+import { dirnameSync } from '@/utils/imagePath'
 import { basenameOfPath, relativePathWithinRoot } from '@/utils/statusPath'
 import { mark, measure, report } from '@/utils/perf'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -660,7 +654,7 @@ function onWelcomeOpenFile() {
 // 状态全在 App.vue 一份,v-model:find-open 透传到 ProseMirrorEditor 再到 FindReplace。
 // 顶栏按钮的 active 样式、Ctrl+F 打开、X / Esc 关闭、按钮再点关闭 —— 全部
 // 直接改 findOpen 这一份,不存在 mirror。
-const editorRef = ref<InstanceType<typeof ProseMirrorEditor> | null>(null)
+const editorRef = ref<WysiwygEditorHandle | null>(null)
 // 源代码模式编辑器 ref —— 跨模式光标/滚动同步要读 CM6 view(见 watch(sourceMode))
 const srcRef = ref<InstanceType<typeof SourceModeEditor> | null>(null)
 const findOpen = ref(false)
@@ -733,8 +727,7 @@ function activeBackend() {
     const v = srcRef.value?.view
     return v ? createCmBackend(v) : null
   }
-  const v = editorRef.value?.getEditorView()
-  return v ? createPmBackend(v) : null
+  return editorRef.value?.getFindBackend() ?? null
 }
 
 
@@ -897,72 +890,14 @@ function onWorkspaceSearchClose() {
   leftPanelView.value = null
 }
 
-/** 资产面板:点击图片条目 → 在 PM doc 中找到第 occurrence 个 src 匹配的 image 节点,
- *  NodeSelection 选中 + scrollIntoView + 聚焦编辑器。
- *  源码模式下无 PM view,静默跳过(资产面板本身仍可用,只是点击不定位)。 */
+/** 资产面板：点击图片条目 → 交由当前 WYSIWYG 编辑器选中并滚动到第 occurrence 个图片节点。 */
 function onLocateImage(src: string, occurrence: number) {
-  const view = editorRef.value?.getEditorView()
-  if (!view || view.isDestroyed) return
-  let count = 0
-  let targetPos = -1
-  view.state.doc.descendants((node, pos) => {
-    if (node.type.name === 'image' && (node.attrs.src as string) === src) {
-      if (count === occurrence) {
-        targetPos = pos
-        return false
-      }
-      count++
-    }
-    return true
-  })
-  if (targetPos < 0) return
-  const tr = view.state.tr.setSelection(NodeSelection.create(view.state.doc, targetPos))
-  tr.scrollIntoView()
-  view.dispatch(tr)
-  view.focus()
+  editorRef.value?.locateImage(src, occurrence)
 }
 
-/** 资产面板:复制/移动图片到工作区 assets/<docName>/ 后,重写 PM doc 中
- *  所有引用该图片的 image 节点 src。setNodeMarkup 不改变文档大小,pos 无偏移。
- *  newSrc 为空串时表示图片被删除 → delete 对应 image 节点(倒序删防 pos 偏移)。
- *  事务触发正常 onChange → documentStore.content 更新 → autosave。
- *  源码模式下无 PM view,静默跳过(文件操作已完成,切回 WYSIWYG 后 src 仍是旧的,
- *  属于已知限制 —— 与 locate-image 同款策略)。 */
-function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 'copy' | 'move' }) {
-  const view = editorRef.value?.getEditorView()
-  if (!view || view.isDestroyed) return
-  const { oldAbsPath, newSrc } = payload
-  const currentFilePath = documentStore.currentFilePath
-
-  const matches: { pos: number; nodeSize: number }[] = []
-  view.state.doc.descendants((node, pos) => {
-    if (node.type.name === 'image') {
-      const nodeAbsPath = resolveImageAssetAbsPath(node.attrs.src as string, currentFilePath)
-      if (nodeAbsPath.replace(/\\/g, '/') === oldAbsPath.replace(/\\/g, '/')) {
-        matches.push({ pos, nodeSize: node.nodeSize })
-      }
-    }
-    return true
-  })
-
-  if (matches.length === 0) return
-
-  const tr = view.state.tr
-  if (newSrc === '') {
-    // 删除：倒序 delete 防 pos 偏移
-    for (let i = matches.length - 1; i >= 0; i--) {
-      tr.delete(matches[i].pos, matches[i].pos + matches[i].nodeSize)
-    }
-  } else {
-    // 重写 src：setNodeMarkup 不改变文档大小，pos 无偏移
-    for (const { pos } of matches) {
-      const node = tr.doc.nodeAt(pos)
-      if (node) {
-        tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: newSrc })
-      }
-    }
-  }
-  view.dispatch(tr)
+/** 资产面板：复制/移动/删除图片后，交由当前 WYSIWYG 编辑器重写或删除对应图片引用。 */
+function onReorganizeAsset(payload: ReorganizeAssetPayload) {
+  editorRef.value?.reorganizeAsset(payload)
 }
 
 /** TabBar 标签右键菜单「在文件树中显示」:切到 files tab + 展开到该文件 +
@@ -1130,10 +1065,7 @@ const {
 // ========== CJK 智能排版格式化 ==========
 // 通过命令面板(Ctrl+Shift+P)或快捷键(Ctrl+Shift+L)触发,格式化全文。
 function formatCJK() {
-  const view = editorRef.value?.getEditorView()
-  if (!view || view.isDestroyed) return
-  cmdFormatCJKDocument(schema)(view.state, view.dispatch.bind(view), view)
-  view.focus()
+  editorRef.value?.formatCJK()
 }
 
 // ========== composable: 命令面板项 ==========
@@ -1442,69 +1374,15 @@ onMounted(async () => {
   // **ensureTheme 必须在 view 检查之前**:设置页激活时 PM 编辑器已卸载
   // (v-if/v-else 接管编辑器区域),view 为 null。若提前 return 跳过 ensureTheme,
   // 新主题 hex 不会被装入 highlighter —— 切回文档 tab 时 PM 重挂载,state.init
-  // 从 store 读到新主题名但 hl 未 loaded → token color undefined → 全黑。
-  // 先 ensureTheme 再判 view:PM 卸载期间主题已预装,切回时首帧即正确色。
+  // 预装 shiki 主题：即使当前在源码模式（WYSIWYG 卸载期间）切换主题，也提前 ensureTheme，
+  // 切回 WYSIWYG 时首帧即为正确配色；各编辑器实例各自监听 store 刷新自身高亮视图。
   watch(
     () => [store.codeLightTheme, store.codeDarkTheme] as const,
     async ([light, dark]) => {
-      const hl = await ensureTheme(light)
+      await ensureTheme(light)
       await ensureTheme(dark)
-      const view = editorRef.value?.getEditorView()
-      if (!view || view.isDestroyed) return
-      view.dispatch(view.state.tr.setMeta(codeHighlightKey, {
-        highlighter: hl,
-        lightTheme: light,
-        darkTheme: dark,
-      }))
     },
   )
-
-  // 4.5.x.x) CJK 字间距(v0.7.7):用户改 store.cjkLetterSpacing →
-  // dispatch setMeta(cjkSpacingKey, { enabled }) → plugin.decorations()
-  // 重跑(enabled=true 挂 .cjk-spacing Decoration.inline / false 返回 empty)。
-  // 不开 immediate:plugin state.init 已从 store 同步读初值,首挂时开关状态已就位。
-  watch(
-    () => store.cjkLetterSpacing,
-    (enabled) => {
-      const view = editorRef.value?.getEditorView()
-      if (!view || view.isDestroyed) return
-      view.dispatch(view.state.tr.setMeta(cjkSpacingKey, { enabled }))
-    },
-  )
-
-// 4.5.x.x.x) 括号自动配对 + 智能引号(v0.7.7):
-// autoPairEnabled / smartQuoteConversion.auto / cjkCornerQuotes 变化 →
-// dispatch setMeta(autoPairKey, { ... }) → plugin state.apply 更新开关。
-// 智能引号逻辑已合并到 autoPairPlugin 内部，独立于 autoPairEnabled。
-watch(
-() => ({
-enabled: store.autoPairEnabled,
-smartQuoteConversion: store.cjkFormatting.smartQuoteConversion.auto,
-cjkCornerQuotes: store.cjkFormatting.cjkCornerQuotes,
-}),
-(cfg) => {
-const view = editorRef.value?.getEditorView()
-if (!view || view.isDestroyed) return
-view.dispatch(view.state.tr.setMeta(autoPairKey, cfg))
-},
-{ deep: true },
-)
-
-// 4.5.x.x.x.x) 中文排版实时格式化(v0.7.7):全角标点 + 中英文间距 + 破折号。
-// 读 .auto（输入时自动校准层），.format 由 cjkFormatter 库在格式化命令时读取。
-watch(
-() => ({
-cjkEnglishSpacing: store.cjkFormatting.cjkEnglishSpacing.auto,
-fullwidthPunctuation: store.cjkFormatting.fullwidthPunctuation.auto,
-dashConversion: store.cjkFormatting.dashConversion.auto,
-}),
-(cfg) => {
-const view = editorRef.value?.getEditorView()
-if (!view || view.isDestroyed) return
-view.dispatch(view.state.tr.setMeta(cjkAutoFormatKey, cfg))
-},
-{ deep: true },
-)
 
 
   // 5) Hot Exit 关闭:窗口关闭时静默落盘所有脏标签的草稿,不弹确认框。

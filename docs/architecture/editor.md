@@ -4,7 +4,7 @@
 >
 > **何时阅读**：改 schema、markdownIO、插件链、NodeView / Decoration、代码高亮、源码模式、快捷键，或新增 markdown 语法时。
 >
-> **代码入口**：`src/components/ProseMirrorEditor/` — `EditorInner.vue`（装配与 keymap）、`editor/`（schema / markdownIO / blockSerializer / shortcuts / session 辅助）、`plugins/`、`nodes/`、`syntax/`、`findreplace/`、`image/`、`composables/`；源码模式 `src/components/SourceModeEditor.vue`；跨模式同步 `src/components/crossModeSync.ts` + `src/composables/useCrossModeSync.ts`。
+> **代码入口**：`src/lib/markdown/`（remark 插件链 / `parseProcessor` / `markdownWorker` / `extractLangs` / `escapeUtils`）、`src/lib/codeHighlight/`（shiki 语言与主题 / `themePalettes` / `mermaidTokenizer` / `langIcons`）、`src/components/editor/`（`WysiwygEditorHandle` 契约 / 通用 `findreplace` / `shikiCmPlugin` / `treeDrop`）、`src/components/ProseMirrorEditor/`（PM 装配、schema、markdownIO、plugins、nodes、syntax、PM 查找后端）；源码模式 `src/components/SourceModeEditor.vue`；跨模式同步 `src/components/crossModeSync.ts` + `src/composables/useCrossModeSync.ts`。
 >
 > **相关文档**：[架构入口](../ARCHITECTURE.md) · [查找替换](./find-replace.md) · [导出](./export.md) · [样式](./styles.md)
 
@@ -28,14 +28,16 @@
 
 | 层 | 位置 | 职责 |
 | --- | --- | --- |
-| 装配 | `EditorInner.vue` | 建 `pluginEntries` → `resolvePlugins` → `allPlugins`；`composables/useProseMirror.ts` 是唯一状态变更入口 |
-| schema | `editor/schema.ts` | 节点 / mark / attrs；自定义节点的 `parseDOM` / `toDOM` 多为占位，真渲染走 NodeView / Decoration |
-| 双向转换 | `editor/markdownIO.ts` + `editor/parseProcessor.ts` | unified 管线 md ↔ PM doc |
-| 增量序列化 | `editor/blockSerializer.ts` | 编辑回写的快路径 |
-| 语法实时转换 | `syntax/` + `plugins/syntaxAutoFormat.ts` | 键入即转语法 |
-| 源码编辑 | `plugins/*SourceEdit*.ts` + `editor/sourceEditSession.ts` | 六个 session 共享范式 |
-| 视图 | `nodes/` | NodeView、Decoration、widget |
-| 模式 | `src/components/SourceModeEditor.vue` | CM6 源码模式 |
+| 壳层契约 | `src/components/editor/types.ts` | `WysiwygEditorHandle` 统一对外接口，隔离 `App.vue` / `useCrossModeSync` 与底层编辑器实现 |
+| 装配 | `ProseMirrorEditor/index.vue` + `EditorInner.vue` | 实现 `WysiwygEditorHandle`、响应 `editorStore` 配置变化；建 `pluginEntries` → `resolvePlugins` → `allPlugins`；`composables/useProseMirror.ts` 是唯一状态变更入口 |
+| schema | `ProseMirrorEditor/editor/schema.ts` | 节点 / mark / attrs；自定义节点的 `parseDOM` / `toDOM` 多为占位，真渲染走 NodeView / Decoration |
+| 解析管线 | `src/lib/markdown/` | 引擎无关 unified / remark 插件链、`parseProcessor`、`markdownWorker`、`extractLangs`、`escapeUtils` |
+| 双向转换 | `ProseMirrorEditor/editor/markdownIO.ts` | mdast ↔ PM doc 双向桥接 |
+| 增量序列化 | `ProseMirrorEditor/editor/blockSerializer.ts` | 编辑回写的快路径 |
+| 语法实时转换 | `ProseMirrorEditor/syntax/` + `plugins/syntaxAutoFormat.ts` | 键入即转语法 |
+| 源码编辑 | `ProseMirrorEditor/plugins/*SourceEdit*.ts` + `editor/sourceEditSession.ts` | 七个 session 共享范式 |
+| 视图 | `ProseMirrorEditor/nodes/` + `src/lib/codeHighlight/` | NodeView、Decoration、widget 与引擎无关代码高亮元数据 |
+| 模式 | `src/components/SourceModeEditor.vue` + `src/components/editor/shikiCmPlugin.ts` | CM6 源码模式 |
 
 ### 插件顺序
 
@@ -67,7 +69,7 @@
 
 ### 解析管线
 
-`createParseProcessor()`（`editor/parseProcessor.ts`）是主线程与 Worker 共用的 parse 配置：
+`createParseProcessor()`（`src/lib/markdown/parseProcessor.ts`）是主线程与 Worker 共用的 parse 配置：
 
 ```
 remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → remarkSupSub
@@ -100,8 +102,8 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **行内 mark 按「连续共享外层 mark」建容器树**：`pmInlineToMdast` → `processSpans` → `buildMarkTree`，分隔符只在整段两端各出现一次；underline / highlight / sup / sub 无 GFM 原生容器，用 html 边界节点输出。
 - **marker 保真**：自定义 strong / emphasis handler 读 `mark.attrs.marker`；`buildMarkSource` 自己按 marker 拼源码（`toMarkdown` 恒输出 `_` / `**`，会丢原始分隔符）。
 - **字符实体靠 `char_ref` mark 保真，普通空格不编码成实体**：`remark-parse` 把 `&#x20;` / `&nbsp;` 解码进 mdast，实体字面量不进 PM doc —— 这就是"搜得到、定位不到"的根因。`editor/charRef.ts` 在 parse 阶段用 mdast position 回查，把"哪几个解码字符来自哪个实体"记进 mark 的 `segments`；`toMarkdown` 经 `charRef` handler 原样写回，查找后端在解码字符上搜字面量。同时自定义 `text` handler 剔除 `mdast-util-to-markdown` 对 phrasing 首尾空格 / Tab 的 unsafe 规则，使用户在空行或行首输入的普通空格序列化为字面空格而非 `&#x20;` / `&#x9;`。
-- **反斜杠转义靠 `escape` mark 保真**：`plugins/remarkTrackEscapes.ts` 通过 `fromMarkdownExtensions` 在 micromark `characterEscapeValue` 阶段将转义字符下标记入 `text._escapes`（并顺带标注 `strong._marker`），下游 remark 插件据此跳过被转义界定符；`markdownIO` 转为 `escape` mark（`inclusive:false`）并还原为 `\<char>`；`syntax/inline/escape.ts` 排在所有 inline 语法最前，`syntaxAutoFormat` 用 `\uE000` 掩码已转义字符防止后续语法误吞；`plugins/escapeSourceEdit.ts` 在光标落入时展开浅灰 `\`（移开还原）；`markSourceEdit` 在 `editFrom` 前键入 `\` 时扩入 session，避免转义开分隔符被留在 session 外。
-- **strictMath 替代 remark-math**：remark-math 撞 EOF 即判定围栏闭合、内容含空行合法，未闭合 `$$` 会贪婪吞掉中间内容。自写 `plugins/strictMath/` 要求块级围栏独占一行闭合，token 类型复用 `mdast-util-math`，序列化剔除 `$` 的 unsafe 转义。
+- **反斜杠转义靠 `escape` mark 保真**：`src/lib/markdown/plugins/remarkTrackEscapes.ts` 通过 `fromMarkdownExtensions` 在 micromark `characterEscapeValue` 阶段将转义字符下标记入 `text._escapes`（并顺带标注 `strong._marker`），下游 remark 插件据此跳过被转义界定符；`markdownIO` 转为 `escape` mark（`inclusive:false`）并还原为 `\<char>`；`syntax/inline/escape.ts` 排在所有 inline 语法最前，`syntaxAutoFormat` 用 `\uE000` 掩码已转义字符防止后续语法误吞；`plugins/escapeSourceEdit.ts` 在光标落入时展开浅灰 `\`（移开还原）；`markSourceEdit` 在 `editFrom` 前键入 `\` 时扩入 session，避免转义开分隔符被留在 session 外。
+- **strictMath 替代 remark-math**：remark-math 撞 EOF 即判定围栏闭合、内容含空行合法，未闭合 `$$` 会贪婪吞掉中间内容。自写 `src/lib/markdown/plugins/strictMath/` 要求块级围栏独占一行闭合，token 类型复用 `mdast-util-math`，序列化剔除 `$` 的 unsafe 转义。
 - **CJK 标点与跨节点粗斜体**：CommonMark 把 CJK 标点与 `*`/`_` 都归为标点，导致 `**数据排序：**正文`、`看*“门槛”*。` 及 `中文**_xxx_**中文`、`中文__*xxx*__中文`、`中文*__xxx__*中文` 等界定符不满足 flanking 条件，甚至在 `前**_a_**中**_b_**后` / `前__*a*__中__*b*__后` 中把中间文本错配成 strong。`remarkCjkEmphasis` 按未转义 `**`/`__`（排除 ASCII 词内 `foo__bar__baz`）跨节点重配（遇残留同 marker 界定符时仅展平对应 marker 的 `strong`），补齐跨 `strong` 的单 `*`/`_` 以及含非 ASCII 边界上下文的单 `*...*` 斜体（排除纯 ASCII 算式 `(2*-1) + (3*-1)`），配合自定义 strong / emphasis handler 修正；WYSIWYG 实时 inline mark 语法统一改为只剥除首尾分隔符后 `addMark`，避免嵌套输入抹掉内层已有 mark。
 - **上下标走 Obsidian / Pandoc 风格**：`^x^` / `~x~`，单 `~` 作下标；`remarkGfm` 配 `singleTilde:false`，让单 `~` 在 parse 阶段保持文本交给 `remarkSupSub`，双 `~~` 仍走 gfm 删除线。
 
@@ -157,7 +159,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **打字机居中 defer 到 rAF**：PM 的 `update()` 之后还会跑 `scrollToSelection` / `resetScrollPos`，同步 `scrollBy` 会被覆盖。
 - **切标签滚动保留**：在 `tabSwitchToken` 的 `flush:'sync'` watch 里同步捕获旧标签 state 并 `view.updateState(cachedState)`；PM 侧滚动容器必须 `overflow-anchor: none`（`styles/index.scss`），否则浏览器 scroll-anchoring 回拉。
 - **跨模式同步**（`components/crossModeSync.ts`）：切换前抓"文本锚点"，切换后用 token 序列 + LCS 对齐恢复光标与滚动，最佳努力。用 LCS 而非整窗子串：链接 URL、表格 `|`、分隔行等 token 只在一侧存在。
-- **源码模式输入路径零全文高亮**（`nodes/shikiCmPlugin.ts`）：docChanged 只做 `decorations.map(u.changes)` 平移；真正 tokenize 延迟到停止输入 / 滚动停下，且只算 visibleRanges + buffer。
+- **源码模式输入路径零全文高亮**（`src/components/editor/shikiCmPlugin.ts`）：docChanged 只做 `decorations.map(u.changes)` 平移；真正 tokenize 延迟到停止输入 / 滚动停下，且只算 visibleRanges + buffer。
 - **缩放走 Webview `setZoom`**（`composables/useZoom.ts`），区别于 `editorStore.fontSize`（只改正文字号）。
 - **只读模式**：`view.editable=false` 只挡用户输入，不挡 `appendTransaction` / NodeView 事件 —— 各交互入口（源码编辑、展开源码按钮）需自行 `if (view.editable)` 守卫；`linkClickPlugin` 在只读态普通点击不展开源码但仍须 `event.preventDefault()`，否则 Tauri WebView 会原生导航替换整个应用窗口。
 

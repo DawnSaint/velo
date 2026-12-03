@@ -22,12 +22,12 @@ import {
   getTokensSync,
   DEFAULT_LIGHT_THEME,
   DEFAULT_DARK_THEME,
-} from '../components/ProseMirrorEditor/nodes/CodeBlockLangs'
+} from '@/lib/codeHighlight/codeBlockLangs'
 import {
   shikiExtensions,
   buildShikiDecorationsForRange,
   type ShikiThemeState,
-} from '../components/ProseMirrorEditor/nodes/shikiCmPlugin'
+} from '@/components/editor/shikiCmPlugin'
 
 const corpusDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'corpus')
 

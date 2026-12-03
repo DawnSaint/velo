@@ -31,7 +31,7 @@ import { measureSync } from '@/utils/perf'
 import {
   getHighlighterSync,
   getTokensSync,
-} from './CodeBlockLangs'
+} from '@/lib/codeHighlight/codeBlockLangs'
 
 // ============================================================
 //  主题名镜像 —— StateField 持当前 [light, dark] 主题名

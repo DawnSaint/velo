@@ -13,7 +13,7 @@
 /// <reference lib="webworker" />
 
 import type { Root } from 'mdast'
-import { createParseProcessor } from './parseProcessor'
+import { createParseProcessor } from '@/lib/markdown/parseProcessor'
 
 const processor = createParseProcessor()
 

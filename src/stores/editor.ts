@@ -1,6 +1,6 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
-import { DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME } from '@/components/ProseMirrorEditor/nodes/CodeBlockLangs'
+import { DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME } from '@/lib/codeHighlight/codeBlockLangs'
 import type { PersistedSettings } from './persistence'
 import type { CJKFormattingSettings, RuleScopes } from '@/lib/cjkFormatter'
 import { createDefaultFormatting, RULE_DEFS } from '@/lib/cjkFormatter'

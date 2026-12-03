@@ -1,26 +1,23 @@
-# CLAUDE.md
-
-## 加载指引
-
-在开始任何任务之前：
-
-1. **读文档**。文档分两档：
-   - **必读**：用 Read 工具读取完整内容
-     - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — 架构入口；读完后按改动范围继续读本文件或对应 `docs/architecture/*.md` 模块
-   - **按需读取**
-     - [`docs/ROADMAP.md`](./docs/ROADMAP.md) — 当前 / 下一版本的迭代方向
-     - [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 重大架构决策与重大重构的 ADR
-     - [`docs/RELEASE_NOTES.md`](./docs/RELEASE_NOTES.md) — 面向用户的中文版本日志
-     - [`docs/architecture/testing.md`](./docs/architecture/testing.md) — 测试目标、规约与边界；动测试文件 / 测试基建（`vitest.config.ts`、`src/test/setup.ts`）或改 schema / markdownIO 时读
-     - [`docs/architecture/styles.md`](./docs/architecture/styles.md) — SCSS / Tailwind / scoped style / TS 行内样式分工、暗色模式、CSS 变量、class 命名约定；动任何样式来源或加 / 删 class 时读
-     - `docs/research/*.md` — 复杂功能的 pre-implementation 调研文档，从 ROADMAP 对应条目链接进入；开发该功能前读
-2. 当涉及 ProseMirror 插件链、数据流、NodeView/Decoration、Tauri、FileTree、导出、样式等模块时，先在 ARCHITECTURE.md 路由表中找到对应模块，再查模块顶部的“红线 / 关键取舍”，避免踩已经记录过的坑。如果模块文档找不到时再选择查找 DECISIONS.md。
-
 ## 仓库速览
 
 - **项目**：Velo — 基于 Vue 3 + Tauri 2 + ProseMirror 的本地 markdown 编辑器
 - **主分支**：`master`
-- **目录入口**：`src/App.vue`、`src/components/ProseMirrorEditor/`、`src-tauri/`
+- **目录入口**：`src/`、`src-tauri/`
+- **文档列表**
+    - [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — 架构入口；读完后按改动范围继续读本文件或对应 `docs/architecture/*.md` 模块
+    - [`docs/ROADMAP.md`](./docs/ROADMAP.md) — 当前 / 下一版本的迭代方向
+    - [`docs/DECISIONS.md`](./docs/DECISIONS.md) — 重大架构决策与重大重构的 ADR
+    - [`docs/RELEASE_NOTES.md`](./docs/RELEASE_NOTES.md) — 面向用户的版本日志
+    - [`docs/architecture/testing.md`](./docs/architecture/testing.md) — 测试目标、规约与边界；动测试文件 / 测试基建（`vitest.config.ts`、`src/test/setup.ts`）或改 schema / markdownIO 时读
+    - [`docs/architecture/styles.md`](./docs/architecture/styles.md) — SCSS / Tailwind / scoped style / TS 行内样式分工、暗色模式、CSS 变量、class 命名约定；
+    - `docs/research/*.md` — 复杂功能的 pre-implementation 调研文档，从 ROADMAP 对应条目链接进入；
+- **配置文件**
+  - `.github/workflows/release-please.yml` — push 到 master 触发，管理版本号 + release PR
+  - `.github/workflows/build.yml` — tag push 自动构建 Windows + macOS ARM64 上传到 Release；`workflow_dispatch` 
+  - `.github/workflows/ci.yml` — `workflow_dispatch` 手动触发 + tag push（`v*`）自动触发；type-check + lint:deps + lint:console + lint:design-tokens + knip + eslint + test + build
+  - `release-please-config.json` — release-type / extra-files
+  - `.release-please-manifest.json` — 版本起点
+
 
 
 ## 文档同步规则
@@ -99,8 +96,7 @@
 - **加注释克制**：只在"非显然的设计取舍"处写注释，不要解释代码本身在做什么
 - **测试**：开发中只跑改动相关的测试文件，尽量不主动跑全量测试
 - **类型严格**：TypeScript strict 模式；开发中不主动跑 type-check
-- **ESLint warnings 顺手修**：每次改动后，用 `read_lints` 查看 warnings，顺手修复接触到的文件中的 warnings（如 `no-non-null-assertion`、`no-explicit-any` 等）。不要为了修 warnings 大范围改动无关文件——接触到的才修，逐步收敛。
-- **commit 前建议**：`npm run type-check` + `npm run test`；发版前本地跑 `npm run ci` 做全量检查
+- **commit 前建议**：`npm run type-check` + `npm run test`；
 
 ### 新增语法支持 checklist
 
@@ -117,17 +113,12 @@
 - English bullet 2
 ...
 
-- 中文 bullet 1
-- 中文 bullet 2
-...
-
 <footer>
 ```
 
 - **type**：`feat` / `fix` / `perf` / `revert` / `docs` / `style` / `refactor` / `chore` / `test` / `build` / `ci`（与 release-please 默认 changelog sections 对齐）
 - **scope**：模块名，如 `editor` / `sidebar` / `tauri` / `markdownIO` / `testing` 等
 - **summary**：1 句小写英文祈使句，描述"这次 commit 干了什么"
-- **禁止使用 `git commit -m "xx" -m "xx"` 多 `-m` 拼接**：多个 `-m` 会生成多个段落而非换行 bullet，正确做法是用单个 `-m` 配合实际换行
 - **footer**（可选）：
   - `BREAKING CHANGE: <说明>` — 触发 major
   - `Closes #x` / `Refs #x` — 关联 issue
@@ -144,23 +135,6 @@
 - `docs/ROADMAP.md`：删掉版本完成的条目
 - `docs/DECISIONS.md`：追加该版本的 ADR（如有重大决策）
 
-### 发版流程（release-please 自动化 + per-platform 构建）
-
-**Windows（默认平台，自动构建）**：
-
-1. 所有 commit 走 Conventional Commits（见上方格式规约），release-please 自动解析推 semver（feat → minor / fix → patch / `BREAKING CHANGE` → major）
-2. push 到 `master` 后，release-please bot 自动维护一个长期存在的 release PR：
-   - 自动 bump 版本号（`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json`）
-   - 自动生成根目录 `CHANGELOG.md`（从 commit summary 提取；`docs/RELEASE_NOTES.md` 不受影响，始终手动维护）
-3. 人工 review release PR → merge → release-please 自动创建 tag（`vX.Y.Z`）+ GitHub Release
-4. tag push 触发 `ci.yml`（CI 全量检查）和 `build.yml`（workflow 名 **Build**），CI 跑完后 **同时构建 Windows + macOS ARM64** 并上传到该 Release
-
-**其他平台（手动构建，不创建 Release）**：
-
-5. Linux / macOS 通过 GitHub Actions `workflow_dispatch` 手动触发：选择目标平台
-6. 手动构建**不创建 Release**，仅产出 build artifact（避免 tauri-action 自动创建新 Release 条目）；Release 只由 release-please 的 tag push 路径接管
-
-
 ### 发版前本地全量检查
 
 发版前在本地跑一次与 CI 完全一致的全量检查：
@@ -169,19 +143,14 @@ npm run ci
 ```
 等价于依次执行：type-check → lint:deps → lint:console → lint:design-tokens → knip → eslint --quiet → test → build。
 
-### 手动发版（应急）
+### 发版流程（release-please 自动化 + per-platform 构建）
 
-正常使用 release-please 自动发版。如需手动发版（如 release-please 故障）：
-1. `npm run ci`
-2. 手动改 `package.json` 版本号
-3. `node scripts/sync-tauri-version.mjs`（同步 Tauri 三文件，含 Cargo.lock）
-4. 手动改 `docs/RELEASE_NOTES.md` / `docs/ROADMAP.md` / `docs/DECISIONS.md`
-5. `git commit -m "chore(release): bump version to vX.Y.Z" && git tag vX.Y.Z && git push --follow-tags`
+1. release-please 自动解析推 semver（feat → minor / fix → patch / `BREAKING CHANGE` → major）
+2. push 到 `master` 后，release-please bot 自动维护一个长期存在的 release PR：
+   - 自动 bump 版本号（`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json`）
+   - 自动生成根目录 `CHANGELOG.md`
+3. 人工 review release PR → merge → release-please 自动创建 tag（`vX.Y.Z`）+ GitHub Release
+4. tag push 触发 `ci.yml`（CI 全量检查）和 `build.yml`（workflow 名 **Build**），CI 跑完后 **同时构建 Windows + macOS ARM64** 并上传到该 Release
+5. Linux 通过 GitHub Actions `workflow_dispatch` 手动触发：选择目标平台
+6. 手动构建**不创建 Release**，仅产出 build artifact（避免 tauri-action 自动创建新 Release 条目）；Release 只由 release-please 的 tag push 路径接管
 
-### 配置文件
-
-- `.github/workflows/release-please.yml` — push 到 master 触发，管理版本号 + release PR
-- `.github/workflows/build.yml`（workflow 名 Build）— tag push 自动构建 Windows + macOS ARM64 上传到 Release；`workflow_dispatch` 手动构建指定平台（仅 artifact）
-- `.github/workflows/ci.yml` — `workflow_dispatch` 手动触发 + tag push（`v*`）自动触发；type-check + lint:deps + lint:console + lint:design-tokens + knip + eslint + test + build。不在每次 push master 时触发，独立开发 + AI 驱动下每次 push 跑 CI 太慢，改为发版前跑一次
-- `release-please-config.json` — release-type / extra-files
-- `.release-please-manifest.json` — 版本起点

@@ -36,8 +36,8 @@
 
 import { codes } from 'micromark-util-symbol'
 import { mathFromMarkdown, mathToMarkdown } from 'mdast-util-math'
-import { strictMathFlow } from './mathFlow'
-import { strictMathText } from './mathText'
+import { strictMathFlow } from '@/lib/markdown/plugins/strictMath/mathFlow'
+import { strictMathText } from '@/lib/markdown/plugins/strictMath/mathText'
 
 /** micromark 层:flow 用严格版,text 用与上游一致的行内实现。 */
 function strictMathSyntax(options?: { singleDollarTextMath?: boolean | null }): any {

@@ -12,18 +12,17 @@
 //      Breadcrumbs 点击复用。
 
 import { nextTick, ref, watch, type Ref } from 'vue'
-import { TextSelection } from 'prosemirror-state'
 import { useDocumentStore } from '@/stores/document'
 import { captureAnchor, applyAnchor, type CrossModeAnchor } from '@/components/crossModeSync'
-import { revealHeadingInDom, findHeadingRawOffset, findLineOffset } from '@/utils/revealHeading'
-import { cmLineHighlightEffect } from '@/components/ProseMirrorEditor/findreplace/cmLineHighlight'
-import type { FindReplaceBackend } from '@/components/ProseMirrorEditor/findreplace/backend'
+import { findHeadingRawOffset, findLineOffset } from '@/utils/revealHeading'
+import { cmLineHighlightEffect } from '@/components/editor/findreplace/cmLineHighlight'
+import type { FindReplaceBackend } from '@/components/editor/findreplace/types'
+import type { WysiwygEditorHandle } from '@/components/editor/types'
 import type { HeadingBreadcrumb } from '@/utils/breadcrumbs'
-import ProseMirrorEditor from '@/components/ProseMirrorEditor/index.vue'
 import SourceModeEditor from '@/components/SourceModeEditor.vue'
 
 export function useCrossModeSync(opts: {
-  editorRef: Ref<InstanceType<typeof ProseMirrorEditor> | null>
+  editorRef: Ref<WysiwygEditorHandle | null>
   srcRef: Ref<InstanceType<typeof SourceModeEditor> | null>
   quickCommandOpen: Ref<boolean>
   getActiveBackend: () => FindReplaceBackend | null
@@ -49,7 +48,7 @@ export function useCrossModeSync(opts: {
         const a = pendingLineRestore.value.anchor
         pendingLineRestore.value = null
         await nextTick()
-        if (!now && a) applyAnchor(editorRef.value?.getEditorView(), 'pm', a)
+        if (!now && a) editorRef.value?.applyAnchor(a)
         return
       }
       // 2. : 行号 live-preview:切源码挂载后补跳用户已敲的行号(跳过 anchor 恢复)
@@ -64,12 +63,12 @@ export function useCrossModeSync(opts: {
       // 出方向:prev=true 曾是源码(CM6 出),prev=false 曾是 WYSIWYG(PM 出)
       const anchor = prev
         ? captureAnchor(srcRef.value?.view, 'cm')
-        : captureAnchor(editorRef.value?.getEditorView(), 'pm')
+        : (editorRef.value?.captureAnchor() ?? null)
       await nextTick()
       if (!anchor) return // 抓不到(空文档 / 极短)→ 静默放弃
       // 入方向:now=true 进源码(CM6 入),now=false 进 WYSIWYG(PM 入)
       if (now) applyAnchor(srcRef.value?.view, 'cm', anchor)
-      else applyAnchor(editorRef.value?.getEditorView(), 'pm', anchor)
+      else editorRef.value?.applyAnchor(anchor)
     },
     { flush: 'pre' },
   )
@@ -92,13 +91,7 @@ export function useCrossModeSync(opts: {
       be.focus()
       return
     }
-    const el = revealHeadingInDom(level, displayText)
-    const view = editorRef.value?.getEditorView()
-    if (el && view) {
-      const pos = view.posAtDOM(el, 0)
-      view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))))
-    }
-    view?.focus()
+    editorRef.value?.revealHeading(level, displayText)
   }
 
   function onBreadcrumbReveal(h: HeadingBreadcrumb) {
@@ -112,7 +105,7 @@ export function useCrossModeSync(opts: {
   function onLineEnter() {
     if (lineSession.value) return
     const originalMode = documentStore.sourceMode
-    const pmAnchor = originalMode ? null : captureAnchor(editorRef.value?.getEditorView(), 'pm')
+    const pmAnchor = originalMode ? null : (editorRef.value?.captureAnchor() ?? null)
     const cmPos = originalMode ? (srcRef.value?.view?.state.selection.main.head ?? 0) : 0
     lineSession.value = { originalMode, pmAnchor, cmPos, pendingPreview: null, switched: false }
   }

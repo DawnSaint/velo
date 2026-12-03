@@ -65,23 +65,26 @@ velo/
 │   ├── main.ts                  应用入口
 │   ├── stores/                  Pinia stores（editor / document / outline / folding / workspace / recentFiles / confirm / export / persistence / versionHistory）
 │   ├── tauri/                   Tauri API 薄封装层（fs / dialog / path / window / git / workspace / fonts），业务侧只 import 这里
+│   ├── lib/markdown/            引擎无关 Markdown 解析管线（parseProcessor / markdownWorker / extractLangs / escapeUtils / remark 插件链）
+│   ├── lib/codeHighlight/       引擎无关代码高亮元数据（shiki 语言与主题注册表 / 调色板 / mermaid 分词 / 语言图标）
 │   ├── lib/export/              导出管线（mdast walker + shiki / KaTeX / mermaid / DOMPurify）
 │   ├── lib/cjkFormatter/        CJK 智能排版格式化器（保护区扫描 → 分段 → 规则 → 重建 → 完整性校验）
 │   ├── utils/                   跨组件纯工具（fuzzy / commandPalette / quickOpenIndex / workspaceSearch / documentStats 等）
-│   ├── composables/             shell 层通用 composable（useCommandPaletteItems / useContextMenu / useCrossModeSync / useGlobalKeybindings / useSettingsSearchIndex / useStaleEntry / useUpdater / useWorkspaceSearch / useWorkspaceWatch / useZoom）
+│   ├── composables/             shell 层通用 composable（useCommandPaletteItems / useContextMenu / useCrossModeSync / useGlobalKeybindings / useResizeSplitter / useSettingsSearchIndex / useStaleEntry / useUpdater / useWorkspaceSearch / useWorkspaceWatch / useZoom / zoomCommands）
 │   ├── styles/                  Tailwind + Sass partial
 │   ├── test/                    测试基建（vitest setup）
 │   └── components/
 │       ├── Sidebar/             左侧栏（水平分段胶囊导航 + 大纲 + 文件树 + 资产 + 版本历史 + 底栏设置与工作区切换）
 │       ├── settings/            设置页（分组注册表 + 整页 SettingsPage + 各分组组件）
-│       ├── ProseMirrorEditor/   WYSIWYG 编辑器核心
-│       │   ├── editor/          schema / markdownIO / shortcuts / 源码编辑 session / transactionMeta
+│       ├── editor/              引擎无关编辑器共享设施（WysiwygEditorHandle 契约 / findreplace 公共 UI 与 CM6 后端 / shikiCmPlugin / treeDrop）
+│       ├── ProseMirrorEditor/   WYSIWYG 编辑器（ProseMirror 实现）
+│       │   ├── editor/          schema / markdownIO / blockSerializer / shortcuts / 源码编辑 session / transactionMeta
 │       │   ├── nodes/           自定义 NodeView / Decoration（公式 / mermaid / 任务列表 / 脚注 / 代码块 / TOC / HTML）
-│       │   ├── plugins/         通用插件（链接点击 / 空行保护 / remark 插件 / 语法自动转换 / 聚焦 / 打字机 / 粘贴）
+│       │   ├── plugins/         PM 插件（链接点击 / 空行保护 / 语法自动转换 / 聚焦 / 打字机 / 粘贴 / CJK）
 │       │   ├── syntax/          实时语法注册表（block / inline）
-│       │   ├── findreplace/     查找替换（浮层 UI + PM/CM6 双后端 + 高亮）
-│       │   ├── image/           图片 paste/drop 上传 + 删除保护 + 树拖共享
-│       │   └── composables/     useProseMirror / useResizeSplitter
+│       │   ├── findreplace/     PM 查找后端（pmBackend / pmFindMatches / findHighlight）
+│       │   ├── image/           图片 paste/drop 上传 + 删除保护
+│       │   └── composables/     useProseMirror / scrollUtils
 │       ├── icons/               图标资源
 │       ├── ContextMenuShell.vue 右键菜单通用壳（Teleport + 定位 + 壳样式）
 │       ├── TabBar.vue           顶栏胶囊标签条（多标签 + 拖拽重排 + 右键菜单）

@@ -32,7 +32,7 @@ import {
   getHighlighter,
   ensureLanguage,
   __resetHighlighterForTest,
-} from '../nodes/CodeBlockLangs'
+} from '@/lib/codeHighlight/codeBlockLangs'
 import { foldDecoration, foldKey } from '../nodes/FoldDecoration'
 import { mermaidDecoration, mermaidDecoKey } from '../nodes/MermaidDecoration'
 import { frontmatterNodeViewPlugin } from '../nodes/FrontmatterNodeView'
@@ -436,7 +436,7 @@ describe('codeHighlightPlugin', () => {
     // 映射 react→jsx。验证:预扫扫出 'jsx' 而非 'react';react 代码块能出
     // shiki token span(不再因非法 id 走 fallback 无高亮)。
     const { extractLangsFromDoc } = await import('../editor/markdownIO')
-    const { resolveShikiLang } = await import('../nodes/CodeBlockLangs')
+    const { resolveShikiLang } = await import('@/lib/codeHighlight/codeBlockLangs')
 
     // resolveShikiLang 直接验证
     expect(resolveShikiLang('react')).toBe('jsx')

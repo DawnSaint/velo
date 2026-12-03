@@ -41,19 +41,19 @@ import remarkGfm from 'remark-gfm'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import type { Root, RootContent, PhrasingContent, Table } from 'mdast'
 
-import { remarkPreserveEmptyLine } from '@/components/ProseMirrorEditor/plugins/preserveEmptyLine'
-import { remarkAlert } from '@/components/ProseMirrorEditor/plugins/remarkAlert'
-import { remarkEncodeLinkUrls } from '@/components/ProseMirrorEditor/plugins/remarkEncodeLinkUrls'
-import { remarkHighlight } from '@/components/ProseMirrorEditor/plugins/remarkHighlight'
-import { remarkStrictMath } from '@/components/ProseMirrorEditor/plugins/strictMath'
-import { remarkEmoji } from '@/components/ProseMirrorEditor/plugins/remarkEmoji'
+import { remarkPreserveEmptyLine } from '@/lib/markdown/plugins/preserveEmptyLine'
+import { remarkAlert } from '@/lib/markdown/plugins/remarkAlert'
+import { remarkEncodeLinkUrls } from '@/lib/markdown/plugins/remarkEncodeLinkUrls'
+import { remarkHighlight } from '@/lib/markdown/plugins/remarkHighlight'
+import { remarkStrictMath } from '@/lib/markdown/plugins/strictMath'
+import { remarkEmoji } from '@/lib/markdown/plugins/remarkEmoji'
 import remarkFrontmatter from 'remark-frontmatter'
 import {
   ensureLanguage,
   DEFAULT_LIGHT_THEME,
   DEFAULT_DARK_THEME,
-} from '@/components/ProseMirrorEditor/nodes/CodeBlockLangs'
-import { extractLangsFromDoc } from '@/components/ProseMirrorEditor/editor/markdownIO'
+} from '@/lib/codeHighlight/codeBlockLangs'
+import { extractLangsFromDoc } from '@/lib/markdown/extractLangs'
 import { resolveImageAssetAbsPath, extFromFileName, extToMime } from '@/utils/imagePath'
 import { readFile } from '@/tauri/fs'
 

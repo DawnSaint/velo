@@ -51,11 +51,11 @@ import {
   DEFAULT_LIGHT_THEME,
   DEFAULT_DARK_THEME,
   LANG_OPTIONS,
-} from './CodeBlockLangs'
-import { tokenizeMermaid } from './mermaidTokenizer'
+} from '@/lib/codeHighlight/codeBlockLangs'
+import { tokenizeMermaid } from '@/lib/codeHighlight/mermaidTokenizer'
 import { writeClipboardText } from '@/utils/clipboard'
 import { checkSvg, chevronDownSvg, copySvg, wrapTextSvg, nowrapSvg, listOrderedSvg, alignJustifySvg } from '@/components/icons/widgetIcons'
-import { langIconSvg } from './langIcons'
+import { langIconSvg } from '@/lib/codeHighlight/langIcons'
 import { foldKey, isCodeBlockAncestorFolded } from './FoldDecoration'
 import { lineNumbersKey, isCodeBlockLineNumbersEnabled } from './CodeLineNumberWidget'
 import { codeWrapKey, isCodeBlockWrapped } from './CodeWrapPlugin'

@@ -12,7 +12,7 @@
 // 最后走 sanitizeHtml(DOMPurify)洗危险项。
 
 import type { Root, RootContent, PhrasingContent } from 'mdast'
-import { createParseProcessor } from '@/components/ProseMirrorEditor/editor/parseProcessor'
+import { createParseProcessor } from '@/lib/markdown/parseProcessor'
 import { sanitizeHtml } from '@/lib/export/sanitizeHtml'
 
 const processor = createParseProcessor()

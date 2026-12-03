@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useEditorStore } from '@/stores/editor'
-import { BUNDLED_THEMES, NO_THEME } from '@/components/ProseMirrorEditor/nodes/CodeBlockLangs'
-import { THEME_PALETTES } from '@/components/ProseMirrorEditor/nodes/themePalettes'
+import { BUNDLED_THEMES, NO_THEME } from '@/lib/codeHighlight/codeBlockLangs'
+import { THEME_PALETTES } from '@/lib/codeHighlight/themePalettes'
 import { fontStacks } from '@/utils/fontStacks'
 import { isMacOS } from '@/utils/platform'
 import SettingsItem from '../SettingsItem.vue'

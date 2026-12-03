@@ -10,7 +10,7 @@ import { useDocumentStore } from '@/stores/document'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useNotifyStore } from '@/stores/notify'
 import type { SidebarTab } from '@/stores/persistence'
-import type { FindReplaceBackend } from '@/components/ProseMirrorEditor/findreplace/backend'
+import type { FindReplaceBackend } from '@/components/editor/findreplace/types'
 import {
   revealWorkspaceSearchMatch,
   applyWorkspaceReplace,

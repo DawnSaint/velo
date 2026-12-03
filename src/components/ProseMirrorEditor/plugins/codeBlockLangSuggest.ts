@@ -19,8 +19,8 @@
 import { Plugin, PluginKey } from 'prosemirror-state'
 import type { EditorState } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
-import { LANG_OPTIONS } from '../nodes/CodeBlockLangs'
-import { langIconSvg } from '../nodes/langIcons'
+import { LANG_OPTIONS } from '@/lib/codeHighlight/codeBlockLangs'
+import { langIconSvg } from '@/lib/codeHighlight/langIcons'
 import { mermaidDecoKey } from '../nodes/MermaidDecoration'
 import { convertParagraphToCodeBlock } from '../syntax/block/codeBlock'
 

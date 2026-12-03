@@ -5,7 +5,7 @@ import type { Node as PMNode } from 'prosemirror-model'
 import { fromMarkdown, toMarkdown } from '../editor/markdownIO'
 import { schema } from '../editor/schema'
 import { hasEscapeMark } from '../editor/escape'
-import { findMatchesInDoc } from '../findreplace/findMatches'
+import { findMatchesInDoc } from '../findreplace/pmFindMatches'
 
 const OPTS = { caseSensitive: false, wholeWord: false, regex: false }
 

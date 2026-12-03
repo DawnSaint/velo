@@ -1,9 +1,23 @@
 <script setup lang="ts">
 
 import { computed, ref, watch } from 'vue'
+import { NodeSelection, TextSelection } from 'prosemirror-state'
 import EditorInner from './EditorInner.vue'
-import FindReplace from './findreplace/FindReplace.vue'
-import { createPmBackend } from './findreplace/backend'
+import FindReplace from '@/components/editor/findreplace/FindReplace.vue'
+import { createPmBackend } from './findreplace/pmBackend'
+import type { WysiwygEditorHandle, ReorganizeAssetPayload } from '@/components/editor/types'
+import { captureAnchor as captureCrossModeAnchor, applyAnchor as applyCrossModeAnchor, type CrossModeAnchor } from '@/components/crossModeSync'
+import { revealHeadingInDom } from '@/utils/revealHeading'
+import { resolveImageAssetAbsPath } from '@/utils/imagePath'
+import { ensureTheme } from '@/lib/codeHighlight/codeBlockLangs'
+import { useEditorStore } from '@/stores/editor'
+import { useDocumentStore } from '@/stores/document'
+import { schema } from './editor/schema'
+import { cmdFormatCJKDocument } from './editor/shortcuts/commands/cjkCommands'
+import { codeHighlightKey } from './nodes/CodeHighlightWidget'
+import { cjkSpacingKey } from './plugins/cjkLetterSpacing'
+import { autoPairKey } from './plugins/autoPair'
+import { cjkAutoFormatKey } from './plugins/cjkAutoFormat'
 import type { CursorPosition } from '@/utils/editorCursor'
 import type { HeadingBreadcrumb } from '@/utils/breadcrumbs'
 
@@ -65,6 +79,9 @@ const docLoading = ref(false)
 // 状态全在 App.vue(v-model:find-open 透传),本组件只做透传 + 把 FindReplace
 // 关闭事件回写给父级。父级改 findOpen / findInitialQuery / findInitialShowReplace
 // → prop 流下来 → FindReplace watch 触发。这里没有任何镜像的本地 ref。
+const editorStore = useEditorStore()
+const documentStore = useDocumentStore()
+
 /** 拿当前 inner 的 EditorView。modelValue 切换走 view.updateState,view 实例不变,
  *  这里返回的引用一直有效。 */
 function getEditorView() {
@@ -76,12 +93,173 @@ function onFindClose() {
   emit('update:findOpen', false)
 }
 
+// ========== 响应 editorStore 配置变化 → 同步到 PM 插件 state ==========
+
+watch(
+  () => [editorStore.codeLightTheme, editorStore.codeDarkTheme] as const,
+  async ([light, dark]) => {
+    const hl = await ensureTheme(light)
+    await ensureTheme(dark)
+    const view = getEditorView()
+    if (!view || view.isDestroyed) return
+    view.dispatch(view.state.tr.setMeta(codeHighlightKey, {
+      highlighter: hl,
+      lightTheme: light,
+      darkTheme: dark,
+    }))
+  },
+)
+
+watch(
+  () => editorStore.cjkLetterSpacing,
+  (enabled) => {
+    const view = getEditorView()
+    if (!view || view.isDestroyed) return
+    view.dispatch(view.state.tr.setMeta(cjkSpacingKey, { enabled }))
+  },
+)
+
+watch(
+  () => ({
+    enabled: editorStore.autoPairEnabled,
+    smartQuoteConversion: editorStore.cjkFormatting.smartQuoteConversion.auto,
+    cjkCornerQuotes: editorStore.cjkFormatting.cjkCornerQuotes,
+  }),
+  (cfg) => {
+    const view = getEditorView()
+    if (!view || view.isDestroyed) return
+    view.dispatch(view.state.tr.setMeta(autoPairKey, cfg))
+  },
+  { deep: true },
+)
+
+watch(
+  () => ({
+    cjkEnglishSpacing: editorStore.cjkFormatting.cjkEnglishSpacing.auto,
+    fullwidthPunctuation: editorStore.cjkFormatting.fullwidthPunctuation.auto,
+    dashConversion: editorStore.cjkFormatting.dashConversion.auto,
+  }),
+  (cfg) => {
+    const view = getEditorView()
+    if (!view || view.isDestroyed) return
+    view.dispatch(view.state.tr.setMeta(cjkAutoFormatKey, cfg))
+  },
+  { deep: true },
+)
+
+// ========== WysiwygEditorHandle 统一对外契约 ==========
+
+function getFindBackend() {
+  const view = getEditorView()
+  return view && !view.isDestroyed ? createPmBackend(view) : null
+}
+
+function captureAnchor(): CrossModeAnchor | null {
+  return captureCrossModeAnchor(getEditorView(), 'pm')
+}
+
+function applyAnchor(anchor: CrossModeAnchor): void {
+  applyCrossModeAnchor(getEditorView(), 'pm', anchor)
+}
+
+function revealHeading(level: number, displayText: string): void {
+  const el = revealHeadingInDom(level, displayText)
+  const view = getEditorView()
+  if (el && view && !view.isDestroyed) {
+    const pos = view.posAtDOM(el, 0)
+    view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos))))
+  }
+  view?.focus()
+}
+
+function locateImage(src: string, occurrence: number): void {
+  const view = getEditorView()
+  if (!view || view.isDestroyed) return
+  let count = 0
+  let targetPos = -1
+  view.state.doc.descendants((node, pos) => {
+    if (node.type.name === 'image' && (node.attrs.src as string) === src) {
+      if (count === occurrence) {
+        targetPos = pos
+        return false
+      }
+      count++
+    }
+    return true
+  })
+  if (targetPos < 0) return
+  const tr = view.state.tr.setSelection(NodeSelection.create(view.state.doc, targetPos))
+  tr.scrollIntoView()
+  view.dispatch(tr)
+  view.focus()
+}
+
+function reorganizeAsset(payload: ReorganizeAssetPayload): void {
+  const view = getEditorView()
+  if (!view || view.isDestroyed) return
+  const { oldAbsPath, newSrc } = payload
+  const currentFilePath = documentStore.currentFilePath
+
+  const matches: { pos: number; nodeSize: number }[] = []
+  view.state.doc.descendants((node, pos) => {
+    if (node.type.name === 'image') {
+      const nodeAbsPath = resolveImageAssetAbsPath(node.attrs.src as string, currentFilePath)
+      if (nodeAbsPath.replace(/\\/g, '/') === oldAbsPath.replace(/\\/g, '/')) {
+        matches.push({ pos, nodeSize: node.nodeSize })
+      }
+    }
+    return true
+  })
+
+  if (matches.length === 0) return
+
+  const tr = view.state.tr
+  if (newSrc === '') {
+    for (let i = matches.length - 1; i >= 0; i--) {
+      tr.delete(matches[i].pos, matches[i].pos + matches[i].nodeSize)
+    }
+  } else {
+    for (const { pos } of matches) {
+      const node = tr.doc.nodeAt(pos)
+      if (node) {
+        tr.setNodeMarkup(pos, undefined, { ...node.attrs, src: newSrc })
+      }
+    }
+  }
+  view.dispatch(tr)
+}
+
+function formatCJK(): void {
+  const view = getEditorView()
+  if (!view || view.isDestroyed) return
+  cmdFormatCJKDocument(schema)(view.state, view.dispatch.bind(view), view)
+  view.focus()
+}
+
+function focus(): void {
+  innerRef.value?.focusEditor()
+}
+
 // 保留 watch 占位(原本监听 props 变化)
 watch(() => props.modelValue, () => {
   // 实际更新由 EditorInner 内部 watch props.modelValue 完成,这里 no-op
 })
 
-defineExpose({ getEditorView })
+const handle: WysiwygEditorHandle = {
+  getFindBackend,
+  captureAnchor,
+  applyAnchor,
+  revealHeading,
+  locateImage,
+  reorganizeAsset,
+  formatCJK,
+  focus,
+}
+
+defineExpose({
+  ...handle,
+  getEditorView,
+})
 </script>
 
 <template>
@@ -131,5 +309,4 @@ defineExpose({ getEditorView })
       @open-global-search="emit('open-global-search')"
     />
   </div>
-
 </template>

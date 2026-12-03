@@ -19,7 +19,7 @@
 import { ChevronDown, ChevronRight, Folder, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import SidebarPanelHeader from './Sidebar/SidebarPanelHeader.vue'
-import { buildPattern, type FindOptions } from '@/components/ProseMirrorEditor/findreplace/findMatches'
+import { buildPattern, type FindOptions } from '@/components/editor/findreplace/pattern'
 import {
   createWorkspaceSearchController,
   initialWorkspaceSearchProgress,

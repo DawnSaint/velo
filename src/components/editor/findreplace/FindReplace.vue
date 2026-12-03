@@ -16,9 +16,9 @@
 
 import { computed, inject, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ChevronDown, ChevronRight, ChevronUp, X } from '@lucide/vue'
-import { replaceInText, type FindOptions, type Match } from './findMatches'
-import type { FindReplaceBackend } from './backend'
-import { findIntentKey } from './findIntent'
+import { replaceInText, type FindOptions, type Match } from './pattern'
+import type { FindReplaceBackend } from './types'
+import { findIntentKey } from '@/components/editor/findreplace/findIntent'
 
 const props = defineProps<{
   open: boolean

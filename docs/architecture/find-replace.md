@@ -4,7 +4,7 @@
 >
 > **何时阅读**：改 `findreplace/*`、搜索选区定位、替换行为或 mermaid 源码搜索定位时。
 >
-> **代码入口**：`src/components/ProseMirrorEditor/findreplace/{FindReplace.vue,backend.ts,findIntent.ts,findMatches.ts,findHighlight.ts,cmFindHighlight.ts,cmDocChange.ts,cmLineHighlight.ts}`。
+> **代码入口**：共享层 `src/components/editor/findreplace/{FindReplace.vue,types.ts,pattern.ts,findIntent.ts,cmBackend.ts,cmFindHighlight.ts,cmDocChange.ts,cmLineHighlight.ts}`；PM 后端 `src/components/ProseMirrorEditor/findreplace/{pmBackend.ts,pmFindMatches.ts,findHighlight.ts}`。
 >
 > **相关文档**：[架构入口](../ARCHITECTURE.md) · [编辑器](./editor.md) · [工作区搜索](./workspace-search.md)
 

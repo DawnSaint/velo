@@ -22,7 +22,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useRecentFilesStore } from '@/stores/recentFiles'
 import { useDocumentStore } from '@/stores/document'
 import { useNotifyStore } from '@/stores/notify'
-import { TREE_DIR_PATH_MIME, TREE_PATH_MIME } from '@/components/ProseMirrorEditor/image/treeDrop'
+import { TREE_DIR_PATH_MIME, TREE_PATH_MIME } from '@/components/editor/treeDrop'
 import type { TreeNode } from './useTreeData'
 import { basename, formatFsError, isAncestorOrSelf, parentDirOfPath } from './treeUtils'
 

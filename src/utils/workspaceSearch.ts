@@ -1,5 +1,5 @@
-import { buildPattern, replaceInText, type FindOptions } from '@/components/ProseMirrorEditor/findreplace/findMatches'
-import type { FindReplaceBackend } from '@/components/ProseMirrorEditor/findreplace/backend'
+import { buildPattern, replaceInText, type FindOptions } from '@/components/editor/findreplace/pattern'
+import type { FindReplaceBackend } from '@/components/editor/findreplace/types'
 import { isMarkdownPath } from '@/utils/markdownPath'
 import { readDir, readTextFile, writeTextFile, tauriOnly } from '@/tauri/fs'
 import { join } from '@/tauri/path'

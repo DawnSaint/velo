@@ -22,7 +22,7 @@ import { schema as veloSchema } from '../editor/schema'
 import { fromMarkdown } from '../editor/markdownIO'
 import { saveImageAsset } from '@/utils/imageStorage'
 import { useDocumentStore } from '@/stores/document'
-import { handleTreePathDrop, pickImageFile, parseAssetImageMime } from './treeDrop'
+import { handleTreePathDrop, pickImageFile, parseAssetImageMime } from '@/components/editor/treeDrop'
 
 /** 异步保存 + 插入。 */
 async function saveAndInsert(view: EditorView, file: File, dropPos: number | null): Promise<void> {

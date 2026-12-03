@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { effectScope, nextTick, ref } from 'vue'
-import { useResizeSplitter } from '../useResizeSplitter'
+import { useResizeSplitter } from '@/composables/useResizeSplitter'
 
 // jsdom 默认 window.innerWidth 是 1024,通过 setter 改 —— 走 Object.defineProperty
 function setWindowInnerWidth(n: number) {

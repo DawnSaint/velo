@@ -22,7 +22,7 @@ import type { Root, PhrasingContent, Text } from 'mdast'
 import {
   sliceEscapedText,
   type EscapableMdastText,
-} from '../editor/escape'
+} from '@/lib/markdown/escapeUtils'
 
 type Marker = '*' | '_'
 

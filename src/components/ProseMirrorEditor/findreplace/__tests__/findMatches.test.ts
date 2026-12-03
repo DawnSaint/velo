@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Schema, type Node as PMNode } from 'prosemirror-model'
-import { buildPattern, escapeRegex, findMatchesInDoc, replaceInText } from '../findMatches'
+import { buildPattern, escapeRegex, replaceInText } from '@/components/editor/findreplace/pattern'
+import { findMatchesInDoc } from '../pmFindMatches'
 
 // 最小 schema:doc / paragraph / heading / text,够测位置计算即可
 const schema = new Schema({

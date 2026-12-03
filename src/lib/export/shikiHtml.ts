@@ -19,7 +19,7 @@ import {
   ensureLanguage,
   getHighlighter,
   getHighlighterSync,
-} from '@/components/ProseMirrorEditor/nodes/CodeBlockLangs'
+} from '@/lib/codeHighlight/codeBlockLangs'
 import type { ThemedTokenWithVariants } from 'shiki'
 
 export interface ShikiRenderOptions {

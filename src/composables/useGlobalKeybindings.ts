@@ -16,7 +16,7 @@ import { useDocumentStore } from '@/stores/document'
 import { useExportStore } from '@/stores/export'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useVersionHistoryStore } from '@/stores/versionHistory'
-import { zoomIn, zoomOut, zoomReset } from '@/components/ProseMirrorEditor/editor/shortcuts/commands/zoomCommands'
+import { zoomIn, zoomOut, zoomReset } from '@/composables/zoomCommands'
 
 export function useGlobalKeybindings(opts: {
   tauri: boolean

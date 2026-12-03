@@ -11,7 +11,7 @@
 // 风格参考:utils/__tests__/outline.test.ts(vitest + 显式 import + 纯函数)。
 
 import { describe, it, expect } from 'vitest'
-import { tokenizeMermaid, type MermaidToken } from '../nodes/mermaidTokenizer'
+import { tokenizeMermaid, type MermaidToken } from '@/lib/codeHighlight/mermaidTokenizer'
 
 /** 工具:扁平化二维 token 数组,便于断言。 */
 function flat(code: string): MermaidToken[] {

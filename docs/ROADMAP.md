@@ -21,9 +21,26 @@
   - **阶段二 — `Zen`**：全屏无框纯白画布 + 单行合一顶栏（~~倾向「当前文档名下拉切换胶囊」极简方案~~ → 去掉多 Tab 功能，改为单文档原地切换与未保存修改确认保护，顶栏单行内联工作区相对路径、文档标题、内联标题面包屑、设置返回胶囊与右上精简状态条）+ 圆角毛玻璃卡片侧栏（固定展开推挤正文右移，收起时支持左缘悬停 Edge Peek 临时预览）
   - 外观设置页布局切换卡片、命令面板快速切换入口，以及 `theme-boot.js` 首帧 `dark × layout` 定色防闪同步
 
+- [x] **Wordgard 引擎迁移 — 阶段 0：前置抽离** `#wordgard-prep` `P1` `M`
+  - 收口编辑器对外统一契约（`WysiwygEditorHandle`），让 `App.vue` 与 `useCrossModeSync` 脱离对 `prosemirror-*` 内部实现与 `EditorView` 的直接依赖
+  - 将引擎无关的纯叶模块下沉到 `src/lib/`：`src/lib/markdown/`（remark 插件链、`parseProcessor`、`markdownWorker`、`extractLangs`、纯转义工具）与 `src/lib/codeHighlight/`（`codeBlockLangs`、`themePalettes`、`mermaidTokenizer`、`langIcons`），清空 `.dependency-cruiser.cjs` 的 `leaf-no-upper` 白名单
+  - 梳理编辑器共享基础设施目录：通用 `findreplace/`（UI + 接口 + CM6 后端）、`shikiCmPlugin`、`treeDrop` 迁至 `src/components/editor/`，非编辑器耦合的 `useResizeSplitter` / `zoomCommands` 迁回 `src/composables/`
+
+- [ ] **Wordgard 引擎迁移 — 阶段 1：1–2 周定向 PoC 验雷** `#wordgard-poc` `P2` `M` `← #wordgard-prep`
+  - 短分支最小原型验证 4 个高风险点：Windows WebView2 / macOS WKWebView 下 CJK IME 组合输入与自绘光标、Live Preview 源码编辑 7 件套、2000+ 行大文档挂载与增量序列化性能、KaTeX / Mermaid / Shiki / 表格等自定义块隔离渲染
+  - 产出调研文档 `docs/research/wordgard-migration.md`，明确可行性结论或上游阻塞条件
+
 
 
 ## P3 — 远期方向
+
+- [ ] **Wordgard 引擎迁移 — 阶段 2：主干内 Feature Flag 双引擎并存** `#wordgard-dual-engine` `P3` `XL` `← #wordgard-poc`
+  - PoC 过关后合入主干，与 `ProseMirrorEditor/` 平级并存 `WordgardEditor/`，通过实验性设置开关 / 构建 flag 切换，复用 `documentStore.content` 单一真相源
+  - 锁定 Wordgard 具体版本定期集中跟进 0.x Breaking Changes，按模块渐进补齐基础编辑、round-trip、代码块/表格、公式/Mermaid、Live Preview、查找替换与 Diff 视图，支持日常 Dogfooding
+
+- [ ] **Wordgard 引擎迁移 — 阶段 3：切默认引擎 & 下线 ProseMirror** `#wordgard-cutover` `P3` `L` `← #wordgard-dual-engine`
+  - Wordgard 趋稳（接近 1.0）且核心能力与 round-trip 测试追平后，先发过渡版切为默认引擎并保留 ProseMirror 回退开关
+  - 稳定后整目录移除 `ProseMirrorEditor/` 与 `prosemirror-*` 依赖，架构决策写入 `docs/DECISIONS.md`
 
 - [ ] **AI 辅助写作** `#ai-assist` `P3` `?`
 

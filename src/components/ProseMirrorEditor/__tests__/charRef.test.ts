@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { Node as PMNode } from 'prosemirror-model'
 import { fromMarkdown, toMarkdown } from '../editor/markdownIO'
 import { schema } from '../editor/schema'
-import { findMatchesInDoc } from '../findreplace/findMatches'
+import { findMatchesInDoc } from '../findreplace/pmFindMatches'
 import { getCharRefSegments, scanCharRefs } from '../editor/charRef'
 
 const OPTS = { caseSensitive: false, wholeWord: false, regex: false }

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Root, Blockquote, Paragraph, Text } from 'mdast'
-import { remarkAlert } from '../remarkAlert'
+import { remarkAlert } from '@/lib/markdown/plugins/remarkAlert'
 
 function blockquoteWithFirstLine(firstLine: string, restChildren: Paragraph['children'] = []): Root {
   const para: Paragraph = {

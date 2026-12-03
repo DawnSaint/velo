@@ -9,7 +9,7 @@
 // "未注册 lang 走 fallback 且不崩",不耦合内部表的具体键。
 
 import { describe, expect, it } from 'vitest'
-import { langIconSvg } from '../nodes/langIcons'
+import { langIconSvg } from '@/lib/codeHighlight/langIcons'
 
 describe('langIconSvg 别名 / 大小写归一化', () => {
   it('常见简写别名命中同一图标(与规范名产出完全相同)', () => {

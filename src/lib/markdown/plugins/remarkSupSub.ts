@@ -23,7 +23,7 @@ import {
   isIndexEscaped,
   sliceEscapedText,
   type EscapableMdastText,
-} from '../editor/escape'
+} from '@/lib/markdown/escapeUtils'
 
 // `^` 只排除前后紧跟的 `^`(防 `^^` 空匹配),允许单词字符紧邻(支持 `x^2^` 化学式)。
 // math 的 `^` 在 `$...$` 内,已被 math_inline 节点吃掉,不会进入文本。
