@@ -153,7 +153,7 @@ export const codeLineNumberPlugin = new Plugin<LineNumberState>({
   key: lineNumbersKey,
   state: {
     init: initialState,
-    apply(tr, prev, oldState, newState) {
+    apply(tr, prev, _oldState, newState) {
       const meta = tr.getMeta(lineNumbersKey) as
         | { toggle?: number }
         | undefined
@@ -199,7 +199,7 @@ export const codeLineNumberPlugin = new Plugin<LineNumberState>({
       // 增量:map 旧 set → 只重建 dirty range 内 code_block 的行号
       let newSet = prev.decoSet.map(tr.mapping, tr.doc)
       const scan = scanDoc(tr.doc)
-      const oldMermaidState = mermaidDecoKey.getState(oldState)
+      const mermaidState = mermaidDecoKey.getState(newState)
       const affected: Array<{ pos: number; node: PMNode }> = []
       for (const step of tr.steps) {
         step.getMap().forEach((_os, _oe, ns, ne) => {
@@ -223,7 +223,7 @@ export const codeLineNumberPlugin = new Plugin<LineNumberState>({
         if (!isInViewport(pos, node.nodeSize, viewport)) continue
         const lang = (node.attrs.language as string) || ''
         if (lang === 'mermaid') {
-          if (!oldMermaidState || !oldMermaidState.editNodeSet.has(pos + 1)) continue
+          if (!mermaidState || !mermaidState.editNodeSet.has(pos + 1)) continue
         }
         if (isCodeBlockFolded(pos)) continue
         newDecos.push(...buildLineDecosForBlock(tr.doc, node, pos))

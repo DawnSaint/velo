@@ -63,7 +63,7 @@ function makeViewWithMermaid(initialMd: string): EditorView {
   const state = EditorState.create({
     schema,
     doc: fromMarkdown(initialMd, schema),
-    plugins: [codeLineNumberPlugin, mermaidDecoration],
+    plugins: [mermaidDecoration, codeLineNumberPlugin],
   })
   const view = new EditorView(container, { state })
   return view

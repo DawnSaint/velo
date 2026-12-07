@@ -10,15 +10,7 @@
 
 ---
 
-## v0.4.0 — Milkdown 重构
 
-### ADR-20260613-002: 编辑器从 Milkdown 迁到 ProseMirror + remark/unified
-
-- **Context**: Milkdown 抽象层（`$prose` / `$inputRule` / `$remark`）遮蔽 ProseMirror 原生行为，传递依赖 96 个包冗余，`@milkdown/vue` 生命周期不够灵活。
-- **Decision**: 迁到裸 ProseMirror + `remark-parse` / `remark-stringify` + 自写 mdast↔PM 转换。
-- **Consequences**: 可直接用 ProseMirror 原生能力（`Decoration.widget` / `appendTransaction` / NodeView API）。失去 Milkdown 插件生态但本项目不需要。
-
----
 
 ## v0.4.1 — 语法实时转换
 
@@ -81,13 +73,6 @@
 - **Context**: 旧版 FindReplace 写死绑 PM，源码模式整个卸载。A（提到 App.vue 跨编辑器取 view）vs B（各编辑器一份 + 后端抽象）vs C（组件内条件分支）。
 - **Decision**: 选 B。`FindReplaceBackend` 接口 + `createPmBackend` / `createCmBackend` 两份实现，`v-if/v-else` 互斥。用户意图（query/选项/替换文）上提到 App.vue `provide`/`inject` 跨模式保留。
 - **Consequences**: `replaceAll` 编辑器无关化（倒序遍历 matches）；两后端语义各符合所见文本（PM 搜 prose 不跨块，CM6 搜原始 markdown 可跨行）。
-
-### ADR-20260621-004: 导出走 HTML 自包含 + 平台原生 PrintToPDF
-
-- **Context**: 四条 PDF 路径：html2pdf.js（新依赖 + CJK 字体配置）、iframe + `window.print()`（UX 差）、Tauri `printToPdf` API（不存在）、平台原生 PrintToPDF（Typora/Obsidian 同款方案）。
-- **Decision**: HTML 走 mdast walker 复用 shiki/KaTeX/mermaid/DOMPurify 渲染管线；PDF 走 Tauri `with_webview` 调平台原生 PrintToPDF（Windows `ICoreWebView2_7::PrintToPdf`，macOS/Linux 待补）。
-- **Consequences**: 前端零新依赖；PDF 静默写盘无对话框，与 Typora 同款 UX。HTML image 走 `asset://`，外部浏览器打开破图（已知限制）。
-- **后续更新**: 需求方放宽「必须与编辑器 / DOC / HTML 完全一致」的约束，改为「允许细微差异 + 不依赖 WebView2 + 三平台 + 体积可控」，因此**新增一条并行的** `pdf-preview` 链路：前端轻量布局器产出共享 Display List，预览直接画 DOM、导出直接序列化 PDF（`src/lib/export/pdfPreview/`），不经过 Rust / PrintToPdf。**本 ADR 的 PrintToPdf 路径继续作为默认 `PDF` 导出保留**，两者互不替代 —— 旧路径版式与编辑器最一致（Windows），新路径快、跨平台、可实时调参。选型见 ADR-20261119-001，实现见 `docs/architecture/export.md`；macOS / Linux 的默认 PDF 导出仍是 `PdfError::Unsupported`，但可从「PDF 预览」面板导出。
 
 ---
 
@@ -408,7 +393,7 @@
 - **Context**: 导出类型（PDF / Word / HTML）原先只能靠系统保存框的 filter 切换，用户必须先打开系统框才能选类型；当时在规划中的 `#pdf-preview` 也需要页边距 / 字号 / 页眉页脚参数与分页预览入口，系统框承载不了。
 - **Decision**: 新增内置 `ExportPanel`（Teleport 弹层），先选类型 + 文件名，确认后按类型锁死 `saveDialog` filter 再选路径；文件菜单、命令面板、快捷键三处统一走面板。
 - **Consequences**: 类型选择可见、可预期，系统框回归单一职责；程序化导出保留 `exportDocument(type)` 直连路径，测试与脚本不受影响。代价是多一个全局弹层及其键盘 / 焦点管理。
-- **后续更新**: 面板从三项扩为四项，新增「PDF 预览」。它是**入口而非格式**：确认后不打 `saveDialog`，改为打开 `PdfPreviewPanel`，页边距 / 字号 / 行距 / 页眉页脚参数放在预览面板自己的侧栏；用户调完再点「导出 PDF」才走 `saveDialog` + 前端 `writeFile`。这样既保留面板「先选类型 + 文件名」的语义，又不必把参数区塞进系统框或原本的小卡片。见 `docs/architecture/export.md`「store 与内置导出面板」。
+- **后续更新**: v0.8.0 退役原生 PrintToPdf 后，面板保持四项（PDF / Word / HTML / 图片），选择「PDF」直接进入 `PdfPreviewPanel` 调参（纸张 / 页边距 / 字号 / 行距 / 页码），确认后再走 `saveDialog` + 前端 `writeFile`。见 `docs/architecture/export.md`「store 与内置导出面板」。
 
 ---
 
@@ -424,10 +409,10 @@
 
 ## v0.7.16 — PDF 预览选型
 
-### ADR-20261119-001: PDF 预览走纯 TS 共享 Display List 双后端，不引入 Typst / 排版引擎
+### ADR-20261119-001: PDF 预览与导出走纯 TS 共享 Display List 双后端，不引入 Typst / 排版引擎
 
 - **Context**: 旧约束「预览必须与编辑器逐页 WYSIWYG 一致」在 ~1s 验收线下无解 —— PrintToPDF 是批处理原语，每次调用完整跑「加载 HTML → 全文档分页 → 光栅化」（~5s），改页眉与重写整篇无差别，且被全局打印锁串行。约束放宽为「允许细微差异 + 不依赖 WebView2 + 三平台 + 体积可控」后候选实测：复用 PrintToPdf（~5s、Windows-only）；Typst native 嵌入（安装包 +10–20MB、首次 ~1.4s、增量 150–270ms 但分页与 Chromium 不一致，预热消灭冷启动无效）；Typst WASM（+3–8MB、性能未验证）；非 Chromium HTML→PDF 引擎（WeasyPrint / jhtmltopdf / ironpress / xhtml2pdf 等实测保真度全部不达标 —— 快的不保真、保真的不快，Velo 导出 HTML 是为 Chromium 量身定制的；WeasyPrint 理论最优但 Windows 缺 GTK runtime 无法桌面分发）；纯 TS 轻量布局器（体积增量在懒加载 chunk 内、参数重排毫秒级）。
-- **Decision**: 自研纯 TS 布局器，预览与导出共享同一份 Display List（预览画 DOM 绝对定位、导出序列化 PDF），一致性由「同一棵布局树」而非「同一个慢引擎」保证；文本测量查子集字体字形宽度表（纯计算、三平台一致），字体走运行时 wasm 子集化（零新增字体文件）；富片段复用既有 JS 产物（mermaid 矢量、shiki 按 token 出文本算子、KaTeX / raw HTML 采样位图）。旧 PrintToPdf 路径保留为默认 `PDF` 导出，两者并列互不替代。
+- **Decision**: 自研纯 TS 布局器，预览与导出共享同一份 Display List（预览画 DOM 绝对定位、导出序列化 PDF），一致性由「同一棵布局树」而非「同一个慢引擎」保证；文本测量查子集字体字形宽度表（纯计算、三平台一致），字体走运行时子集化（零新增字体文件）；富片段复用既有 JS 产物（mermaid 矢量、shiki 按 token 出文本算子、KaTeX 矢量 / raw HTML 采样位图）。v0.8.0 退役原 WebView2 PrintToPdf 后，本链路成为唯一的 PDF 预览与导出实现。
 - **Consequences**: 调参同步重排（毫秒级）、三平台行为一致、PDF 文本可选中 / 搜索；代价是分页 / 行盒与 Chromium 导出有细微差异（放宽约束的定价）、版式令牌与编辑器 SCSS 双源手工对齐（改主题须手动同步，漂移风险）、raw HTML 位图不可选中 / 放大失真等已知限制（公式位图已在 ADR-20261125-001 改为矢量，详见 `docs/architecture/export.md`）。Typst 保留为技术储备：若将来接受更大体积、需要更高质量数学 / 表格排版再重评，但不做「按平台分引擎」（三平台输出互不相同比现状更糟）。（原调研文档已删，选型结论以本条为准）
 
 ---
@@ -459,7 +444,7 @@
 
 - **Context**: PDF 预览（ADR-20261119-001 的纯 TS 链路）只能读打包的 Noto Sans SC 和 JetBrains Mono，不跟随用户的字体设置，`①②`、emoji 这类字符缺字后只能降级显示。根因是前端读不到系统字体（`queryLocalFonts` 只有 Chromium 有，还要用户授权），和 PDF 格式本身无关。候选：A 保留 TS 布局引擎，由 Rust 提供系统字体和平台缺字回退，彩色字形用 Type3 字体输出；B 用离屏 WebView 按编辑器 CSS 排版再从 DOM 实测位置（实测调参后重排慢 1~2 个数量级，1MB 文档要 0.5–2s，而且字体问题照样要靠 A 的方案解决）；C 在三个平台都补上原生打印，预览改用 pdf.js（没有即时预览，WebKit 不支持 `@page` 页边距盒，三个平台输出也各不相同）。A 内部还要定一处：Rust 把整个字体文件传给前端、由前端 wasm 做子集化和 shaping，还是 Rust 直接做完再传结果。
 - **Decision**: 选 A，子集化和 shaping 都放在 Rust 侧做。实测系统 CJK 字体有 18–70MB，TTC 里多个 face 共用同一张字形表，只拆出单个 face 体积几乎不变，所以跨 IPC 传整个字体不可行；Rust 侧子集化约 1ms，产物只有几十 KB。shaping 用 rustybuzz，和字体数据一起留在 Rust，前端不用再加载第二套 harfbuzz wasm。彩色 emoji 用 Type3 字体加 ToUnicode 映射，导出后仍可选中、搜索。
-- **Consequences**: PDF 字体跟随编辑器设置，不再缺字降级，彩色 emoji 和组合 emoji 都能正确显示，调参后重排仍是毫秒级纯计算。代价：同一份文档在不同机器上导出的 PDF 不再完全相同（编辑器本身也是这样）；Rust 产出的子集字体没有 cmap 表，不能给 `@font-face` 用，所以预览里的系统字体直接用本机 font-family 渲染，预览和导出不再用同一份字体数据；非 Tauri 环境退回打包字体加同形字替换；版式参数靠手工和编辑器 CSS 对齐，漂移风险还在（B 留作远期选项，目标是删掉这份手抄参数表）。是否下线 WebView PrintToPdf 导出另行评估。（原调研文档已删，结论以本条为准）
+- **Consequences**: PDF 字体跟随编辑器设置，不再缺字降级，彩色 emoji 和组合 emoji 都能正确显示，调参后重排仍是毫秒级纯计算。代价：同一份文档在不同机器上导出的 PDF 不再完全相同（编辑器本身也是这样）；Rust 产出的子集字体没有 cmap 表，不能给 `@font-face` 用，所以预览里的系统字体直接用本机 font-family 渲染，预览和导出不再用同一份字体数据；非 Tauri 环境退回打包字体加同形字替换；版式参数靠手工和编辑器 CSS 对齐，漂移风险还在（B 留作远期选项，目标是删掉这份手抄参数表）。WebView PrintToPdf 导出已于 v0.8.0 正式下线。（原调研文档已删，结论以本条为准）
 
 ---
 

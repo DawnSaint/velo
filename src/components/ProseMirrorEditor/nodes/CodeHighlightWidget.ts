@@ -873,7 +873,7 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
       // 主题从 store 读,App.vue setup 顶层 initSettings() 已 hydrate 完。
       return makeInitialState()
     },
-    apply(tr, prev, oldState, newState) {
+    apply(tr, prev, _oldState, newState) {
       const meta = tr.getMeta(codeHighlightKey) as
         | { highlighter?: Highlighter, lightTheme?: string, darkTheme?: string }
         | undefined
@@ -941,8 +941,8 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
 
       // 找到与 dirty ranges 有交集的 code_block / frontmatter
       const scan = scanDoc(tr.doc)
-      const foldState = foldKey.getState(oldState)
-      const mermaidState = mermaidDecoKey.getState(oldState)
+      const foldState = foldKey.getState(newState)
+      const mermaidState = mermaidDecoKey.getState(newState)
 
       const affectedCodeBlocks: Array<{ pos: number; node: PMNode }> = []
       const affectedFrontmatters: Array<{ pos: number; node: PMNode }> = []

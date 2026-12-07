@@ -286,7 +286,7 @@ describe('mermaidDecoration 相邻 block DOM 顺序', () => {
     const state = EditorState.create({
       schema,
       doc: fromMarkdown(md, schema),
-      plugins: [codeHighlightPlugin, mermaidDecoration],
+      plugins: [mermaidDecoration, codeHighlightPlugin],
     })
     const view = new EditorView(container, { state })
 

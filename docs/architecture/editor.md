@@ -11,7 +11,7 @@
 ## 红线
 
 - **插件顺序以 `plugins/order.ts` 为唯一真相**：`CANONICAL_PLUGIN_ORDER` 定义顺序，`resolvePlugins` 校验集合并按序排列。新增 / 删除 / 重命名插件必须同步该列表，否则抛错。`EditorInner.vue` 的 `pluginEntries` 物理顺序无关。
-- **`foldDecoration` 必须前置**：折叠状态是 module-level mutable set，在 apply 阶段刷新；读它的装饰插件（`codeHighlight` / `codeLineNumber` / `mermaidDecoration` / `tocDecoration`）必须排在其后。
+- **`foldDecoration` / `mermaidDecoration` 必须前置**：折叠状态是 module-level mutable set，在 apply 阶段刷新，读它的装饰插件（`mermaidDecoration` / `codeHighlight` / `codeLineNumber` / `tocDecoration`）必须排在其后；`mermaidDecoration` 必须排在 `codeHighlight` / `codeLineNumber` 之前，否则后者在 `apply` 阶段（滚动 / 首次编辑落盘 `decoSet` / 增量更新）调 `mermaidDecoKey.getState(newState)` 恒为 `undefined`，导致展开的 mermaid 源码 header 消失。
 - **装饰选型**：mermaid / TOC 走 `Decoration.widget`，不要做 NodeView；不要 dispatch setMeta 触发 mermaid / shiki 重建。
 - **mermaid widget 必须传懒工厂，key 只含内容身份（编辑态 + source）**：传已建好的 HTMLElement 时 PM `placeWidget` 的复用条件 `!toDOM.parentNode` 对已挂载元素恒 false，每次 meta 全量重建都销毁重建所有 widget → 缓存 SVG 重插、fade-in 重播，展开一个 mermaid 全文档重绘。source 必须进 key（否则增量重建会复用旧 widget 不重渲染）；pos 不进 key（上方键入平移不重建），toolbar 按钮点击经 `getPos` 实时解析 pos，不用工厂期捕获值。缓存命中重插（`renderSvg`）抑制 fade-in，动画只服务首渲染 loader→SVG 过渡。
 - **shiki 探活**用 `getLoadedLanguages()`，不要用 `getLanguage()`（miss 时 throw）；不要清理 `getTokensCached` 的 LRU。
@@ -55,9 +55,9 @@
 | Source Edit | `markSourceEdit`、`markSourceEditEscape`、`htmlSourceEdit`、`htmlSourceEditEscape`、`emojiSourceEdit`、`emojiSourceEditEscape`、`charRefSourceEdit`、`escapeSourceEdit`、`escapeSourceEditEscape` |
 | Syntax & Input | `syntaxAutoFormat` |
 | Viewport | `viewport` |
-| Code Decorations | `foldDecoration`、`codeHighlight`、`codeWrap`、`codeLineNumber` |
+| Code Decorations | `foldDecoration`、`mermaidDecoration`、`codeHighlight`、`codeWrap`、`codeLineNumber` |
 | NodeView | `imageInlineView`、`hrNodeView`、`emojiNodeView`、`frontmatterNodeView`、`htmlNodeView` |
-| Math & Mermaid | `mathEdit`、`mermaidDecoration` |
+| Math | `mathEdit` |
 | Misc Decorations | `taskList`、`footnoteEdit`、`tocDecoration`、`findHighlight` |
 | Mode | `customCaret`、`focusMode`、`typewriterMode` |
 | CJK | `cjkLetterSpacing`、`cjkAutoFormat`、`autoPair` |

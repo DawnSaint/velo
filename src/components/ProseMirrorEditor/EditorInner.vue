@@ -871,9 +871,9 @@ const pluginEntries: PluginEntry[] = [
   { id: 'viewport', plugin: viewportPlugin },
 
   // ── Code Decorations (read viewport state) ────────────────────────
-  { id: 'codeHighlight', plugin: codeHighlightPlugin },
+  { id: 'codeHighlight', plugin: codeHighlightPlugin, requires: ['foldDecoration', 'mermaidDecoration'] },
   { id: 'codeWrap', plugin: codeWrapPlugin },
-  { id: 'codeLineNumber', plugin: codeLineNumberPlugin },
+  { id: 'codeLineNumber', plugin: codeLineNumberPlugin, requires: ['foldDecoration', 'mermaidDecoration'] },
 
   // ── NodeView ──────────────────────────────────────────────────────
   { id: 'imageInlineView', plugin: imageInlineViewPlugin },

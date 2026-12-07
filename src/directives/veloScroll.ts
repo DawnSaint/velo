@@ -28,6 +28,13 @@ const THUMB_GAP = 2
 // 文件树等小容器里也不会突兀(内容通常不会短到触发下限)。
 const THUMB_MIN_HEIGHT = 64
 
+// 会改变元素视口坐标的 CSS transition 属性(用于追踪祖先位移动画,如 Zen 侧栏 -left-3 ↔ left-3)
+const POSITION_TRANSITION_PROPS = new Set([
+  'left', 'right', 'top', 'bottom', 'transform',
+  'margin-left', 'margin-right', 'margin-top', 'margin-bottom',
+  'padding-left', 'padding-right', 'padding-top', 'padding-bottom',
+])
+
 interface ScrollState {
   thumb: HTMLDivElement
   drag: { startY: number; startScrollTop: number; trackHeight: number } | null
@@ -38,6 +45,8 @@ interface ScrollState {
   onDragMove: (e: MouseEvent) => void
   onDragEnd: () => void
   onWinResize: () => void
+  onTransitionRun: (e: TransitionEvent) => void
+  onTransitionEnd: (e: TransitionEvent) => void
   ro: ResizeObserver | null
   mo: MutationObserver | null
   cancelRaf: () => void
@@ -84,7 +93,12 @@ function attachVeloScroll(el: HTMLElement): void {
   }
 
   const onScroll = () => schedule()
-  const onEnter = () => thumb.classList.add('velo-scroll-thumb-visible')
+  const onEnter = () => {
+    // 容器可能仅发生位移而宽高不变(如 Zen 侧栏滑入 / Island↔Zen 切换),
+    // ResizeObserver 不会触发,淡入前先同步重算一次坐标避免首帧偏位
+    updateThumb(el, thumb)
+    thumb.classList.add('velo-scroll-thumb-visible')
+  }
   const onLeave = () => {
     // 拖拽中鼠标可能移出容器,不隐藏
     if (states.get(el)?.drag) return
@@ -124,6 +138,43 @@ function attachVeloScroll(el: HTMLElement): void {
 
   const onWinResize = () => schedule()
 
+  // 祖先发生位移类 CSS transition(如 Zen 侧栏 -left-3 ↔ left-3)时,
+  // 鼠标可能在过渡中途移入容器:过渡期间逐帧同步可见 thumb,结束时兜底重算
+  let transitionRafId: number | null = null
+  let transitionEndDeadline = 0
+  const stopTransitionSync = () => {
+    if (transitionRafId !== null) {
+      cancelAnimationFrame(transitionRafId)
+      transitionRafId = null
+    }
+  }
+  const tickTransitionSync = () => {
+    transitionRafId = null
+    if (thumb.classList.contains('velo-scroll-thumb-visible')) {
+      updateThumb(el, thumb)
+    }
+    if (performance.now() < transitionEndDeadline) {
+      transitionRafId = requestAnimationFrame(tickTransitionSync)
+    }
+  }
+  const isAncestorPositionTransition = (e: TransitionEvent) =>
+    POSITION_TRANSITION_PROPS.has(e.propertyName)
+    && e.target instanceof Node
+    && e.target.contains(el)
+
+  const onTransitionRun = (e: TransitionEvent) => {
+    if (!isAncestorPositionTransition(e)) return
+    transitionEndDeadline = performance.now() + 1000
+    if (transitionRafId === null) {
+      transitionRafId = requestAnimationFrame(tickTransitionSync)
+    }
+  }
+  const onTransitionEnd = (e: TransitionEvent) => {
+    if (!isAncestorPositionTransition(e)) return
+    stopTransitionSync()
+    schedule()
+  }
+
   // ResizeObserver:容器尺寸变(窗口 resize / splitter 拖动)→ 重算 thumb
   const ro = typeof ResizeObserver !== 'undefined'
     ? new ResizeObserver(() => schedule())
@@ -141,6 +192,9 @@ function attachVeloScroll(el: HTMLElement): void {
   el.addEventListener('mouseleave', onLeave)
   thumb.addEventListener('mousedown', onThumbDown)
   window.addEventListener('resize', onWinResize)
+  document.addEventListener('transitionrun', onTransitionRun)
+  document.addEventListener('transitionend', onTransitionEnd)
+  document.addEventListener('transitioncancel', onTransitionEnd)
 
   const state: ScrollState = {
     thumb,
@@ -152,9 +206,14 @@ function attachVeloScroll(el: HTMLElement): void {
     onDragMove,
     onDragEnd,
     onWinResize,
+    onTransitionRun,
+    onTransitionEnd,
     ro,
     mo,
-    cancelRaf: () => { if (rafId !== null) cancelAnimationFrame(rafId) },
+    cancelRaf: () => {
+      if (rafId !== null) cancelAnimationFrame(rafId)
+      stopTransitionSync()
+    },
   }
   states.set(el, state)
 
@@ -171,6 +230,9 @@ function detachVeloScroll(el: HTMLElement): void {
   document.removeEventListener('mousemove', s.onDragMove)
   document.removeEventListener('mouseup', s.onDragEnd)
   window.removeEventListener('resize', s.onWinResize)
+  document.removeEventListener('transitionrun', s.onTransitionRun)
+  document.removeEventListener('transitionend', s.onTransitionEnd)
+  document.removeEventListener('transitioncancel', s.onTransitionEnd)
   s.ro?.disconnect()
   s.mo?.disconnect()
   s.cancelRaf()

@@ -36,6 +36,9 @@ const emit = defineEmits<{
   (e: 'new-dir'): void
   /** 复制当前节点(文件 / 目录都可) —— 仅非根节点显示 */
   (e: 'copy'): void
+  /** 文件:复制绝对路径 / 相对于工作区根的路径 */
+  (e: 'copy-path'): void
+  (e: 'copy-relative-path'): void
   /** 把已复制的节点粘贴到当前目标目录 —— rootContext(根目录空白处右键)恒显示;
    *  节点右键仅在 clipboard 非空时显示(由 canPaste prop 控制)。 */
   (e: 'paste'): void
@@ -52,6 +55,10 @@ const showOpenInEditor = computed(() => !props.rootContext && !props.node.isDir 
 const showPreview = computed(() => !props.rootContext && !props.node.isDir && isImageName(props.node.name))
 const showOpenAsWorkspace = computed(() => !props.rootContext && props.node.isDir)
 const showSearchInFolder = computed(() => !props.rootContext && props.node.isDir)
+/** 新建文件 / 新建文件夹仅在目录或空白处/根目录显示,文件行不显示 */
+const showNew = computed(() => !!props.rootContext || props.node.isDir)
+/** 复制路径 / 复制相对路径仅在文件行显示 */
+const showCopyPath = computed(() => !props.rootContext && !props.node.isDir)
 const showRenameAndDelete = computed(() => !props.rootContext)
 const showReveal = computed(() => !props.rootContext)
 
@@ -80,21 +87,35 @@ defineExpose({ rootEl })
       <div class="ctx-menu-separator" />
     </template>
 
-    <button class="ctx-menu-item" @click="emit('new-file')">
-      新建文件
-    </button>
-    <button class="ctx-menu-item" @click="emit('new-dir')">
-      新建文件夹
-    </button>
-    <button v-if="canPaste" class="ctx-menu-item" data-testid="ctx-paste" @click="emit('paste')">
-      粘贴
-    </button>
-    <!-- 复制 / 重命名 / 删除 同组(仅非根节点显示) -->
+    <template v-if="showNew">
+      <button class="ctx-menu-item" @click="emit('new-file')">
+        新建文件
+      </button>
+      <button class="ctx-menu-item" @click="emit('new-dir')">
+        新建文件夹
+      </button>
+      <button v-if="canPaste" class="ctx-menu-item" data-testid="ctx-paste" @click="emit('paste')">
+        粘贴
+      </button>
+      <div v-if="showRenameAndDelete" class="ctx-menu-separator" />
+    </template>
+    <!-- 复制 / 粘贴 / 复制路径 / 重命名 / 删除(仅非根节点显示) -->
     <template v-if="showRenameAndDelete">
-      <div class="ctx-menu-separator" />
       <button class="ctx-menu-item" data-testid="ctx-copy" @click="emit('copy')">
         复制
       </button>
+      <button v-if="!showNew && canPaste" class="ctx-menu-item" data-testid="ctx-paste" @click="emit('paste')">
+        粘贴
+      </button>
+      <template v-if="showCopyPath">
+        <div class="ctx-menu-separator" />
+        <button class="ctx-menu-item" data-testid="ctx-copy-path" @click="emit('copy-path')">
+          复制路径
+        </button>
+        <button class="ctx-menu-item" data-testid="ctx-copy-relative-path" @click="emit('copy-relative-path')">
+          复制相对路径
+        </button>
+      </template>
       <div class="ctx-menu-separator" />
       <button class="ctx-menu-item" @click="emit('rename')">
         重命名

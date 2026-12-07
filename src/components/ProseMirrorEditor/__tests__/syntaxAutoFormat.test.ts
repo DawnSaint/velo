@@ -127,6 +127,25 @@ describe('syntaxAutoFormat: block syntaxes', () => {
     cleanup()
   })
 
+  it('软换行段落首行键入 "##### " → 仅首行转 h5，次行保留为 paragraph', () => {
+    const { view, cleanup } = mountView([
+      schema.node('paragraph', null, [
+        schema.text('发展重点'),
+        schema.node('hardbreak'),
+        schema.text('围绕啤酒饮品'),
+      ]),
+    ])
+    typeAt(view, 1, '##### ')
+    const doc = view.state.doc
+    expect(doc.childCount).toBe(2)
+    expect(doc.child(0).type.name).toBe('heading')
+    expect(doc.child(0).attrs.level).toBe(5)
+    expect(doc.child(0).textContent).toBe('发展重点')
+    expect(doc.child(1).type.name).toBe('paragraph')
+    expect(doc.child(1).textContent).toBe('围绕啤酒饮品')
+    cleanup()
+  })
+
   it('"> " 段首键入 → 转 blockquote', () => {
     const { view, cleanup } = mountView()
     typeAt(view, 1, '> ')

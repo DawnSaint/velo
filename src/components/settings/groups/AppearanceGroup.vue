@@ -146,7 +146,6 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
     <!-- 界面布局(Island / Zen) -->
     <SettingsItem
       label="界面布局"
-      hint="切换外壳空间形态，不影响文档内容与配色"
       :keywords="['layout', 'shell', 'island', 'zen', '布局', '界面']"
     >
       <div class="grid shrink-0 grid-cols-2 gap-2.5">

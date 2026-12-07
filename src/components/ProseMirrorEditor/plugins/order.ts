@@ -80,6 +80,11 @@ export const CANONICAL_PLUGIN_ORDER: readonly string[] = [
   // header 不能孤悬在外。recomputeFoldedCodeBlockPos 在 foldDecoPlugin.apply
   // 内同步刷新集合,故 foldDecoration 前置即可保证消费者读到最新集合。
   'foldDecoration',
+  // mermaidDecoration 必须排在 codeHighlight / codeLineNumber 之前:
+  // 后两者的 apply 阶段(viewport 滚动 / 首次 docChanged 建缓存 / 增量更新)会读
+  // mermaidDecoKey.getState(newState) 判断 mermaid 是否展开;若 mermaidDecoration
+  // 靠后,apply 期 getState(newState) 恒为 undefined → 展开的 mermaid header 消失。
+  'mermaidDecoration',
   'codeHighlight',
   'codeWrap',
   'codeLineNumber',
@@ -91,9 +96,8 @@ export const CANONICAL_PLUGIN_ORDER: readonly string[] = [
   'frontmatterNodeView',
   'htmlNodeView',
 
-  // ── Math & Mermaid ──────────────────────────────────────────────────
+  // ── Math ────────────────────────────────────────────────────────────
   'mathEdit',
-  'mermaidDecoration',
 
   // ── Misc Decorations ────────────────────────────────────────────────
   'taskList',

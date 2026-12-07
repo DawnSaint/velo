@@ -19,6 +19,8 @@ import { useDocumentStore } from '@/stores/document'
 import { useNotifyStore } from '@/stores/notify'
 import { useConfirmStore } from '@/stores/confirm'
 import { useImagePreviewStore } from '@/stores/imagePreview'
+import { writeClipboardText } from '@/utils/clipboard'
+import { relativePathWithinRoot } from '@/utils/statusPath'
 import { useContextMenu, clampToViewport } from '@/composables/useContextMenu'
 import FileTreeContextMenu from './FileTreeContextMenu.vue'
 import RootActionButtons from './RootActionButtons.vue'
@@ -404,6 +406,23 @@ async function revealInExplorer(node: TreeNode) {
     notify.error(formatFsError(e, '打开文件管理器失败'))
   }
   finally { closeContextMenu() }
+}
+
+async function copyPathToClipboard(text: string, what: string) {
+  const ok = await writeClipboardText(text)
+  if (!ok) {
+    notify.error(`复制${what}失败,请检查剪贴板权限`)
+  }
+  closeContextMenu()
+}
+
+function onCopyPath(node: TreeNode) {
+  void copyPathToClipboard(node.fullPath, '路径')
+}
+
+function onCopyRelativePath(node: TreeNode) {
+  const rel = relativePathWithinRoot(node.fullPath, workspace.activeRoot) ?? basename(node.fullPath)
+  void copyPathToClipboard(rel, '相对路径')
 }
 
 // ========== 外部 reveal:在文件树中高亮某文件(v0.6.x 标签菜单用)==========
@@ -856,6 +875,8 @@ function displayHiddenSuffix(node: TreeNode): string {
     @new-file="openInlineNew(targetDirForNew(contextMenu.node), 'newFile')"
     @new-dir="openInlineNew(targetDirForNew(contextMenu.node), 'newDir')"
     @copy="copyNode(contextMenu.node)"
+    @copy-path="onCopyPath(contextMenu.node)"
+    @copy-relative-path="onCopyRelativePath(contextMenu.node)"
     @paste="pasteInto(targetDirForNew(contextMenu.node))"
     @rename="openInlineRename(contextMenu.node)"
     @delete="confirmAndDelete(contextMenu.node)"

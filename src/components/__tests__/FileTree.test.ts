@@ -19,6 +19,7 @@ import { useNotifyStore } from '@/stores/notify'
 import FileTree from '../Sidebar/FileTree.vue'
 import { copyFile, readDir, rename as fsRename, remove as fsRemove, writeTextFile, mkdir as fsMkdir } from '@tauri-apps/plugin-fs'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
+import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import type { DirEntry } from '@tauri-apps/plugin-fs'
 
 // 自绘确认框在单测里没有 VeloConfirmDialog 挂载,用 ask 桩结算;默认「取消」。
@@ -291,20 +292,48 @@ describe('FileTree', () => {
 
   // ── 菜单出现 / 关闭 ──
 
-  it('右键 .md 文件行 → 菜单出现,7 个菜单项(含"在编辑器中打开"和"复制")', async () => {
+  it('右键 .md 文件行 → 菜单出现,7 个菜单项(不含新建文件/文件夹,含复制路径/相对路径)', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
     const menu = await openContextMenuOnRow(wrapper, 'note.md')
     expect(menu).toBeTruthy()
     const items = menu.querySelectorAll('button')
-    // 在编辑器中打开 / 新建文件 / 新建文件夹 / 复制 / 重命名 / 删除 / 在资源管理器中显示 = 7
+    // 在编辑器中打开 / 复制 / 复制路径 / 复制相对路径 / 重命名 / 删除 / 在资源管理器中显示 = 7
     expect(items.length).toBe(7)
     expect(items[0].textContent).toContain('在编辑器中打开')
-    expect(items[1].textContent).toContain('新建文件')
-    expect(items[2].textContent).toContain('新建文件夹')
-    expect(items[3].textContent).toContain('复制')
+    expect(items[1].textContent?.trim()).toBe('复制')
+    expect(items[2].textContent).toContain('复制路径')
+    expect(items[3].textContent).toContain('复制相对路径')
     expect(items[4].textContent).toContain('重命名')
     expect(items[5].textContent).toContain('删除')
     expect(items[6].textContent).toContain('在资源管理器中显示')
+
+    wrapper.unmount()
+  })
+
+  it('点击「复制路径」与「复制相对路径」→ 写入剪贴板并关闭菜单', async () => {
+    const wrapper = await mountWithDirImpl(
+      [entry('sub', true)],
+      (p) => p === '/test/root/sub' ? [entry('nested.md', false)] : [],
+    )
+    await expandDir(wrapper, 'sub')
+
+    // 复制路径
+    await openContextMenuOnRow(wrapper, 'nested.md')
+    const copyPathBtn = document.body.querySelector('[data-testid="ctx-copy-path"]') as HTMLButtonElement
+    expect(copyPathBtn).toBeTruthy()
+    await copyPathBtn.click()
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('/test/root/sub/nested.md')
+    expect(document.body.querySelector('[data-tree-context-menu]')).toBeFalsy()
+
+    // 复制相对路径
+    await openContextMenuOnRow(wrapper, 'nested.md')
+    const copyRelBtn = document.body.querySelector('[data-testid="ctx-copy-relative-path"]') as HTMLButtonElement
+    expect(copyRelBtn).toBeTruthy()
+    await copyRelBtn.click()
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('sub/nested.md')
+    expect(document.body.querySelector('[data-tree-context-menu]')).toBeFalsy()
 
     wrapper.unmount()
   })
@@ -440,7 +469,7 @@ describe('FileTree', () => {
 
   it('点击「新建文件」→ 行内 input 出现 + 默认 "未命名文档" + 静态 ".md" 后缀', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件')) as HTMLButtonElement
     await newFileBtn.click()
@@ -463,7 +492,7 @@ describe('FileTree', () => {
 
   it('新建文件:改名 + Enter → writeTextFile 调用 + 行内 row 消失', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件')) as HTMLButtonElement
     await newFileBtn.click()
@@ -485,7 +514,7 @@ describe('FileTree', () => {
 
   it('新建文件:已存在同名 → 错误显示在 input.title,row 保留', async () => {
     const wrapper = await mountWithEntries([entry('a.md', false)])
-    await openContextMenuOnRow(wrapper, 'a.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件')) as HTMLButtonElement
     await newFileBtn.click()
@@ -507,7 +536,7 @@ describe('FileTree', () => {
 
   it('新建文件:默认空值 + blur → 静默取消,不建文件', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件')) as HTMLButtonElement
     await newFileBtn.click()
@@ -525,7 +554,7 @@ describe('FileTree', () => {
 
   it('新建文件:默认空值 + Enter → 显示空错误,row 保留', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件')) as HTMLButtonElement
     await newFileBtn.click()
@@ -547,7 +576,7 @@ describe('FileTree', () => {
 
   it('点击「新建文件夹」→ 行内 input 出现 + 默认空值 + 无 .md 后缀', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newDirBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件夹')) as HTMLButtonElement
     await newDirBtn.click()
@@ -565,7 +594,7 @@ describe('FileTree', () => {
 
   it('新建目录:改名 + Enter → mkdir 调用', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newDirBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件夹')) as HTMLButtonElement
     await newDirBtn.click()
@@ -780,7 +809,7 @@ describe('FileTree', () => {
 
   it('行内编辑:Escape → 取消,row 消失,fs 未调', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件')) as HTMLButtonElement
     await newFileBtn.click()
@@ -797,7 +826,7 @@ describe('FileTree', () => {
 
   it('行内编辑:点外部 → 提交(对齐全平台编辑约定)', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件')) as HTMLButtonElement
     await newFileBtn.click()
@@ -819,7 +848,7 @@ describe('FileTree', () => {
 
   it('行内编辑:点 row 内(input 自己)不提交,row 保留', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件')) as HTMLButtonElement
     await newFileBtn.click()
@@ -837,14 +866,14 @@ describe('FileTree', () => {
 
   it('行内编辑:右键菜单打开 → 自动取消行内编辑', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
-    await openContextMenuOnRow(wrapper, 'note.md')
+    await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
       .find(b => b.textContent?.includes('新建文件')) as HTMLButtonElement
     await newFileBtn.click()
     await nextTick()
     expect(activeInlineRow()).toBeTruthy()
 
-    // 再右键同一行 → 应当取消行内编辑 + 打开菜单
+    // 再右键文件行 → 应当取消行内编辑 + 打开菜单
     const row = findRowByName(wrapper, 'note.md')!
     triggerContextMenu(row)
     await nextTick()
