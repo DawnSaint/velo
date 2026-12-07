@@ -31,11 +31,13 @@ import type { EditorState } from 'prosemirror-state'
 import type { Node as PMNode } from 'prosemirror-model'
 import type { EditorView } from 'prosemirror-view'
 import { useNotifyStore } from '@/stores/notify'
+import { useImagePreviewStore } from '@/stores/imagePreview'
 import {
   chevronDownSvg,
   chevronUpSvg,
   checkSvg,
   copySvg,
+  maximizeSvg,
   trashSvg,
 } from '@/components/icons/widgetIcons'
 import { isMermaidFolded, foldKey } from './FoldDecoration'
@@ -327,12 +329,18 @@ function makeMermaidWidget(
   //   - 展开态:chevron-up(向上)→ 点击收起 code block
   // (避免叉号容易被误认为删除;未来要做可缩放/拖动,这是唯一入口)
   toolbar.appendChild(makeToggleBtn(getPos, isEditing))
+  toolbar.appendChild(makeZoomBtn(svgArea))
   toolbar.appendChild(makeCopyBtn(svgArea))
   toolbar.appendChild(makeDeleteBtn(getPos))
   dom.appendChild(toolbar)
 
-  // v0.4.6+:SVG 区域不再响应 click(避免与后续 zoom/pan 拖动手势冲突);
-  // 展开/收起 code block 仅通过 toolbar 上的 chevron 按钮。
+  // 单击 SVG 不响应(避免误触与跨块选区冲突),双击弹出全屏遮罩预览。
+  svgArea.addEventListener('dblclick', (e) => {
+    if (!(svgArea.querySelector('svg') instanceof SVGElement)) return
+    e.preventDefault()
+    e.stopPropagation()
+    openMermaidPreview(svgArea)
+  })
   //
   // 主题切换(pele):SVG 颜色全部引用 --pele-* CSS 变量,_mermaid.scss 的
   // .dark 规则翻变量即完成 light/dark 切换 —— 不再需要 velo:theme-change
@@ -431,6 +439,45 @@ function makeToggleBtn(getPos: () => number | undefined, isEditing: boolean): HT
     const pos = resolveMermaidContentPos(view, getPos)
     if (pos == null) return
     toggleMermaidSourceAt(view, pos)
+  })
+  return btn
+}
+
+/** 打开 Mermaid 全屏遮罩预览(toolbar 按钮 + 双击 SVG 共用)。
+ *  直接传递内联主题变量后的矢量 SVG,放大不发虚。 */
+export function openMermaidPreview(svgArea: HTMLElement): boolean {
+  const svg = svgArea.querySelector('svg')
+  if (!(svg instanceof SVGElement)) return false
+  try {
+    const computed = getComputedStyle(svg)
+    const markup = serializeStandaloneSvg(svg, computed)
+    const { width, height } = getSvgDimensions(svg)
+    const background = computed.getPropertyValue('--pele-bg').trim() || undefined
+    useImagePreviewStore().openSvg({ markup, width, height, background }, 'Mermaid 图表')
+    return true
+  }
+  catch {
+    return false
+  }
+}
+
+function makeZoomBtn(svgArea: HTMLElement): HTMLElement {
+  const btn = document.createElement('button')
+  btn.type = 'button'
+  btn.className = 'velo-icon-btn mermaid-btn mermaid-btn-zoom'
+  btn.title = '放大预览'
+  btn.setAttribute('aria-label', '放大预览')
+  btn.innerHTML = maximizeSvg(14)
+  btn.addEventListener('mousedown', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+  })
+  btn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!openMermaidPreview(svgArea)) {
+      useNotifyStore().warning('图表尚未渲染完成')
+    }
   })
   return btn
 }

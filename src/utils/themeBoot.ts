@@ -13,6 +13,10 @@
 const THEME_MODE_KEY = 'velo.theme-mode'
 /** localStorage 镜像 key：界面布局模式。与 public/theme-boot.js 保持一致。 */
 const SHELL_LAYOUT_KEY = 'velo.shell-layout'
+/** localStorage 镜像 key：侧栏宽度(px)。让 Vue 首帧就拿到保存的宽度,避免启动期跳变。 */
+const SIDEBAR_WIDTH_KEY = 'velo.sidebar-width'
+/** localStorage 镜像 key：侧栏展开/收起态('1' | '0')。避免启动期闪现后收起。 */
+const SIDEBAR_OPEN_KEY = 'velo.sidebar-open'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type ShellLayout = 'island' | 'zen'
@@ -46,6 +50,41 @@ export function readShellLayoutMirror(): ShellLayout {
 /** 写界面布局镜像。写失败只影响下次启动的首帧定色，不影响当前会话。 */
 export function writeShellLayoutMirror(layout: ShellLayout): void {
   try { localStorage.setItem(SHELL_LAYOUT_KEY, layout) }
+  catch { /* 存储被禁用：静默降级 */ }
+}
+
+/** 读取上次保存的侧栏宽度镜像；无镜像 / 非法值时返回 null，由 store 回退默认。 */
+export function readSidebarWidthMirror(): number | null {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_WIDTH_KEY)
+    if (raw === null) return null
+    const parsed = Number(raw)
+    if (Number.isFinite(parsed)) return parsed
+  }
+  catch { /* 存储被禁用：静默降级 */ }
+  return null
+}
+
+/** 写侧栏宽度镜像。 */
+export function writeSidebarWidthMirror(width: number): void {
+  try { localStorage.setItem(SIDEBAR_WIDTH_KEY, String(Math.round(width))) }
+  catch { /* 存储被禁用：静默降级 */ }
+}
+
+/** 读取上次保存的侧栏展开状态镜像；无镜像 / 非法值时返回 null，由 store 按布局回退默认。 */
+export function readSidebarOpenMirror(): boolean | null {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_OPEN_KEY)
+    if (raw === '1') return true
+    if (raw === '0') return false
+  }
+  catch { /* 存储被禁用：静默降级 */ }
+  return null
+}
+
+/** 写侧栏展开状态镜像。 */
+export function writeSidebarOpenMirror(open: boolean): void {
+  try { localStorage.setItem(SIDEBAR_OPEN_KEY, open ? '1' : '0') }
   catch { /* 存储被禁用：静默降级 */ }
 }
 

@@ -12,6 +12,10 @@ import {
   writeThemeModeMirror,
   readShellLayoutMirror,
   writeShellLayoutMirror,
+  readSidebarWidthMirror,
+  writeSidebarWidthMirror,
+  readSidebarOpenMirror,
+  writeSidebarOpenMirror,
   type ShellLayout,
 } from '@/utils/themeBoot'
 
@@ -158,11 +162,29 @@ export const useEditorStore = defineStore('editor', () => {
   // workspaceStore.sidebarWidth 是 computed 读 editorStore.sidebarWidth;workspaceStore.setSidebarWidth
   // 委托 editorStore.setSidebarWidth。旧 velo-workspaces.json 的 per-workspace sidebarWidth 在
   // 启动时由 migrateWorkspacesIfNeeded 迁移到此处(写回 velo-settings.json)。
-  const sidebarWidth = ref<number>(SIDEBAR_WIDTH_DEFAULT)
+  const initialSidebarWidth = readSidebarWidthMirror()
+  const sidebarWidth = ref<number>(
+    initialSidebarWidth !== null ? clampSidebarWidth(initialSidebarWidth) : SIDEBAR_WIDTH_DEFAULT,
+  )
 
-  /** 设侧栏宽度(px):clamp 到 [MIN, MAX] 后写 ref,驱动 UI + 落盘。 */
+  /** 侧栏展开/收起态。初值读首帧镜像防启动期闪跳;首次无记录时 Island 默认展开、Zen 默认收起。 */
+  const initialSidebarOpen = readSidebarOpenMirror()
+  const sidebarOpen = ref<boolean>(
+    initialSidebarOpen !== null ? initialSidebarOpen : shellLayout.value !== 'zen',
+  )
+
+  /** 设侧栏宽度(px):clamp 到 [MIN, MAX] 后写 ref + localStorage 镜像,驱动 UI + 落盘。 */
   function setSidebarWidth(width: number) {
-    sidebarWidth.value = clampSidebarWidth(width)
+    const clamped = clampSidebarWidth(width)
+    sidebarWidth.value = clamped
+    writeSidebarWidthMirror(clamped)
+  }
+
+  /** 设侧栏展开/收起态:写 ref + localStorage 镜像,驱动持久化落盘。 */
+  function setSidebarOpen(open: boolean) {
+    if (sidebarOpen.value === open) return
+    sidebarOpen.value = open
+    writeSidebarOpenMirror(open)
   }
 
   /** 实际渲染的顶部视图入口 = order 过滤掉 hidden。ActivityBar.vue v-for 直接读它。 */
@@ -248,7 +270,13 @@ export const useEditorStore = defineStore('editor', () => {
       zoomLevel.value = clampZoomLevel(e.zoomLevel)
     }
     if (typeof e.sidebarWidth === 'number' && Number.isFinite(e.sidebarWidth)) {
-      sidebarWidth.value = clampSidebarWidth(e.sidebarWidth)
+      const clamped = clampSidebarWidth(e.sidebarWidth)
+      sidebarWidth.value = clamped
+      writeSidebarWidthMirror(clamped)
+    }
+    if (typeof e.sidebarOpen === 'boolean') {
+      sidebarOpen.value = e.sidebarOpen
+      writeSidebarOpenMirror(e.sidebarOpen)
     }
     // 排版格式化设置: RuleScopes 字段向后兼容旧版 boolean，非规则字段逐字段守门
     if (e.cjkFormatting && typeof e.cjkFormatting === 'object') {
@@ -296,6 +324,7 @@ export const useEditorStore = defineStore('editor', () => {
       autoPairEnabled: autoPairEnabled.value,
       zoomLevel: zoomLevel.value,
       sidebarWidth: sidebarWidth.value,
+      sidebarOpen: sidebarOpen.value,
       cjkFormatting: { ...cjkFormatting.value },
       activityBarOrder: activityBarOrder.value,
       activityBarHidden: activityBarHidden.value,
@@ -324,6 +353,8 @@ export const useEditorStore = defineStore('editor', () => {
     zoomLevel,
     sidebarWidth,
     setSidebarWidth,
+    sidebarOpen,
+    setSidebarOpen,
     cjkFormatting,
     activityBarOrder,
     activityBarHidden,

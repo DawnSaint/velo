@@ -322,6 +322,7 @@ describe('editor store 字体选配 hydrate / snapshot', () => {
 
 describe('editor store sidebarWidth (v0.7.13 全局粒度)', () => {
   beforeEach(() => {
+    localStorage.clear()
     setActivePinia(createPinia())
   })
 
@@ -374,6 +375,48 @@ describe('editor store sidebarWidth (v0.7.13 全局粒度)', () => {
     store.setSidebarWidth(420)
     const snap = store.snapshotSettings()
     expect(snap.sidebarWidth).toBe(420)
+  })
+
+  it('sidebarWidth 写入 localStorage 镜像,新 store 首帧直接继承避免启动跳变', () => {
+    const store1 = useEditorStore()
+    store1.setSidebarWidth(312)
+    setActivePinia(createPinia())
+    const store2 = useEditorStore()
+    expect(store2.sidebarWidth).toBe(312)
+  })
+})
+
+describe('editor store sidebarOpen 持久化与镜像', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    setActivePinia(createPinia())
+  })
+
+  it('无记录时 Island 默认展开,Zen 默认收起', () => {
+    expect(useEditorStore().sidebarOpen).toBe(true)
+
+    localStorage.setItem('velo.shell-layout', 'zen')
+    setActivePinia(createPinia())
+    expect(useEditorStore().sidebarOpen).toBe(false)
+  })
+
+  it('setSidebarOpen 同步 localStorage 镜像与 snapshot,hydrate 覆盖回写', () => {
+    const store1 = useEditorStore()
+    store1.setSidebarOpen(false)
+    expect(store1.snapshotSettings().sidebarOpen).toBe(false)
+
+    setActivePinia(createPinia())
+    const store2 = useEditorStore()
+    expect(store2.sidebarOpen).toBe(false)
+
+    store2.hydrateSettings({
+      fontSize: '16px',
+      primaryColor: '#1F71D9',
+      sidebarOpen: true,
+    })
+    expect(store2.sidebarOpen).toBe(true)
+    setActivePinia(createPinia())
+    expect(useEditorStore().sidebarOpen).toBe(true)
   })
 })
 

@@ -65,11 +65,11 @@
   }
 }
 
-/* SVG area(默认态点击切到编辑)。
+/* SVG area(双击放大预览)。
    flex 居中:懒加载高度衔接下 svgArea 会带 min-height(缓存高度 / pre 实测
    高度),loader / 占位 / 错误提示在预留空间内居中,SVG 也在其中居中。 */
 .velo-editor .mermaid-svg-area {
-  cursor: pointer;
+  cursor: default;
   border-radius: 6px;
   min-height: 40px;
   position: relative;
@@ -77,10 +77,6 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-}
-
-.velo-editor .mermaid-node.is-editing .mermaid-svg-area {
-  cursor: default;
 }
 
 /* 自管 toolbar(沿用 .velo-code-toolbar-widget 视觉风格) */

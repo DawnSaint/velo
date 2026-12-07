@@ -58,6 +58,8 @@ export interface PersistedSettings {
     zoomLevel?: number
     /** 侧栏宽度(可选)。全局 UI 偏好,所有工作区/窗口共享一个值(px,200-600,默认 256)。 */
     sidebarWidth?: number
+    /** 侧栏展开/收起状态(可选)。全局 UI 偏好,首次无记录时 Island 默认展开、Zen 默认收起。 */
+    sidebarOpen?: boolean
   }
   document: {
     autoSaveEnabled: boolean

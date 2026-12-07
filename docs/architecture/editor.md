@@ -123,6 +123,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **块级 HTML 源码切换走 `code_block` 替换**：HTML 源码常含换行，纯文本在 paragraph 里会被 Enter 拆段；`code_block{code:true}` 保留换行。行内 HTML 走"替换成纯文本"（同 imageEdit 范式）。
 - **atom 节点选中态共用 `nodes/selectionSync.ts`**：三通道判断（DOM 选区纵向重叠、PM state 重叠、鼠标触碰）；拖蓝期间只用 DOM selection（PM 的 DOM 同步是异步 rAF），松开时扩展 PM 选区把节点纳入，否则删除只删文字不删节点。
 - **图片段落尾随空行**：image 是 inline atom 但 `display:block`，作为段落末子时 PM 补 `<br class="ProseMirror-trailingBreak">` 撑出空行，用 scoped 兄弟选择器隐藏（`_editor-image.scss`）。
+- **`img.ProseMirror-separator` 必须保 `display: inline`（且不加 `!important`）**：未引入官方 `prosemirror.css` 时，Tailwind v4 Preflight 的 `img { display: block }` 会把 PM 在行末 `contenteditable="false"` 行内 atom 节点（如 `<kbd>` / `emoji`）后注入的 `ProseMirror-separator` 变成块级，把 `ProseMirror-trailingBreak` 挤到下一行形成视觉假换行。`_editor-base.scss` 以无 `!important` 的 unlayered 规则覆盖 Preflight，同时让 `_editor-code` / `_editor-image` / `_editor-fold` 的高特异性覆盖继续生效。
 - **HTML img 两级分流**：独立 `<img>` → `image({htmlSource:true, htmlAttrs})`；嵌套 `<img>` → `html_block` 渲染层代理（`nodes/HtmlNodeView.ts` 用 DOMPurify sanitize 后 innerHTML）。
 - **`math_block` 同样去 atom**：改 `content:'text*'` + contentDOM，`renderKatex` 只写 display 层（`contenteditable=false`），await 后判 `isConnected` 再写入。
 
@@ -136,6 +137,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **code header 是 `Decoration.widget(pos, side:-1)`**：整块删除后 PM 不会自动删它，靠 plugin 缓存 `decoSet` + `prev.decoSet.map(tr.mapping, tr.doc)` 增量平移。mermaid 展开态传 `hideFoldBtn`，避免与自带 toolbar 打斗。
 - **wrap / 行号是 per-block 运行时视图态**：`codeWrapPlugin`（默认开启，跟踪的是"已关闭"集合）与 `codeLineNumberPlugin`（默认关闭）都用 `Set<number>` 挂 pos，不持久化、不进 schema / markdownIO。
 - **Mermaid 图片复制走浏览器图片剪贴板**：复制按钮与右键菜单共用同一条 `SVG → 内联主题变量 → canvas → PNG Blob` 管线；不支持图片剪贴板或渲染未完成时通过 Toast 明确报错。
+- **Mermaid 放大预览复用全局 `ImagePreviewLightbox`**：toolbar 放大按钮与双击 SVG 区域共用 `openMermaidPreview` → `useImagePreviewStore().openSvg()`；直接传递内联主题变量后的矢量 SVG 与 `--pele-bg` 底色渲染卡片（不走 PNG 光栅化，卡片不挂 `will-change: transform` 以保持矢量放大锐利，适应视口比例上限放宽至 2×）。
 - **Mermaid 右键菜单按 DOM 反查节点位置**：widget 是 `Decoration.widget`，`DecorationSet.map` 平移时复用 widget DOM 但 `code_block` 的 pos 已变，任何写在 DOM 上的位置缓存都会 stale。拦截插件改用 widget 前面的 `pre` 与 `view.nodeDOM(pos)` 逐一比对，拿到当前文档坐标；删除 / 展开 / 复制等命令执行前再校验一次（菜单打开期间文档可能变化）。复制整块写带围栏的 markdown，复制 Mermaid 代码写纯源码；另存为在 Tauri 走系统 save dialog + fs，dev web 端降级为浏览器下载。
 - **图片右键菜单与 mermaid / table 同范式**：`plugins/imageContextMenu.ts` 拦截 `.velo-image-inline` 内的 `contextmenu`（编辑按钮、失败占位都算节点内），同样用 `view.nodeDOM(pos) === wrapper` 反查当前位置，空 `src` 的占位节点不接管。命令侧 `nodes/imageContextActions.ts` 复用现成能力：复制图片 / 文本走 `utils/clipboard`，另存为走 Tauri save dialog + `copyFile`（dev web 降级浏览器下载），编辑源码直接调 `imageEditPlugin` 的 `triggerImageEdit`。「删除图片文件」= `fs.remove` + 倒序删掉文档中所有同 `absPath` 的 image 节点（含引用式链接等不可靠判定的取舍：以解析后的绝对路径比对，宁可少删不误删），破坏性操作二次走 `useConfirmStore`。三个编辑器内右键菜单互斥，共用一份 `useContextMenu` 外部点击 / Escape / 滚动关闭。
 

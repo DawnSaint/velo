@@ -106,6 +106,11 @@ const staleEntry = useStaleEntry()
 // true → PM mount,行为一致,不会卡白屏)。
 const settingsReady = ref(false)
 const codeBlockReady = ref(false)
+// 侧栏过渡动画守门:settings hydrate 写入保存的 sidebarWidth 并完成首帧布局后才启用
+// CSS transition,避免启动期侧栏从默认宽度向持久化宽度滑移产生可见位移。
+const sidebarTransitionsReady = ref(false)
+let sidebarReadyRaf1: number | null = null
+let sidebarReadyRaf2: number | null = null
 // 标签恢复完成标志:Phase 1(createTabsFromPaths)或 fallback init 后置 true。
 // 守门编辑器/WelcomeDialog,避免启动期先显示“未命名”Tab 再跳变为恢复的 Tab。
 const tabsReady = ref(false)
@@ -115,6 +120,13 @@ void initSettings()
     mark('settings-ready')
     // 窗口是 visible(false) 创建的：主题 hydrate 完、Vue 首帧落地后再显示。
     void revealMainWindow()
+    sidebarReadyRaf1 = requestAnimationFrame(() => {
+      sidebarReadyRaf1 = null
+      sidebarReadyRaf2 = requestAnimationFrame(() => {
+        sidebarReadyRaf2 = null
+        sidebarTransitionsReady.value = true
+      })
+    })
   })
   .then(async () => {
     // 等 settings hydrate 完再读 store 主题(此时是用户值,可能不是 DEFAULT)
@@ -157,13 +169,21 @@ const DiffView = defineAsyncComponent(() => import('@/components/DiffView.vue'))
 // 设置页不再挤在左侧栏(#settings-panel 重做):改为整页接管编辑器主区域。
 // leftPanelView 只剩 'sidebar'(文件树 / 大纲 / 搜索 / 资产 / 历史);设置走 settingsOpen/Active。
 type LeftPanelView = 'sidebar' | null
-const leftPanelView = ref<LeftPanelView>('sidebar')
+const leftPanelView = ref<LeftPanelView>(store.sidebarOpen ? 'sidebar' : null)
 const isZen = computed(() => store.shellLayout === 'zen')
 // Zen 模式左缘悬停临时预览态(Edge Peek):不改变持久 leftPanelView,移出后自动缩回
 const zenEdgePeek = ref(false)
 const zenEdgeStripRef = ref<HTMLElement | null>(null)
 const sidebarAsideRef = ref<HTMLElement | null>(null)
 const sidebarVisible = computed(() => leftPanelView.value === 'sidebar' || (isZen.value && zenEdgePeek.value))
+
+watch(leftPanelView, (view) => {
+  store.setSidebarOpen(view === 'sidebar')
+})
+watch(() => store.sidebarOpen, (open) => {
+  const next: LeftPanelView = open ? 'sidebar' : null
+  if (leftPanelView.value !== next) leftPanelView.value = next
+})
 
 let zenPeekEnterTimer: ReturnType<typeof setTimeout> | null = null
 let zenPeekLeaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -238,7 +258,7 @@ function dismissZenEdgePeek() {
 }
 
 // 侧栏展开/收起过渡期间保活 DOM 200ms,让动画丝滑收起后再触发 KeepAlive onDeactivated 解绑监听。
-const sidebarRendered = ref(true)
+const sidebarRendered = ref(sidebarVisible.value)
 let sidebarUnmountTimer: ReturnType<typeof setTimeout> | null = null
 watch(sidebarVisible, (visible) => {
   if (sidebarUnmountTimer) {
@@ -302,6 +322,26 @@ const DRAG_COLLAPSE_BELOW = 80
 // onDragReopen 时还原。null 表示"本次拖拽还没收过侧栏"。isDragging watcher
 // 在拖拽开始/结束时清空,保证非拖拽场景下该变量无副作用。
 const dragCollapseRestoreView = ref<LeftPanelView | null>(null)
+// 拖拽跨过折叠阈值(onDragCollapse / onDragReopen)时短暂放行过渡,实现 Island 宽
+// 度收起与 Zen 抽屉滑出/正文复位的平滑吸附动效;普通连续拖拽仍保持 transition-none
+// 1:1 跟手。
+const SIDEBAR_DRAG_SNAP_MS = 220
+const sidebarDragSnapping = ref(false)
+let dragSnapTimer: ReturnType<typeof setTimeout> | null = null
+function clearDragSnapTimer() {
+  if (dragSnapTimer) {
+    clearTimeout(dragSnapTimer)
+    dragSnapTimer = null
+  }
+}
+function triggerDragSnap() {
+  sidebarDragSnapping.value = true
+  clearDragSnapTimer()
+  dragSnapTimer = setTimeout(() => {
+    sidebarDragSnapping.value = false
+    dragSnapTimer = null
+  }, SIDEBAR_DRAG_SNAP_MS)
+}
 const sidebarWidthRef = ref<number>(workspaceStore.sidebarWidth)
 const sidebarSplitter = useResizeSplitter({
   width: sidebarWidthRef,
@@ -324,14 +364,23 @@ const sidebarSplitter = useResizeSplitter({
   },
   dragCollapseBelow: DRAG_COLLAPSE_BELOW,
   onDragCollapse: () => {
+    triggerDragSnap()
     dragCollapseRestoreView.value = leftPanelView.value
     leftPanelView.value = null
     zenEdgePeek.value = false
   },
   onDragReopen: () => {
-    if (dragCollapseRestoreView.value) leftPanelView.value = dragCollapseRestoreView.value
+    if (dragCollapseRestoreView.value) {
+      triggerDragSnap()
+      leftPanelView.value = dragCollapseRestoreView.value
+    }
   },
 })
+const sidebarSnapActive = computed(
+  () => sidebarTransitionsReady.value
+    && !layoutSwitching.value
+    && (!sidebarSplitter.isDragging.value || sidebarDragSnapping.value),
+)
 // sidebarWidth 变化(editorStore 全局值变化)→ 同步到 UI ref
 // v0.7.13 起全局粒度,切 workspace 不再改变 sidebarWidth;但程序设置 / hydrate 路径仍可能改它。
 watch(() => workspaceStore.sidebarWidth, (n) => {
@@ -339,6 +388,10 @@ watch(() => workspaceStore.sidebarWidth, (n) => {
 })
 watch(() => sidebarSplitter.isDragging.value, (dragging, was) => {
   if (dragging !== was) dragCollapseRestoreView.value = null
+  if (dragging) {
+    clearDragSnapTimer()
+    sidebarDragSnapping.value = false
+  }
   // 大文档拖拽卡顿优化:推挤式侧栏(Island / Zen 固定展开)拖拽期间冻结 .velo-editor 宽度,避免每帧 text reflow。
   if (dragging && (!isZen.value || leftPanelView.value === 'sidebar')) {
     const editorEl = document.querySelector('.velo-editor')
@@ -1417,7 +1470,16 @@ draftTimer = null
     sidebarUnmountTimer = null
   }
   clearZenPeekTimers()
+  clearDragSnapTimer()
   clearLayoutSwitchRafs()
+  if (sidebarReadyRaf1 !== null) {
+    cancelAnimationFrame(sidebarReadyRaf1)
+    sidebarReadyRaf1 = null
+  }
+  if (sidebarReadyRaf2 !== null) {
+    cancelAnimationFrame(sidebarReadyRaf2)
+    sidebarReadyRaf2 = null
+  }
 // keydown / dirtyFlushTimer / stopWorkspaceWatch 的清理已由各 composable 的 onBeforeUnmount 接管
 window.removeEventListener('blur', onWindowBlur)
 window.removeEventListener('focus', onWindowFocus)
@@ -1638,16 +1700,18 @@ watch(editorRef, (v) => {
           isZen
             ? [
               'absolute top-1 bottom-3 z-30 rounded-2xl border border-[var(--surface-border)] shadow-[var(--shadow-popover)]',
-              sidebarSplitter.isDragging.value
-                ? 'pointer-events-none transition-none'
-                : (layoutSwitching ? 'transition-none' : 'transition-[left,opacity] duration-200 ease-out'),
+              sidebarSplitter.isDragging.value ? 'pointer-events-none' : '',
+              sidebarSnapActive
+                ? 'transition-[left,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
+                : 'transition-none',
               sidebarVisible ? 'left-3 opacity-100' : '-left-3 pointer-events-none opacity-0',
             ]
             : [
               'shrink-0 overflow-hidden bg-[var(--surface-0)]',
-              sidebarSplitter.isDragging.value
-                ? 'pointer-events-none transition-none'
-                : (layoutSwitching ? 'transition-none' : 'transition-[width,opacity] duration-200 ease-out'),
+              sidebarSplitter.isDragging.value ? 'pointer-events-none' : '',
+              sidebarSnapActive
+                ? 'transition-[width,opacity] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
+                : 'transition-none',
               sidebarVisible ? 'opacity-100' : 'pointer-events-none opacity-0',
             ],
         ]"
@@ -1703,7 +1767,9 @@ watch(editorRef, (v) => {
         class="flex min-w-0 flex-1 flex-col pr-2 pb-2 layout-zen:p-0"
         :class="[
           { 'pl-2': !leftPanelView && !isZen },
-          isZen ? (sidebarSplitter.isDragging.value || layoutSwitching ? 'transition-none' : 'transition-[padding-left] duration-200 ease-out') : '',
+          sidebarSnapActive
+            ? 'transition-[padding-left] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
+            : 'transition-none',
         ]"
         :style="zenPinnedSidebar ? { paddingLeft: `${displaySidebarWidth + 12}px` } : undefined"
         @pointerdown="dismissZenEdgePeek"

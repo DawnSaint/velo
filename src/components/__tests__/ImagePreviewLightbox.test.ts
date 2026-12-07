@@ -339,4 +339,54 @@ describe('ImagePreviewLightbox', () => {
     expect(s.isOpen).toBe(true)
     expect(percent()).toBe('125%')
   })
+
+  it('SVG 矢量预览:直接渲染卡片、按矢量适应视口、双击缩放与点背景关闭', async () => {
+    mountLightbox()
+    const s = useImagePreviewStore()
+    s.openSvg({
+      markup: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800"><rect width="1200" height="800" /></svg>',
+      width: 1200,
+      height: 800,
+      background: '#ffffff',
+    }, 'Mermaid 图表')
+    await nextTick()
+
+    const card = el('[data-testid="lp-svg"]')
+    expect(card.querySelector('svg')).not.toBeNull()
+    expect(bodyText()).toContain('Mermaid 图表')
+    expect(bodyText()).toContain('1200 × 800')
+    expect(exists('img.lp-img')).toBe(false)
+    expect(exists('[data-testid="lp-next"]')).toBe(false)
+    // jsdom 视口 1024×768:min((1024-144)/1248, (768-160)/848, 2) = 0.7051… → 71%
+    expect(percent()).toBe('71%')
+
+    // 单击卡片不关闭
+    card.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    card.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+    card.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 200, clientY: 200 }))
+    await nextTick()
+    expect(s.isOpen).toBe(true)
+
+    // 双击卡片切换到 100%,再双击回适应
+    card.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    card.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+    card.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 200, clientY: 200 }))
+    await nextTick()
+    expect(percent()).toBe('100%')
+
+    for (let i = 0; i < 2; i++) {
+      card.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+      card.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+      card.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 200, clientY: 200 }))
+    }
+    await nextTick()
+    expect(percent()).toBe('71%')
+
+    // 点暗背景关闭
+    el('.absolute.inset-0.flex').dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }))
+    el('.absolute.inset-0.flex').dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+    el('.absolute.inset-0.flex').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await nextTick()
+    expect(s.isOpen).toBe(false)
+  })
 })

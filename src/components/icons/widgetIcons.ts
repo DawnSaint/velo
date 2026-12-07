@@ -64,6 +64,13 @@ const IMAGE_OFF_INNER
   + '<path d="M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59" />'
   + '<path d="M21 15V5a2 2 0 0 0-2-2H9" />'
 
+// maximize-2:lucide 标准 path(右上 + 左下对角双向箭头,表示放大预览)
+const MAXIMIZE_2_INNER
+  = '<polyline points="15 3 21 3 21 9" />'
+  + '<polyline points="9 21 3 21 3 15" />'
+  + '<line x1="21" y1="3" x2="14" y2="10" />'
+  + '<line x1="3" y1="21" x2="10" y2="14" />'
+
 /** 向下箭头(代码块语言下拉、mermaid 收起)。 */
 export const chevronDownSvg = (size: number): string => makeSvg(CHEVRON_DOWN_INNER, size)
 
@@ -96,3 +103,6 @@ export const alignJustifySvg = (size: number): string => makeSvg(ALIGN_JUSTIFY_I
 
 /** image-off 图标(图片加载失败占位符)。描边收细到 1.5,与提示文案同重量级。 */
 export const imageOffSvg = (size: number): string => makeSvg(IMAGE_OFF_INNER, size, 1.5)
+
+/** maximize-2 图标(mermaid 放大预览按钮)。 */
+export const maximizeSvg = (size: number): string => makeSvg(MAXIMIZE_2_INNER, size)

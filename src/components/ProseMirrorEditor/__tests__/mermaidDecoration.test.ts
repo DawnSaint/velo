@@ -13,6 +13,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { useImagePreviewStore } from '@/stores/imagePreview'
 import { EditorState } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import { schema } from '../editor/schema'
@@ -616,6 +617,54 @@ describe('mermaidDecoration widget 复用(展开不重绘)', () => {
     expect(deco.editNodeSet.has(newBlockPos + 1)).toBe(true)
     const pre = view.dom.querySelector('pre[data-mermaid-source]') as HTMLElement | null
     expect(pre!.dataset.mermaidSource).toBe('visible')
+
+    view.destroy()
+  })
+})
+
+describe('mermaidDecoration 放大预览', () => {
+  const flushRenders = () => new Promise<void>(resolve => setTimeout(resolve, 0))
+
+  it('点击 toolbar 放大按钮打开遮罩预览', async () => {
+    const view = makeView('```mermaid\ngraph TD\n  A-->B\n```')
+    await flushRenders()
+
+    const svg = view.dom.querySelector('.mermaid-svg-area svg') as SVGElement | null
+    expect(svg).not.toBeNull()
+    svg!.setAttribute('viewBox', '0 0 640 320')
+
+    const btn = view.dom.querySelector('.mermaid-btn-zoom') as HTMLElement | null
+    expect(btn).not.toBeNull()
+    btn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+
+    const preview = useImagePreviewStore()
+    expect(preview.isOpen).toBe(true)
+    expect(preview.images[0]?.svg?.width).toBe(640)
+    expect(preview.images[0]?.svg?.height).toBe(320)
+    expect(preview.images[0]?.svg?.markup).toContain('<svg')
+
+    view.destroy()
+  })
+
+  it('双击图表区域打开遮罩预览,无 SVG 时不打开', async () => {
+    const view = makeView('```mermaid\ngraph TD\n  A-->B\n```')
+    await flushRenders()
+
+    const svgArea = view.dom.querySelector('.mermaid-svg-area') as HTMLElement
+    const svg = svgArea.querySelector('svg') as SVGElement
+    svg.setAttribute('viewBox', '0 0 500 260')
+
+    svgArea.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+
+    const preview = useImagePreviewStore()
+    expect(preview.isOpen).toBe(true)
+    expect(preview.images[0]?.svg?.width).toBe(500)
+    expect(preview.images[0]?.svg?.height).toBe(260)
+
+    preview.close()
+    svg.remove()
+    svgArea.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    expect(preview.isOpen).toBe(false)
 
     view.destroy()
   })
