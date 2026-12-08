@@ -1,85 +1,60 @@
-# Velo
+<div align="center">
+  <img src="src/assets/Velo.png" alt="Velo Logo" width="88" />
+  <h1>Velo</h1>
+  <p><strong>轻量纯粹的 Markdown 编辑器</strong></p>
 
-基于 Tauri 2 / Vue 3 的桌面 Markdown 编辑器，底层用裸 [ProseMirror](https://prosemirror.net/) + [unified](https://unifiedjs.com/) (remark-parse / remark-stringify) 做 markdown 往返。
+  <p>
+    <a href="https://github.com/DawnSaint/velo/releases/latest"><img src="https://img.shields.io/github/v/release/DawnSaint/velo?style=flat-square&color=2563eb&label=Release" alt="Latest Release" /></a>
+    <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square" alt="Platform" />
+    <img src="https://img.shields.io/badge/Built%20with-Tauri%202%20%2B%20Vue%203-0f766e?style=flat-square" alt="Tech Stack" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-f59e0b?style=flat-square" alt="License: MIT" /></a>
+  </p>
 
-- WYSIWYG 编辑
-- 文件系统
-- OS 文件关联：双击 `.md` 直接打开
-- 暗色模式
-- 查找替换(Ctrl+F / Ctrl+H)
+  <p>
+    <a href="#功能介绍">功能介绍</a> ·
+    <a href="#下载安装">下载安装</a> ·
+    <a href="docs/RELEASE_NOTES.md">更新日志</a>
+  </p>
+</div>
 
-> 架构索引与模块入口 → 见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-> 当前 / 下一版本 To-Do → 见 [`docs/ROADMAP.md`](docs/ROADMAP.md)
-> 版本变更日志 → 见 [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md)
-> 重大架构决策与重构记录 → 见 [`docs/DECISIONS.md`](docs/DECISIONS.md)
-> 测试目标与规约 → 见 [`docs/architecture/testing.md`](docs/architecture/testing.md)
+---
+
+**Velo** 是一款基于 **Tauri 2 + Vue 3** 开发的跨平台本地 Markdown 编辑器，提供流畅的「所见即所得」写作体验。
+
+## 功能介绍
+
+- **Live Preview 所见即所得 + 源代码模式**：即时渲染，兼顾直观阅读与精准控制，完整支持 GFM、数学公式、Mermaid 图表、主题代码高亮、脚注等语法。
+- **辅助写作与大文档优化**：支持深浅色切换、自定义字体、全局缩放、沉浸式写作模式、CJK 写作增强、一键格式化等功能；针对大文档深入优化，万行长文依然跟手。
+- **极速检索**：Rust 驱动的目录扫描与全文搜索/替换，极致性能体验。
+- **本地快照 × Git 历史合一**：自动生成本地时间线快照，融合 Git 提交记录展示历史变更。
+- **可靠守护**：内置异常退出崩溃恢复、外部文件变更自动同步与失效图片引用检测。
+- **PDF 实时分页预览**：导出 PDF 支持调整纸张尺寸、页边距、字号、行距，实现毫秒级实时预览。
+- **多格式一键直出**：支持导出 PDF、Word、HTML 以及图片。
 
 ---
 
 ## 下载安装
 
-[![GitHub Release](https://img.shields.io/badge/下载-GitHub_Release-blue?logo=github)](https://github.com/DawnSaint/velo/releases/latest)
+前往 [**GitHub Releases**](https://github.com/DawnSaint/velo/releases/latest) 下载最新版本：
 
-前往 [Releases 页面](https://github.com/DawnSaint/velo/releases/latest) 下载对应平台的安装包：
+| 平台 | 安装包 | 说明 |
+| :--- | :--- | :--- |
+| **Windows** (x64) | `Velo_x.x.x_x64-setup.exe` | Windows 10 / 11 |
+| **macOS** (Apple Silicon) | `Velo_x.x.x_aarch64.dmg` | macOS 11+ |
+| **macOS** (Intel) | `Velo_x.x.x_x64.dmg` | macOS 11+ |
+| **Linux** (x64) | `velo_x.x.x_amd64.deb`  | Ubuntu 22.04+ 等 |
 
-| 平台 | 下载文件 | 安装方式 |
-|------|---------|--------|
-| **Windows** x64 | `Velo_x.x.x_x64-setup.exe` | 双击运行安装程序 |
-| **macOS** Apple Silicon | `Velo_x.x.x_aarch64.dmg` | 打开 dmg → 拖到 Applications |
-| **macOS** Intel | `Velo_x.x.x_x64.dmg` | 打开 dmg → 拖到 Applications |
-| **Linux** x64 (Debian 系) | `velo_x.x.x_amd64.deb` | `sudo dpkg -i velo_x.x.x_amd64.deb` |
-| **Linux** x64 (通用) | `Velo_x.x.x_amd64.AppImage` | `chmod +x Velo_x.x.x_amd64.AppImage && ./Velo_x.x.x_amd64.AppImage` |
+<details>
+<summary>首次安装系统安全提示处理</summary>
 
-> macOS 首次打开如果提示「无法验证开发者」，前往 系统设置 → 隐私与安全性 → 点击「仍要打开」。
-> Windows 首次运行如果被 SmartScreen 拦截，点击「更多信息」→「仍要运行」。
-
----
-
-## 从源码构建
-
-```bash
-npm install            # 安装依赖
-npm run tauri:dev      # 桌面开发模式（推荐）
-npm run tauri:build    # 生产构建（产出 .exe / .dmg / .deb / .AppImage / .app）
-```
-
-仅前端开发（不起 Tauri 进程）：
-
-```bash
-npm run dev            # Vite dev server (port 5273)
-npm run build          # vue-tsc 类型检查 + 生产 bundle
-npm run type-check     # 仅类型检查
-```
+- **macOS**：若首次打开提示「无法验证开发者」，请前往 **系统设置 → 隐私与安全性**，点击 **「仍要打开」**。
+- **Windows**：若首次运行触发 SmartScreen 提示，点击 **「更多信息」 → 「仍要运行」** 即可。
+</details>
 
 ---
 
-## 快捷键
 
-| 操作 | 快捷键 |
-|------|--------|
-| 新建文档 | Ctrl/Cmd + N |
-| 打开文件 | Ctrl/Cmd + O |
-| 保存 | Ctrl/Cmd + S |
-| 另存为 | Ctrl/Cmd + Shift + S |
-| 查找 / 替换 | Ctrl/Cmd + F / H |
-| 撤销 / 重做 | Ctrl/Cmd + Z / Y |
-| 加粗 | Ctrl/Cmd + B |
-| 斜体 | Ctrl/Cmd + I |
-| 删除线 | Ctrl/Cmd + Alt + X |
-| Tab | 列表项内缩进 / 段落 / code-like 插 4 空格 |
-| Shift + Tab | 列表项反缩进 |
-| `$$` + Enter | 插入块级公式并进入编辑态 |
-
----
-
-## 平台
-
-- Windows 10/11
-- macOS 11+
-- Linux（GTK 桌面环境）
-
----
 
 ## License
 
-待定
+[MIT](./LICENSE) © 2026 DawnSaint

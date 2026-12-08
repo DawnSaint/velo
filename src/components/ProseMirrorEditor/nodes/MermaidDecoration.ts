@@ -445,7 +445,7 @@ function makeToggleBtn(getPos: () => number | undefined, isEditing: boolean): HT
 
 /** 打开 Mermaid 全屏遮罩预览(toolbar 按钮 + 双击 SVG 共用)。
  *  直接传递内联主题变量后的矢量 SVG,放大不发虚。 */
-export function openMermaidPreview(svgArea: HTMLElement): boolean {
+function openMermaidPreview(svgArea: HTMLElement): boolean {
   const svg = svgArea.querySelector('svg')
   if (!(svg instanceof SVGElement)) return false
   try {

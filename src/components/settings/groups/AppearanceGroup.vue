@@ -19,19 +19,14 @@ const themeModeOptions = [
 const shellLayoutOptions: {
   value: 'island' | 'zen'
   label: string
-  desc: string
-  badge?: string
 }[] = [
   {
     value: 'island',
     label: 'Island',
-    desc: '浅底分栏 + 圆角浮岛与多标签',
-    badge: '默认',
   },
   {
     value: 'zen',
     label: 'Zen',
-    desc: '无框单文档画布 + 悬浮覆盖侧栏',
   },
 ]
 
@@ -188,15 +183,6 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
           <div class="min-w-0">
             <div class="flex items-center justify-between gap-1 text-xs font-medium text-[var(--chrome-text-active)]">
               <span>{{ opt.label }}</span>
-              <span
-                v-if="opt.badge"
-                class="rounded bg-[var(--surface-pressed)] px-1.5 py-0.5 text-[10px] font-normal text-[var(--chrome-text-secondary)]"
-              >
-                {{ opt.badge }}
-              </span>
-            </div>
-            <div class="mt-0.5 truncate text-[11px] text-[var(--chrome-text-secondary)]">
-              {{ opt.desc }}
             </div>
           </div>
         </button>
