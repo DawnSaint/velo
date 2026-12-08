@@ -43,14 +43,13 @@
 // "这是在编辑 markdown 源码"——等宽字体 + 浅灰底,与正文区分开
 .velo-link-source-edit {
   font-family: var(--font-mono);
-  background-color: rgba(0, 0, 0, 0.05);
+  background-color: var(--surface-hover);
   border-radius: 3px;
   padding: 0 3px;
   color: #666;
 }
 
 :is(.dark .velo-editor, .velo-editor.dark) .velo-link-source-edit {
-  background-color: rgba(255, 255, 255, 0.06);
   color: var(--editor-text-muted);
 }
 
@@ -58,13 +57,12 @@
 // 复用 link source edit 同款等宽字体 + 浅灰底
 .velo-html-source-edit {
   font-family: var(--font-mono);
-  background-color: rgba(0, 0, 0, 0.05);
+  background-color: var(--surface-hover);
   border-radius: 3px;
   padding: 0 3px;
   color: #666;
 }
 
 :is(.dark .velo-editor, .velo-editor.dark) .velo-html-source-edit {
-  background-color: rgba(255, 255, 255, 0.06);
   color: var(--editor-text-muted);
 }

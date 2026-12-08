@@ -268,7 +268,7 @@ defineExpose({
     class="relative flex-1 min-w-0 bg-[var(--surface-2)]"
     @click="onCardClick"
   >
-    <div v-velo-scroll class="flex justify-center h-full w-full overflow-auto px-8 py-6 relative">
+    <div v-velo-scroll class="flex justify-center-safe h-full w-full overflow-auto px-8 py-6 relative">
       <div
         :class="{
           'dark': props.darkMode,

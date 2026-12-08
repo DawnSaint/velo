@@ -16,7 +16,7 @@
     margin: .25em 0;
     padding: 0.5em 1em;
     border-left: .25em solid var(--md-doc-primary-color, #0F4C81);
-    background: rgba(0, 0, 0, 0.015);
+    background: var(--shiki-light-bg, #f7f8fa);
     border-radius: 0 .5em .5em 0;
   }
 
@@ -89,7 +89,7 @@
 // 暗色模式
 :is(.dark .velo-editor, .velo-editor.dark) {
   .velo-toc {
-    background: rgba(255, 255, 255, 0.03);
+    background: var(--surface-1);
   }
 
   .velo-toc-link {

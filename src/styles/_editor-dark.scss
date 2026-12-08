@@ -25,8 +25,8 @@
 
   kbd {
     color: #c9d1d9;
-    background: #21262d;
-    border-color: #444c56;
+    background: var(--surface-1);
+    border-color: var(--surface-border);
   }
 
   mark {
@@ -35,24 +35,20 @@
   }
 
   details {
-    border-color: rgba(255, 255, 255, 0.1);
-    background: rgba(255, 255, 255, 0.03);
-  }
-
-  pre {
-    background: #2d2d2d;
+    border-color: var(--surface-border);
+    background: var(--surface-1);
   }
 
   th {
-    background: #2d2d2d;
+    background: var(--surface-1);
   }
 
   :is(th, td) {
-    border-color: #555;
+    border-color: var(--surface-border);
   }
 
   hr {
-    border-top-color: #555;
+    border-top-color: var(--surface-border);
   }
 
   // 标题在暗色下用亮化后的主色,避免深色主色与暗背景融为一体。
@@ -76,8 +72,8 @@
   // 任务列表 checkbox / 完成态文本
   li[data-item-type="task"] {
     > .task-checkbox {
-      background: #2d2d2d;
-      border-color: #555;
+      background: var(--surface-1);
+      border-color: var(--surface-border);
     }
 
     &[data-checked="true"] > .task-content {

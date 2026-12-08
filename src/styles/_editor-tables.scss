@@ -82,7 +82,7 @@
   }
 
   th {
-    background: var(--velo-table-header-bg, #f5f6f7);
+    background: var(--velo-table-header-bg, #f7f8fa);
     font-weight: 600;
     color: var(--velo-table-header-text, #646a73);
     font-size: 0.92em;
@@ -91,14 +91,9 @@
 
   // 行 hover(排除表头行)
   // :not 避让 diff 视图的幽灵列 / 新增列单元格(_editor-diff.scss):它们是只读的
-  // 删除 / 新增语义底色,hover 不能被刷成灰色。表头行那条 hover 规则特异性
-  // (0,3,2)高于 diff 亮色规则(0,2,2),光靠加载顺序压不住,必须在这里排除。
+  // 删除 / 新增语义底色,hover 不能被刷成灰色。
   tr:hover > td:not(.velo-diff-removed-cell):not(.velo-diff-added-cell) {
-    background: var(--velo-table-row-hover, #f8f9fa);
-  }
-  // 表头行也加 hover,颜色更轻
-  tr[data-is-header]:hover > th:not(.velo-diff-removed-cell):not(.velo-diff-added-cell) {
-    background: var(--velo-table-row-hover, #f0f1f3);
+    background: var(--velo-table-row-hover, var(--surface-hover));
   }
 
   // 列宽拖拽手柄(columnResizing 渲染 .column-resize-handle)
@@ -228,7 +223,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: var(--velo-table-header-bg, #f5f6f7);
+    background: var(--velo-table-header-bg, #f7f8fa);
     transition: background-color 0.15s ease;
   }
   // 行条:首个加左上圆角,末个加左下圆角(左外侧圆角)
@@ -245,10 +240,9 @@
   &.velo-t-pick-handle-col[data-edge="last"]::before {
     border-top-right-radius: 3px;
   }
-  // hover:换成和表格分隔线同色(亮色=#eceef1),不变大不变蓝(选中态才蓝)。
-  // 默认底色=header-bg;hover=table-border(=可见分隔线色);active=主题色实色。
+  // hover:换成交互按压灰,不变大不变蓝(选中态才蓝)。
   &:hover::before {
-    background: #eceef1;
+    background: var(--surface-pressed);
   }
   // 当前整行/整列选中:主题色实色(取 activity 主题色),无外圈光晕
   &.is-active::before {
@@ -277,10 +271,10 @@
       background-color: var(--scrollbar-thumb-hover, rgba(255, 255, 255, 0.35));
     }
   }
-  --velo-table-border: #3a3a3a;
-  --velo-table-header-bg: #2a2a2a;
-  --velo-table-header-text: #b0b0b0;
-  --velo-table-row-hover: rgba(255, 255, 255, 0.04);
+  --velo-table-border: var(--surface-border);
+  --velo-table-header-bg: var(--surface-1);
+  --velo-table-header-text: var(--chrome-text-secondary);
+  --velo-table-row-hover: var(--surface-hover);
   --velo-table-selection: rgba(51, 112, 255, 0.2);
   --velo-table-resize-handle: #4d8eff;
 }
@@ -303,10 +297,10 @@
 // 拾取条暗色:hover 换成表格分隔线暗色(#3a3a3a);active / active-range / dragging 仍为主题色。
 :is(.dark) .velo-t-pick-handle {
   &::before {
-    background: #2a2a2a;
+    background: var(--surface-1);
   }
   &:hover::before {
-    background: #3a3a3a;
+    background: var(--surface-pressed);
   }
   &.is-active::before {
     background: var(--md-doc-primary-color, #4d8eff);

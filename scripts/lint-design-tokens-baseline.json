@@ -1,12 +1,4 @@
 {
-  "src/components/ImagePreviewLightbox.vue:#22262d": {
-    "color": "#22262d",
-    "type": "hex"
-  },
-  "src/components/ImagePreviewLightbox.vue:#2a2f38": {
-    "color": "#2a2f38",
-    "type": "hex"
-  },
   "src/components/Sidebar/FileTree.vue:rgba(0": {
     "color": "rgba(0",
     "type": "rgb"
@@ -195,8 +187,8 @@
     "color": "#e1e4e8",
     "type": "hex"
   },
-  "src/styles/_editor-code.scss:#f6f6f6": {
-    "color": "#f6f6f6",
+  "src/styles/_editor-code.scss:#f7f8fa": {
+    "color": "#f7f8fa",
     "type": "hex"
   },
   "src/styles/_editor-code.scss:#fff": {
@@ -215,24 +207,8 @@
     "color": "rgba(255",
     "type": "rgb"
   },
-  "src/styles/_editor-dark.scss:#21262d": {
-    "color": "#21262d",
-    "type": "hex"
-  },
   "src/styles/_editor-dark.scss:#264f78": {
     "color": "#264f78",
-    "type": "hex"
-  },
-  "src/styles/_editor-dark.scss:#2d2d2d": {
-    "color": "#2d2d2d",
-    "type": "hex"
-  },
-  "src/styles/_editor-dark.scss:#444c56": {
-    "color": "#444c56",
-    "type": "hex"
-  },
-  "src/styles/_editor-dark.scss:#555": {
-    "color": "#555",
     "type": "hex"
   },
   "src/styles/_editor-dark.scss:#5d4d00": {
@@ -262,10 +238,6 @@
   "src/styles/_editor-dark.scss:#f0d96f": {
     "color": "#f0d96f",
     "type": "hex"
-  },
-  "src/styles/_editor-dark.scss:rgba(255": {
-    "color": "rgba(255",
-    "type": "rgb"
   },
   "src/styles/_editor-diff.scss:#389e6d": {
     "color": "#389e6d",
@@ -299,45 +271,9 @@
     "color": "#b4d5ff",
     "type": "hex"
   },
-  "src/styles/_editor-frontmatter.scss:#161b22": {
-    "color": "#161b22",
-    "type": "hex"
-  },
-  "src/styles/_editor-frontmatter.scss:#21262d": {
-    "color": "#21262d",
-    "type": "hex"
-  },
-  "src/styles/_editor-frontmatter.scss:#444c56": {
-    "color": "#444c56",
-    "type": "hex"
-  },
-  "src/styles/_editor-frontmatter.scss:#666": {
-    "color": "#666",
-    "type": "hex"
-  },
-  "src/styles/_editor-frontmatter.scss:#e1e4e8": {
-    "color": "#e1e4e8",
-    "type": "hex"
-  },
-  "src/styles/_editor-frontmatter.scss:#f0f0f0": {
-    "color": "#f0f0f0",
-    "type": "hex"
-  },
-  "src/styles/_editor-frontmatter.scss:#fafafa": {
-    "color": "#fafafa",
-    "type": "hex"
-  },
   "src/styles/_editor-html-blocks.scss:#666": {
     "color": "#666",
     "type": "hex"
-  },
-  "src/styles/_editor-html-blocks.scss:rgba(0": {
-    "color": "rgba(0",
-    "type": "rgb"
-  },
-  "src/styles/_editor-html-blocks.scss:rgba(255": {
-    "color": "rgba(255",
-    "type": "rgb"
   },
   "src/styles/_editor-image.scss:#666": {
     "color": "#666",
@@ -359,14 +295,6 @@
     "color": "#fff",
     "type": "hex"
   },
-  "src/styles/_editor-tables.scss:#2a2a2a": {
-    "color": "#2a2a2a",
-    "type": "hex"
-  },
-  "src/styles/_editor-tables.scss:#3a3a3a": {
-    "color": "#3a3a3a",
-    "type": "hex"
-  },
   "src/styles/_editor-tables.scss:#4d8eff": {
     "color": "#4d8eff",
     "type": "hex"
@@ -375,16 +303,8 @@
     "color": "#5c6066",
     "type": "hex"
   },
-  "src/styles/_editor-tables.scss:#b0b0b0": {
-    "color": "#b0b0b0",
-    "type": "hex"
-  },
   "src/styles/_editor-tables.scss:#c0c4cc": {
     "color": "#c0c4cc",
-    "type": "hex"
-  },
-  "src/styles/_editor-tables.scss:#eceef1": {
-    "color": "#eceef1",
     "type": "hex"
   },
   "src/styles/_editor-tables.scss:#ffffff": {
@@ -411,14 +331,6 @@
     "color": "#fff",
     "type": "hex"
   },
-  "src/styles/_editor-toc.scss:rgba(0": {
-    "color": "rgba(0",
-    "type": "rgb"
-  },
-  "src/styles/_editor-toc.scss:rgba(255": {
-    "color": "rgba(255",
-    "type": "rgb"
-  },
   "src/styles/_editor-typography.scss:#24292f": {
     "color": "#24292f",
     "type": "hex"
@@ -439,25 +351,13 @@
     "color": "#ccc",
     "type": "hex"
   },
-  "src/styles/_editor-typography.scss:#d0d7de": {
-    "color": "#d0d7de",
-    "type": "hex"
-  },
   "src/styles/_editor-typography.scss:#ddd": {
     "color": "#ddd",
-    "type": "hex"
-  },
-  "src/styles/_editor-typography.scss:#f6f8fa": {
-    "color": "#f6f8fa",
     "type": "hex"
   },
   "src/styles/_editor-typography.scss:#fff3a3": {
     "color": "#fff3a3",
     "type": "hex"
-  },
-  "src/styles/_editor-typography.scss:rgba(0": {
-    "color": "rgba(0",
-    "type": "rgb"
   },
   "src/styles/_footnote.scss:#d14": {
     "color": "#d14",
@@ -482,10 +382,6 @@
   "src/styles/_math.scss:#f77878": {
     "color": "#f77878",
     "type": "hex"
-  },
-  "src/styles/_math.scss:rgba(128": {
-    "color": "rgba(128",
-    "type": "rgb"
   },
   "src/styles/_mermaid.scss:#1a1a1a": {
     "color": "#1a1a1a",
@@ -571,10 +467,6 @@
     "color": "rgb(34",
     "type": "rgb"
   },
-  "src/styles/_mermaid.scss:rgba(128": {
-    "color": "rgba(128",
-    "type": "rgb"
-  },
   "src/styles/_settings.scss:rgba(0": {
     "color": "rgba(0",
     "type": "rgb"
@@ -607,10 +499,6 @@
     "color": "#20242d",
     "type": "hex"
   },
-  "src/styles/index.scss:#232730": {
-    "color": "#232730",
-    "type": "hex"
-  },
   "src/styles/index.scss:#374151": {
     "color": "#374151",
     "type": "hex"
@@ -641,10 +529,6 @@
   },
   "src/styles/index.scss:#d1d5db": {
     "color": "#d1d5db",
-    "type": "hex"
-  },
-  "src/styles/index.scss:#eaecef": {
-    "color": "#eaecef",
     "type": "hex"
   },
   "src/styles/index.scss:#f3f4f6": {

@@ -17,8 +17,9 @@
 .velo-editor {
   .velo-frontmatter {
     margin: 1em 0;
-    border: 1px solid #e1e4e8;
+    border: 1px solid var(--surface-border);
     border-radius: 8px;
+    background: var(--shiki-light-bg, #f7f8fa);
     overflow: hidden;
 
     // header 标题栏 —— flex 行:chevron(绝对定位左) | title(撑满) | lang(右)
@@ -30,9 +31,9 @@
       padding: 6px 8px 6px 28px; // 左侧让出 chevron 宽度;右侧留给 lang 呼吸
       font-size: 0.8em;
       font-weight: 600;
-      color: #666;
-      background: #f0f0f0;
-      border-bottom: 1px solid #e1e4e8;
+      color: var(--chrome-text-secondary, #6b7280);
+      background: transparent;
+      border-bottom: 1px solid var(--surface-border);
       user-select: none;
       -webkit-user-select: none;
 
@@ -109,7 +110,7 @@
       padding: 0.75em 1em;
       border: none;
       border-radius: 0;
-      background: #fafafa;
+      background: transparent;
       overflow-x: auto;
 
       code {
@@ -128,12 +129,13 @@
 // 暗色模式
 :is(.dark .velo-editor, .velo-editor.dark) {
   .velo-frontmatter {
-    border-color: #444c56;
+    border-color: var(--surface-border);
+    background: var(--surface-1, #151820);
 
     .velo-frontmatter-header {
       color: var(--editor-text-muted);
-      background: #21262d;
-      border-bottom-color: #444c56;
+      background: transparent;
+      border-bottom-color: var(--surface-border);
 
       > .velo-frontmatter-lang {
         color: var(--editor-text-muted);
@@ -147,7 +149,7 @@
     }
 
     > pre {
-      background: #161b22;
+      background: transparent;
 
       code {
         color: var(--shiki-dark, #c9d1d9);

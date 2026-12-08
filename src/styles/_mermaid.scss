@@ -20,12 +20,12 @@
 }
 
 .velo-editor .mermaid-node:not(.is-editing):hover {
-  background: rgba(128, 128, 128, 0.05);
-  border-color: rgba(128, 128, 128, 0.15);
+  background: var(--surface-hover);
+  border-color: var(--surface-border);
 }
 
 .velo-editor .mermaid-node.is-editing {
-  border-color: rgba(128, 128, 128, 0.25);
+  border-color: var(--surface-border);
 }
 
 /* ========== pele 主题变量 ========== */

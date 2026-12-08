@@ -57,7 +57,7 @@
   --surface-3: #ffffff;
   --surface-border: rgba(15, 23, 42, 0.065);
   --surface-hover: rgba(15, 23, 42, 0.045);
-  --surface-pressed: #eaecef;
+  --surface-pressed: rgba(15, 23, 42, 0.075);
   --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.03);
   --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.1);
   --editor-text-muted: #888;
@@ -78,7 +78,7 @@
   --surface-3: #20242d;
   --surface-border: rgba(255, 255, 255, 0.07);
   --surface-hover: rgba(255, 255, 255, 0.05);
-  --surface-pressed: #232730;
+  --surface-pressed: rgba(255, 255, 255, 0.1);
   --shadow-card: none;
   --shadow-popover: 0 14px 32px rgba(0, 0, 0, 0.55);
   --editor-text-muted: #aaa;
@@ -253,7 +253,9 @@
  *
  * .velo-editor 宽度不变 → .ProseMirror 宽度不变 → content-visibility:auto 子元素
  * 无需 re-layout,ResizeObserver 回调的 getBoundingClientRect() 也因 layout 变小而
- * 更快返回。水平居中(justify-center)仍随容器宽度变化,但只是位移不触发 reflow。 */
+ * 更快返回。外层滚动容器用 justify-center-safe(justify-content: safe center),
+ * 剩余空间足够时照常居中平移,空间小于冻结宽度时保住左对齐不裁切左缘,松手后不再
+ * 出现"左侧回弹右推"的视觉跳动。 */
 body.velo-dragging-sidebar .velo-editor {
   width: var(--velo-drag-editor-width, auto) !important;
   max-width: var(--velo-drag-editor-width, auto) !important;

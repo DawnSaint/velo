@@ -9,7 +9,7 @@
   cursor: pointer;
 }
 .velo-editor .math-inline-node[data-mode="display"]:hover {
-  background: rgba(128, 128, 128, 0.1);
+  background: var(--surface-hover);
 }
 
 /* 行内公式:contentDOM(含 `$x^2$` 整体)+ 渲染层
@@ -130,7 +130,7 @@
   cursor: pointer;
 }
 .velo-editor .math-block-node[data-mode="display"]:hover {
-  background: rgba(128, 128, 128, 0.1);
+  background: var(--surface-hover);
 }
 
 .math-block-source {
