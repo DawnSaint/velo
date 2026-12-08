@@ -207,6 +207,7 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
       <WorkspaceSearchPanel
         v-else
         :root="workspace.activeRoot"
+        :hydrating="workspace.hydrating"
         :initial-query="workspaceSearchInitialQuery"
         :scope-dir="workspaceSearchScopeDir"
         :replace-status="workspaceSearchReplaceStatus"
@@ -235,7 +236,13 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
         <span>设置</span>
       </button>
 
+      <div
+        v-if="workspace.hydrating"
+        class="mr-2 h-3.5 w-16 animate-pulse rounded bg-gray-200 dark:bg-gray-700/60"
+        aria-hidden="true"
+      />
       <button
+        v-else
         type="button"
         class="inline-flex min-w-0 items-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
         :title="workspaceTitle"

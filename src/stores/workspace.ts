@@ -41,6 +41,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** 当前活跃的工作区根路径(null = 无工作区) */
   const activeRoot = ref<string | null>(null)
 
+  /** 启动期工作区恢复中：App.vue 在 setup 置 true、loadWorkspaces / CLI 解析完成后置 false。
+   *  默认 false，避免未走 App 启动链的单测误落入骨架屏。 */
+  const hydrating = ref(false)
+
+  function setHydrating(value: boolean) {
+    hydrating.value = value
+  }
+
   /** rootPath → 局部状态。reactive 形式,深层访问触发依赖追踪。 */
   const workspaces = ref<Record<string, WorkspaceState>>({})
 
@@ -399,6 +407,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   return {
     activeRoot,
+    hydrating,
+    setHydrating,
     workspaces,
     sidebarTab,
     sidebarWidth,

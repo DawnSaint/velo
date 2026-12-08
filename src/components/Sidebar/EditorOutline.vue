@@ -3,6 +3,7 @@ import { computed, nextTick, onActivated, onMounted, onUnmounted, onDeactivated,
 import { ChevronRight, ChevronsDownUp, List } from '@lucide/vue'
 import SidebarPanelHeader from './SidebarPanelHeader.vue'
 import { useOutlineStore } from '@/stores/outline'
+import { useDocumentStore } from '@/stores/document'
 import { parseHeadings, type HeadingItem } from '@/utils/outline'
 import { revealHeadingInDom } from '@/utils/revealHeading'
 
@@ -14,6 +15,20 @@ const props = defineProps<{
 }>()
 
 const outlineStore = useOutlineStore()
+const documentStore = useDocumentStore()
+
+// 启动期文档尚未完成恢复 / 读盘时展示纯骨架屏，避免先闪「暂无标题」再弹出目录。
+const skeletonRows = [
+  { indent: 0, width: '58%' },
+  { indent: 1, width: '44%' },
+  { indent: 1, width: '66%' },
+  { indent: 2, width: '48%' },
+  { indent: 0, width: '52%' },
+  { indent: 1, width: '38%' },
+]
+const showSkeleton = computed(() =>
+  !props.settingsActive && (documentStore.tabsHydrating || documentStore.activeContentLoading),
+)
 
 // ========== 类型 ==========
 interface FlatItem {
@@ -307,7 +322,7 @@ onUnmounted(detachScrollListener)
   -->
   <div class="flex h-full min-w-0 flex-col overflow-hidden">
     <SidebarPanelHeader title="大纲">
-      <template v-if="!isDocEmpty && !settingsActive" #actions>
+      <template v-if="!showSkeleton && !isDocEmpty && !settingsActive" #actions>
         <button
           class="flex size-5.5 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
           title="全部折叠"
@@ -318,9 +333,24 @@ onUnmounted(detachScrollListener)
       </template>
     </SidebarPanelHeader>
 
+    <!-- 骨架屏:启动文档恢复 / 读盘中 -->
+    <div v-if="showSkeleton" class="select-none px-3.5 py-1.5" role="status" aria-live="polite">
+      <span class="sr-only">正在加载大纲…</span>
+      <div class="animate-pulse space-y-0.5" aria-hidden="true">
+        <div
+          v-for="(row, i) in skeletonRows"
+          :key="i"
+          class="flex h-7.5 items-center"
+          :style="{ paddingLeft: `${row.indent * 12}px` }"
+        >
+          <div class="h-2.5 rounded-full bg-gray-200 dark:bg-gray-700/60" :style="{ width: row.width }" />
+        </div>
+      </div>
+    </div>
+
     <!-- 空态:文档无标题 或 设置页激活(无文档上下文) -->
     <div
-      v-if="isDocEmpty || settingsActive"
+      v-else-if="isDocEmpty || settingsActive"
       class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600"
     >
       <List :size="32" :stroke-width="1.2" />

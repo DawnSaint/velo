@@ -38,6 +38,9 @@ const POSITION_TRANSITION_PROPS = new Set([
 interface ScrollState {
   thumb: HTMLDivElement
   drag: { startY: number; startScrollTop: number; trackHeight: number } | null
+  hovered: boolean
+  keepVisible: boolean
+  syncVisible: () => void
   onScroll: () => void
   onEnter: () => void
   onLeave: () => void
@@ -92,17 +95,30 @@ function attachVeloScroll(el: HTMLElement): void {
     })
   }
 
+  const syncVisible = () => {
+    const s = states.get(el)
+    if (!s) return
+    if (s.hovered || s.keepVisible || s.drag) {
+      // 容器可能仅发生位移而宽高不变(如 Zen 侧栏滑入 / Island↔Zen 切换),
+      // ResizeObserver 不会触发,淡入前先同步重算一次坐标避免首帧偏位
+      updateThumb(el, thumb)
+      thumb.classList.add('velo-scroll-thumb-visible')
+    }
+    else {
+      thumb.classList.remove('velo-scroll-thumb-visible')
+    }
+  }
+
   const onScroll = () => schedule()
   const onEnter = () => {
-    // 容器可能仅发生位移而宽高不变(如 Zen 侧栏滑入 / Island↔Zen 切换),
-    // ResizeObserver 不会触发,淡入前先同步重算一次坐标避免首帧偏位
-    updateThumb(el, thumb)
-    thumb.classList.add('velo-scroll-thumb-visible')
+    const s = states.get(el)
+    if (s) s.hovered = true
+    syncVisible()
   }
   const onLeave = () => {
-    // 拖拽中鼠标可能移出容器,不隐藏
-    if (states.get(el)?.drag) return
-    thumb.classList.remove('velo-scroll-thumb-visible')
+    const s = states.get(el)
+    if (s) s.hovered = false
+    syncVisible()
   }
 
   const onDragMove = (e: MouseEvent) => {
@@ -199,6 +215,9 @@ function attachVeloScroll(el: HTMLElement): void {
   const state: ScrollState = {
     thumb,
     drag: null,
+    hovered: false,
+    keepVisible: false,
+    syncVisible,
     onScroll,
     onEnter,
     onLeave,
@@ -241,8 +260,23 @@ function detachVeloScroll(el: HTMLElement): void {
   states.delete(el)
 }
 
-export const vVeloScroll: Directive<HTMLElement> = {
-  mounted: (el) => attachVeloScroll(el),
+function setVeloScrollKeepVisible(el: HTMLElement, keep: boolean): void {
+  const s = states.get(el)
+  if (!s || s.keepVisible === keep) return
+  s.keepVisible = keep
+  s.syncVisible()
+}
+
+export const vVeloScroll: Directive<HTMLElement, boolean | undefined> = {
+  mounted: (el, binding) => {
+    attachVeloScroll(el)
+    if (binding.value) setVeloScrollKeepVisible(el, true)
+  },
+  updated: (el, binding) => {
+    if (binding.value !== binding.oldValue) {
+      setVeloScrollKeepVisible(el, Boolean(binding.value))
+    }
+  },
   unmounted: (el) => detachVeloScroll(el),
 }
 

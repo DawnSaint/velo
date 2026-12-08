@@ -151,6 +151,12 @@ export function useVirtualScroll(options: UseVirtualScrollOptions) {
     nextTick(updateViewport)
   })
 
+  // 滚动容器从骨架屏 / 空态切回挂载时立即算一次 viewport，避免 flatItems
+  // 在容器尚未挂载期间更新完毕导致 visibleRange 停在 [0, 0]。
+  watch(scrollContainerRef, (el) => {
+    if (el) updateViewport()
+  })
+
   return {
     ROW_HEIGHT,
     scrollContainerRef,

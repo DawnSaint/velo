@@ -29,7 +29,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useNotifyStore } from '@/stores/notify'
 import { useConfirmStore } from '@/stores/confirm'
 import { useImagePreviewStore } from '@/stores/imagePreview'
-import { useContextMenu, clampToViewport } from '@/composables/useContextMenu'
+import { useContextMenu } from '@/composables/useContextMenu'
 import { ASSET_IMAGE_MIME } from '@/components/editor/treeDrop'
 import { basename as basenameSync } from './treeUtils'
 import AssetContextMenu from './AssetContextMenu.vue'
@@ -313,8 +313,7 @@ const contextMenuDocName = computed(() => {
 })
 
 function onContextMenu(event: MouseEvent, absPath: string, src: string | null, broken = false) {
-  const { x, y } = clampToViewport(event.clientX, event.clientY, 220, 340)
-  contextMenu.value = { x, y, absPath, src, broken }
+  contextMenu.value = { x: event.clientX, y: event.clientY, absPath, src, broken }
 }
 
 /** 当前右键选中的资产绝对路径，用于高亮选中态 */

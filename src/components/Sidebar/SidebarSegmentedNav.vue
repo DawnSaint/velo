@@ -105,7 +105,7 @@ function resetDragState() {
 <template>
   <div class="shrink-0 px-2.5 pt-2 pb-1.5">
     <nav
-      class="flex h-8 w-full items-center gap-0.5 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-1)] p-0.5 select-none"
+      class="flex h-8 w-full items-center gap-0.5 rounded-xl bg-[var(--surface-hover)] p-0.5 select-none"
       aria-label="侧栏视图切换"
       @dragenter="onNavDragOver"
       @dragover="onNavDragOver"
@@ -118,7 +118,7 @@ function resetDragState() {
         :data-nav-key="item"
         class="segmented-nav__btn relative inline-flex h-7 min-w-0 flex-1 items-center justify-center rounded-lg text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
         :class="{
-          'bg-[var(--surface-pressed)] text-[var(--chrome-text-active)] hover:bg-[var(--surface-pressed)] hover:text-[var(--chrome-text-active)]': active === item,
+          'bg-[var(--surface-3)] text-[var(--chrome-text-active)] shadow-xs ring-1 ring-[var(--surface-border)] hover:bg-[var(--surface-3)] hover:text-[var(--chrome-text-active)] dark:shadow-none': active === item,
           'segmented-nav__btn--dragging': draggingKey === item,
           'segmented-nav__btn--drop-before': dropTarget?.key === item && dropTarget?.side === 'before',
           'segmented-nav__btn--drop-after': dropTarget?.key === item && dropTarget?.side === 'after',

@@ -240,6 +240,14 @@ export function useDragMove(options: UseDragMoveOptions) {
     await Promise.all(tasks)
   }
 
+  function onContainerDragLeave(event: DragEvent) {
+    const container = event.currentTarget as HTMLElement | null
+    const related = event.relatedTarget as Node | null
+    if (container && related && container.contains(related)) return
+    dragOverTarget.value = null
+    clearHoverExpandTimer()
+  }
+
   function onGlobalDragEnd() {
     dragOverTarget.value = null
     clearHoverExpandTimer()
@@ -253,6 +261,7 @@ export function useDragMove(options: UseDragMoveOptions) {
     onRowDrop,
     onContainerDragOver,
     onContainerDrop,
+    onContainerDragLeave,
     onGlobalDragEnd,
   }
 }

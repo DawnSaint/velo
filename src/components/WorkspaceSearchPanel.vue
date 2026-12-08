@@ -32,6 +32,8 @@ import {
 
 const props = defineProps<{
   root: string | null
+  /** 启动期工作区恢复中：恢复完成前不闪「请先打开一个工作区」空态文案 */
+  hydrating?: boolean
   initialQuery?: string
   /** 搜索 scope:从文件树右键「在此文件夹中搜索」带过来,为 null 表示整个工作区根 */
   scopeDir?: string | null
@@ -146,7 +148,7 @@ const canReplaceAll = computed(() =>
 )
 const statusText = computed(() => {
   const p = progress.value
-  if (!props.root) return '请先打开一个工作区'
+  if (!props.root) return props.hydrating ? '' : '请先打开一个工作区'
   if (!query.value.trim()) return ''
   if (invalidRegex.value) return '正则表达式无效'
   if (p.phase === 'scanning') return `正在扫描${scopeLabel.value ? `「${scopeLabel.value}」` : '工作区'}… 已发现 ${p.filesFound} 个 .md`
@@ -576,7 +578,7 @@ function isCollapsed(fullPath: string): boolean {
         <template v-for="(group, groupIdx) in groups" :key="group.file.fullPath">
           <button
             type="button"
-            class="sticky top-0 z-10 flex w-full items-center gap-2 rounded-lg bg-[var(--surface-0)] px-2 py-1 text-left text-xs transition-colors hover:bg-[var(--surface-hover)]"
+            class="sticky top-0 z-10 flex w-full items-center gap-2 rounded-lg bg-[var(--surface-0)] layout-zen:bg-[var(--surface-1)] px-2 py-1 text-left text-xs transition-colors hover:bg-[var(--surface-hover)]"
             :data-testid="`workspace-search-group-${groupIdx}`"
             :aria-expanded="!isCollapsed(group.file.fullPath)"
             :title="group.file.relPath"

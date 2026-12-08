@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest'
 import {
   basename,
   finalName,
+  isHiddenExt,
+  splitFileName,
   formatFsError,
   isAncestorOrSelf,
   isImageName,
@@ -104,13 +106,34 @@ describe('treeUtils', () => {
   })
 
   describe('finalName', () => {
-    it('新建文件 / 重命名 md 文件:拼 .md', () => {
+    it('新建文件:拼 .md', () => {
       expect(finalName('foo', { kind: 'newFile' })).toBe('foo.md')
-      expect(finalName('foo', { kind: 'renameMdFile' })).toBe('foo.md')
     })
-    it('新建目录 / 重命名其它:原值', () => {
+    it('重命名文件:补回原后缀', () => {
+      expect(finalName('foo', { kind: 'renameFile', ext: '.md' })).toBe('foo.md')
+      expect(finalName('pic', { kind: 'renameFile', ext: '.png' })).toBe('pic.png')
+    })
+    it('目录:原值', () => {
       expect(finalName('foo', { kind: 'newDir' })).toBe('foo')
-      expect(finalName('pic.png', { kind: 'renameOther' })).toBe('pic.png')
+      expect(finalName('foo', { kind: 'renameDir' })).toBe('foo')
+    })
+  })
+
+  describe('splitFileName / isHiddenExt', () => {
+    it('拆主名与后缀', () => {
+      expect(splitFileName('a.b.jpg')).toEqual({ stem: 'a.b', ext: '.jpg' })
+      expect(splitFileName('note.md')).toEqual({ stem: 'note', ext: '.md' })
+    })
+    it('无后缀 / 点开头 / 点结尾不拆', () => {
+      expect(splitFileName('README')).toEqual({ stem: 'README', ext: '' })
+      expect(splitFileName('.md')).toEqual({ stem: '.md', ext: '' })
+      expect(splitFileName('a.')).toEqual({ stem: 'a.', ext: '' })
+    })
+    it('仅 .md 隐藏(大小写不敏感)', () => {
+      expect(isHiddenExt('.md')).toBe(true)
+      expect(isHiddenExt('.MD')).toBe(true)
+      expect(isHiddenExt('.markdown')).toBe(false)
+      expect(isHiddenExt('.png')).toBe(false)
     })
   })
 

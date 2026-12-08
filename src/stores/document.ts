@@ -62,6 +62,8 @@ interface DocState {
   pmState?: unknown
   cmState?: unknown
   scrollTop?: number
+  /** Phase 1 建壳后尚未完成 Phase 2 读盘装载时为 true，供大纲 / 版本历史等侧栏保持骨架屏。 */
+  contentLoading?: boolean
   /**
    * loadContentInto 解析出的 PM Node,供 EditorInner 一次性消费,
    * 跳过 modelValue watch / useProseMirror 里的冗余 fromMarkdown 调用(C0)。
@@ -433,6 +435,7 @@ export const useDocumentStore = defineStore('document', () => {
     }
     d.content = c
     d.lastSavedContent = c
+    d.contentLoading = false
 
     // 内容已外部替换 → Step 3 的 cached editor state 失效,切回时重建
     d.pmState = undefined
@@ -771,6 +774,7 @@ export const useDocumentStore = defineStore('document', () => {
       // 只设路径,不装载内容 —— TabBar 能显示文件名,但 content 仍为空
       d.currentFilePath = p
       d.virtualFileName = null
+      d.contentLoading = true
     }
     // 激活 persistedActiveTab(若在创建的标签中);否则保持最后一个创建的标签
     if (activePath) {
@@ -828,8 +832,13 @@ export const useDocumentStore = defineStore('document', () => {
     }))
     const restored: string[] = []
     for (const { p, draftContent, hasDraft, diskContent, diskErr } of reads) {
-      // 磁盘读失败且没有草稿 → 跳过
+      // 磁盘读失败且没有草稿 → 跳过并清掉 contentLoading，避免侧栏卡在骨架屏
       if (diskContent === null && !hasDraft) {
+        const failedId = findTabByPath(p)
+        if (failedId) {
+          const failedDoc = documents.value.get(failedId)
+          if (failedDoc) failedDoc.contentLoading = false
+        }
         if (opts.silent) {
           console.warn(`[tabs-restore] skip ${p}: ${formatError(diskErr)}`)
         }
@@ -1524,6 +1533,13 @@ export const useDocumentStore = defineStore('document', () => {
     }
   }
 
+  // 启动期标签恢复状态（供大纲 / 版本历史等侧栏守门骨架屏，默认 false 不影响单测）
+  const tabsHydrating = ref(false)
+  function setTabsHydrating(value: boolean) {
+    tabsHydrating.value = value
+  }
+  const activeContentLoading = computed(() => Boolean(activeDoc()?.contentLoading))
+
   return {
     // 多标签核心
     documents,
@@ -1531,6 +1547,9 @@ export const useDocumentStore = defineStore('document', () => {
     tabSwitchToken,
     docActivateToken,
     tabs,
+    tabsHydrating,
+    setTabsHydrating,
+    activeContentLoading,
     openFilePaths,
     content,
     currentFilePath,

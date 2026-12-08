@@ -17,7 +17,9 @@ import { useDocumentStore } from '@/stores/document'
 import { useRecentFilesStore } from '@/stores/recentFiles'
 import { useNotifyStore } from '@/stores/notify'
 import FileTree from '../Sidebar/FileTree.vue'
-import { copyFile, readDir, rename as fsRename, remove as fsRemove, writeTextFile, mkdir as fsMkdir } from '@tauri-apps/plugin-fs'
+import { TREE_PATH_MIME } from '@/components/editor/treeDrop'
+import { vVeloScroll } from '@/directives/veloScroll'
+import { copyFile, readDir, readTextFile, rename as fsRename, remove as fsRemove, writeTextFile, mkdir as fsMkdir } from '@tauri-apps/plugin-fs'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { writeText } from '@tauri-apps/plugin-clipboard-manager'
 import type { DirEntry } from '@tauri-apps/plugin-fs'
@@ -66,6 +68,8 @@ describe('FileTree', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
+    // 新建文件后会自动打开,openPathInTab 读到空文件
+    vi.mocked(readTextFile).mockResolvedValue('')
   })
 
   afterEach(() => {
@@ -73,10 +77,54 @@ describe('FileTree', () => {
     document.body.innerHTML = ''
   })
 
-  // ── 空态 ──
+  // ── 空态与启动骨架屏 ──
 
   it('无工作区时渲染空态按钮', () => {
     const wrapper = mount(FileTree)
+    expect(wrapper.text()).toContain('打开一个文件夹作为工作区')
+  })
+
+  it('启动恢复期（hydrating=true）直接显示纯骨架屏，不闪空态按钮，恢复后无缝衔接至文件树', async () => {
+    const workspace = useWorkspaceStore()
+    workspace.setHydrating(true)
+
+    let resolveReadDir!: (entries: DirEntry[]) => void
+    vi.mocked(readDir).mockImplementation(
+      () => new Promise<DirEntry[]>((resolve) => { resolveReadDir = resolve }),
+    )
+
+    const wrapper = mount(FileTree)
+    // 阶段 1：尚未拿到 activeRoot，直接显示骨架屏且不出现「打开一个文件夹作为工作区」
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('打开一个文件夹作为工作区')
+
+    // 阶段 2：loadWorkspaces 恢复出 activeRoot 并结束 hydrating，此时 readDir 仍在路上
+    workspace.setActiveRoot('/test/root')
+    workspace.setHydrating(false)
+    await nextTick()
+    // 仍停留在骨架屏，不闪出 1 行空根
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+    expect(wrapper.findAll('.group').length).toBe(0)
+
+    // 阶段 3：readDir 完成，骨架屏切为真实文件树
+    resolveReadDir([entry('README.md', false)])
+    await flushPromises()
+    await nextTick()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('README.md')
+  })
+
+  it('启动恢复期结束且确认无工作区后，从骨架屏切为空态按钮', async () => {
+    const workspace = useWorkspaceStore()
+    workspace.setHydrating(true)
+
+    const wrapper = mount(FileTree)
+    expect(wrapper.find('[role="status"]').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('打开一个文件夹作为工作区')
+
+    workspace.setHydrating(false)
+    await nextTick()
+    expect(wrapper.find('[role="status"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('打开一个文件夹作为工作区')
   })
 
@@ -108,12 +156,13 @@ describe('FileTree', () => {
     const text = wrapper.text()
     // .md 系列应该可见
     expect(text).toContain('README.md')
-    expect(text).toContain('CHANGELOG.markdown')
-    expect(text).toContain('TODO.mdown')
+    // 非 .md 后缀以大写无点标签显示在主名右侧
+    expect(text).toContain('CHANGELOGMARKDOWN')
+    expect(text).toContain('TODOMDOWN')
     // 图片应该可见(v0.5.1 起树里也展示图片,以便拖入编辑器)
-    expect(text).toContain('cover.png')
-    expect(text).toContain('photo.JPG')
-    expect(text).toContain('icon.svg')
+    expect(text).toContain('coverPNG')
+    expect(text).toContain('photoJPG')
+    expect(text).toContain('iconSVG')
     // 非隐藏目录可见
     expect(text).toContain('node_modules')
     // 应该过滤
@@ -147,6 +196,42 @@ describe('FileTree', () => {
     expect(items[0].attributes('draggable')).toBe('true')
     expect(items[1].attributes('draggable')).toBe('true')
     expect(items[2].attributes('draggable')).toBe('true')
+  })
+
+  it('拖拽经过条目边界与列表缝隙时 dragenter/dragover 均阻止默认行为并置 dropEffect=move（不闪禁用光标）', async () => {
+    const wrapper = await mountWithEntries([
+      entry('subdir', true),
+      entry('note.md', false),
+    ])
+
+    const row = findRowByName(wrapper, 'subdir')!
+    const listWrapper = row.element.parentElement as HTMLElement
+
+    function makeDragEvent(type: 'dragenter' | 'dragover') {
+      const dt = { types: [TREE_PATH_MIME], dropEffect: 'none' }
+      const ev = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(ev, 'dataTransfer', { value: dt })
+      return { ev, dt }
+    }
+
+    // 1. 进入目标行（row dragenter）
+    const rowEnter = makeDragEvent('dragenter')
+    row.element.dispatchEvent(rowEnter.ev)
+    expect(rowEnter.ev.defaultPrevented).toBe(true)
+    expect(rowEnter.dt.dropEffect).toBe('move')
+
+    // 2. 经过两行之间的圆角缝隙 / 左右边距（事件落在内层列表容器 div 上，冒泡到滚动容器）
+    const gapEnter = makeDragEvent('dragenter')
+    listWrapper.dispatchEvent(gapEnter.ev)
+    expect(gapEnter.ev.defaultPrevented).toBe(true)
+    expect(gapEnter.dt.dropEffect).toBe('move')
+
+    const gapOver = makeDragEvent('dragover')
+    listWrapper.dispatchEvent(gapOver.ev)
+    expect(gapOver.ev.defaultPrevented).toBe(true)
+    expect(gapOver.dt.dropEffect).toBe('move')
+
+    wrapper.unmount()
   })
 
   // ── 排序 ──
@@ -467,7 +552,7 @@ describe('FileTree', () => {
 
   // ── 「新建文件」行内 input ──
 
-  it('点击「新建文件」→ 行内 input 出现 + 默认 "未命名文档" + 静态 ".md" 后缀', async () => {
+  it('点击「新建文件」→ 行内 input 出现 + 默认空值 + 不显示 .md 后缀', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
     await openContextMenuOnRow(wrapper, 'root')
     const newFileBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
@@ -482,9 +567,8 @@ describe('FileTree', () => {
     // 默认空值(不再预填占位文字)
     expect(input!.value).toBe('')
     expect(document.activeElement).toBe(input)
-    // ".md" 是静态 span,不是 input 的一部分
-    const mdSuffix = row!.querySelector('span.text-gray-500')
-    expect(mdSuffix?.textContent).toBe('.md')
+    // .md 后缀不显示,提交时自动补上
+    expect(row!.querySelector('span.opacity-70')).toBeNull()
     // 菜单关闭
     expect(document.body.querySelector('[data-tree-context-menu]')).toBeFalsy()
     wrapper.unmount()
@@ -509,6 +593,8 @@ describe('FileTree', () => {
     expect(writeTextFile).toHaveBeenCalledWith('/test/root/new.md', '')
     // 行内 row 关闭
     expect(activeInlineRow()).toBeFalsy()
+    // 新建文件后自动打开
+    expect(useDocumentStore().currentFilePath).toBe('/test/root/new.md')
     wrapper.unmount()
   })
 
@@ -699,7 +785,7 @@ describe('FileTree', () => {
 
   // ── 「重命名」行内 input ──
 
-  it('点击「重命名」(.md)→ 行内 input 出现,value 是 baseName(无 .md),有静态 .md 后缀', async () => {
+  it('点击「重命名」(.md)→ 行内 input 出现,value 是 baseName(无 .md),.md 后缀不显示', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
     await openContextMenuOnRow(wrapper, 'note.md')
     const renameBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
@@ -715,9 +801,30 @@ describe('FileTree', () => {
     // 文本被 select
     expect(input.selectionStart).toBe(0)
     expect(input.selectionEnd).toBe(input.value.length)
-    // 静态 .md 后缀
-    const mdSuffix = row!.querySelector('span.text-gray-500')
-    expect(mdSuffix?.textContent).toBe('.md')
+    // .md 后缀视觉隐藏:输入框外没有可见后缀 span
+    expect(row!.querySelector('span.opacity-70')).toBeNull()
+    wrapper.unmount()
+  })
+
+  it('重命名图片:input 只含主名,后缀 .png 以浅灰固定显示,提交后补回原后缀', async () => {
+    const wrapper = await mountWithEntries([entry('pic.png', false)])
+    await openContextMenuOnRow(wrapper, 'pic')
+    const renameBtn = Array.from(document.body.querySelectorAll('[data-tree-context-menu] button'))
+      .find(b => b.textContent?.includes('重命名')) as HTMLButtonElement
+    await renameBtn.click()
+    await nextTick()
+
+    const row = activeInlineRow()
+    const input = activeInlineInput()!
+    expect(input.value).toBe('pic')
+    expect(row!.querySelector('span.opacity-70')?.textContent).toBe('PNG')
+
+    input.value = 'pic2.txt'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(fsRename).toHaveBeenCalledWith('/test/root/pic.png', '/test/root/pic2.txt.png')
     wrapper.unmount()
   })
 
@@ -882,9 +989,41 @@ describe('FileTree', () => {
     wrapper.unmount()
   })
 
+  it('靠近视口底部的条目右键 → 菜单向上翻转且底边紧贴点击位置（无二次偏移）', async () => {
+    const origInnerHeight = window.innerHeight
+    const origInnerWidth = window.innerWidth
+    Object.defineProperty(window, 'innerHeight', { value: 800, configurable: true })
+    Object.defineProperty(window, 'innerWidth', { value: 1200, configurable: true })
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.hasAttribute('data-tree-context-menu')) {
+        return { top: 0, left: 0, right: 192, bottom: 280, width: 192, height: 280, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+      }
+      return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+    })
+
+    try {
+      const wrapper = await mountWithEntries([entry('note.md', false)])
+      const row = findRowByName(wrapper, 'note.md')!
+      triggerContextMenu(row, 120, 760)
+      await nextTick()
+
+      const menu = document.body.querySelector('[data-tree-context-menu]') as HTMLElement
+      expect(menu).toBeTruthy()
+      // 760 + 280 > 800 - 8 → 向上翻转至 760 - 280 = 480px，底边恰好贴齐 760px
+      expect(menu.style.top).toBe('480px')
+      expect(menu.style.left).toBe('120px')
+      wrapper.unmount()
+    }
+    finally {
+      rectSpy.mockRestore()
+      Object.defineProperty(window, 'innerHeight', { value: origInnerHeight, configurable: true })
+      Object.defineProperty(window, 'innerWidth', { value: origInnerWidth, configurable: true })
+    }
+  })
+
   // ── 容器空白处右键 → 根目录上下文菜单(v0.5.1) ──
 
-  it('容器空白处右键 → 菜单显示 2 项(仅新建,无 重命名 / 删除 / reveal)', async () => {
+  it('容器空白处右键 → 菜单显示 4 项(新建文件 / 新建文件夹 / 复制路径 / 在资源管理器中显示,无重命名/删除)', async () => {
     const wrapper = await mountWithEntries([entry('note.md', false)])
     // 容器空白 = FileTree 根 div 内"min-h-0 flex-1 ..."的滚动容器 div,@contextmenu.self 在它上
     // findAll('div').filter 找有 @drop.self 标记的可能脆;直接在 row 之外的 listing 容器派发
@@ -896,10 +1035,11 @@ describe('FileTree', () => {
     const menu = document.body.querySelector('[data-tree-context-menu]')
     expect(menu).toBeTruthy()
     const items = menu!.querySelectorAll('button')
-    // 仅"新建文件" + "新建文件夹"
-    expect(items.length).toBe(2)
+    expect(items.length).toBe(4)
     expect(items[0].textContent).toContain('新建文件')
     expect(items[1].textContent).toContain('新建文件夹')
+    expect(items[2].textContent).toContain('复制路径')
+    expect(items[3].textContent).toContain('在资源管理器中显示')
     wrapper.unmount()
   })
 
@@ -970,7 +1110,7 @@ describe('FileTree', () => {
     wrapper.unmount()
   })
 
-  it('右键根节点 → 根上下文菜单(2 项:新建文件 / 新建文件夹)', async () => {
+  it('右键根节点 → 根上下文菜单(4 项:新建文件 / 新建文件夹 / 复制路径 / 在资源管理器中显示)', async () => {
     const wrapper = await mountWithEntries([entry('a.md', false)])
     const rows = wrapper.findAll('.group')
     const rootRow = rows[0]
@@ -980,9 +1120,11 @@ describe('FileTree', () => {
     const menu = document.body.querySelector('[data-tree-context-menu]')
     expect(menu).toBeTruthy()
     const items = menu!.querySelectorAll('button')
-    expect(items.length).toBe(2)
+    expect(items.length).toBe(4)
     expect(items[0].textContent).toContain('新建文件')
     expect(items[1].textContent).toContain('新建文件夹')
+    expect(items[2].textContent).toContain('复制路径')
+    expect(items[3].textContent).toContain('在资源管理器中显示')
     wrapper.unmount()
   })
 
@@ -1127,6 +1269,141 @@ describe('FileTree', () => {
 
     expect(copyFile).not.toHaveBeenCalled()
     expect(warnSpy).toHaveBeenCalledWith('不能将目录粘贴到自身或其子目录')
+    w.unmount()
+  })
+
+  it('吸附的目录头右键 → 阻止原生菜单并弹出文件树右键菜单', async () => {
+    const w = await mountWithDirImpl(
+      [entry('docs', true), entry('a.md', false), entry('b.md', false), entry('c.md', false)],
+      (path) => path === '/test/root/docs' ? [entry('doc1.md', false), entry('doc2.md', false)] : [],
+    )
+    await expandDir(w, 'docs')
+
+    const scrollContainer = w.find('.overflow-y-auto').element as HTMLElement
+    Object.defineProperty(scrollContainer, 'clientHeight', { value: 120, configurable: true })
+    scrollContainer.scrollTop = 60
+    scrollContainer.dispatchEvent(new Event('scroll'))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    await nextTick()
+
+    const stickyRows = w.findAll('.sticky-row > div')
+    expect(stickyRows.length).toBeGreaterThanOrEqual(2)
+
+    // 吸附的根行右键 → 弹根上下文菜单(新建文件 / 新建文件夹)
+    const rootPrevented = triggerContextMenu(stickyRows[0])
+    await nextTick()
+    expect(rootPrevented).toBe(true)
+    let menu = document.body.querySelector('[data-tree-context-menu]') as HTMLDivElement
+    expect(menu).toBeTruthy()
+    expect(menu.textContent).toContain('新建文件')
+    expect(menu.textContent).not.toContain('重命名')
+
+    // 吸附的子目录行右键 → 弹完整目录上下文菜单
+    const subPrevented = triggerContextMenu(stickyRows[1])
+    await nextTick()
+    expect(subPrevented).toBe(true)
+    menu = document.body.querySelector('[data-tree-context-menu]') as HTMLDivElement
+    expect(menu).toBeTruthy()
+    expect(menu.textContent).toContain('在新窗口中打开')
+    expect(menu.textContent).toContain('重命名')
+
+    w.unmount()
+  })
+
+  it('hover 右键菜单时视作 hover 工作面板:根行快捷按钮与浮动滚动条保持显示', async () => {
+    const workspace = useWorkspaceStore()
+    workspace.activeRoot = '/test/root'
+    vi.mocked(readDir).mockResolvedValue([entry('note.md', false)])
+
+    const w = mount(FileTree, {
+      attachTo: document.body,
+      global: { directives: { 'velo-scroll': vVeloScroll } },
+    })
+    await flushPromises()
+    await nextTick()
+
+    const scrollEl = w.find('.overflow-y-auto').element as HTMLElement
+    Object.defineProperty(scrollEl, 'scrollHeight', { value: 400, configurable: true })
+    Object.defineProperty(scrollEl, 'clientHeight', { value: 120, configurable: true })
+    const thumb = scrollEl.querySelector('.velo-scroll-thumb') as HTMLDivElement
+    expect(thumb).toBeTruthy()
+
+    const treeRoot = w.find('div')
+
+    // 先 hover 工作面板与滚动容器 → 快捷按钮与滚动条显示
+    await treeRoot.trigger('mouseenter')
+    scrollEl.dispatchEvent(new MouseEvent('mouseenter'))
+    await nextTick()
+    const actionsEl = w.find('[data-testid="root-action-new-file"]').element.parentElement!
+    expect(actionsEl.classList.contains('opacity-100')).toBe(true)
+    expect(thumb.classList.contains('velo-scroll-thumb-visible')).toBe(true)
+
+    // 打开右键菜单,鼠标离开工作面板进入右键菜单 → 快捷按钮与滚动条仍保持显示
+    const menu = await openContextMenuOnRow(w, 'note.md')
+    await treeRoot.trigger('mouseleave')
+    scrollEl.dispatchEvent(new MouseEvent('mouseleave'))
+    menu.dispatchEvent(new MouseEvent('mouseenter'))
+    await nextTick()
+    expect(actionsEl.classList.contains('opacity-100')).toBe(true)
+    expect(thumb.classList.contains('velo-scroll-thumb-visible')).toBe(true)
+
+    // 鼠标离开右键菜单 → 两者恢复隐藏
+    menu.dispatchEvent(new MouseEvent('mouseleave'))
+    await nextTick()
+    expect(actionsEl.classList.contains('opacity-100')).toBe(false)
+    expect(thumb.classList.contains('velo-scroll-thumb-visible')).toBe(false)
+
+    w.unmount()
+  })
+
+  it('根节点折叠时点击新增文件夹 → 自动展开并显示带 placeholder 的行内输入框', async () => {
+    const w = await mountWithEntries([entry('a.md', false)])
+
+    // 点击根行折叠
+    const rootRow = w.findAll('.group')[0]
+    await rootRow.trigger('click')
+    await flushPromises()
+    await nextTick()
+    expect(w.findAll('.group').length).toBe(1)
+
+    // 点击根行「新建文件夹」快捷按钮
+    const newDirBtn = w.find('[data-testid="root-action-new-dir"]')
+    await newDirBtn.trigger('click')
+    await flushPromises()
+    await nextTick()
+    await nextTick()
+
+    // 根节点已自动展开,子项与新建输入框均可见
+    expect(w.findAll('.group').length).toBe(2)
+    const input = activeInlineInput()
+    expect(input).toBeTruthy()
+    expect(input!.placeholder).toBe('未命名文件夹')
+    expect(document.activeElement).toBe(input)
+    w.unmount()
+  })
+
+  it('虚拟滚动下新建行超出视口 → 自动滚动到新建输入框并聚焦', async () => {
+    const many = Array.from({ length: 30 }, (_, i) => entry(`doc-${String(i).padStart(2, '0')}.md`, false))
+    const w = await mountWithEntries(many)
+
+    const scrollContainer = w.find('.overflow-y-auto').element as HTMLElement
+    Object.defineProperty(scrollContainer, 'clientHeight', { value: 120, configurable: true })
+    scrollContainer.scrollTop = 0
+    scrollContainer.dispatchEvent(new Event('scroll'))
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    await nextTick()
+
+    // 点击根行「新建文件」快捷按钮 → 新建行追加在 30 个文件之后(远超 120px 视口)
+    await w.find('[data-testid="root-action-new-file"]').trigger('click')
+    await flushPromises()
+    await nextTick()
+    await nextTick()
+
+    expect(scrollContainer.scrollTop).toBeGreaterThan(0)
+    const input = activeInlineInput()
+    expect(input).toBeTruthy()
+    expect(input!.placeholder).toBe('未命名')
+    expect(document.activeElement).toBe(input)
     w.unmount()
   })
 })

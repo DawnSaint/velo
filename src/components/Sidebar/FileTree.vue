@@ -6,7 +6,7 @@
 // 根行按钮 → RootActionButtons。本文件只剩 UI 状态机 + 事件接线 + 模板。
 
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch, type CSSProperties } from 'vue'
-import { ChevronRight, File, Image, Loader2 } from '@lucide/vue'
+import { ChevronRight } from '@lucide/vue'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { remove as fsRemove } from '@/tauri/fs'
 import { join, sep } from '@/tauri/path'
@@ -21,7 +21,7 @@ import { useConfirmStore } from '@/stores/confirm'
 import { useImagePreviewStore } from '@/stores/imagePreview'
 import { writeClipboardText } from '@/utils/clipboard'
 import { relativePathWithinRoot } from '@/utils/statusPath'
-import { useContextMenu, clampToViewport } from '@/composables/useContextMenu'
+import { useContextMenu } from '@/composables/useContextMenu'
 import FileTreeContextMenu from './FileTreeContextMenu.vue'
 import RootActionButtons from './RootActionButtons.vue'
 import SidebarPanelHeader from './SidebarPanelHeader.vue'
@@ -34,8 +34,10 @@ import {
   MD_EXT_RE,
   basename,
   formatFsError,
+  isHiddenExt,
   isImageName,
   parentDirOfPath,
+  splitFileName,
 } from './treeUtils'
 
 const workspace = useWorkspaceStore()
@@ -45,8 +47,8 @@ const notify = useNotifyStore()
 
 const { rootNode, dirIndex, rebuildFromRoot, loadDirChildren, refreshDir, pruneDirIndexPrefix } = useTreeData()
 
-// 根加载态骨架行:缩进 / 宽度交错,贴近真实树层级。只在 readDir 超过 200ms
-// 时显示(见 useTreeData.rebuildFromRoot),避免本地快加载闪一帧。
+// 骨架行：缩进 / 宽度交错，贴近真实树层级（h-7.5 + 12px 缩进与树行一致）。
+// 启动工作区恢复期直接展示；运行期切换工作区仅在 readDir 超过 200ms 时展示。
 const skeletonRows = [
   { indent: 0, width: '56%' },
   { indent: 1, width: '40%' },
@@ -55,6 +57,12 @@ const skeletonRows = [
   { indent: 0, width: '50%' },
   { indent: 1, width: '36%' },
 ]
+
+/** 启动期是否处于工作区恢复中：恢复完成后首次拿到 activeRoot 时走 immediateLoading，
+ *  让骨架屏无缝延续到目录加载完成，避免闪一帧空根再跳回骨架屏。 */
+let initialHydrationPending = workspace.hydrating
+
+const showSkeleton = computed(() => workspace.hydrating || Boolean(rootNode.value?.loading))
 
 /** 根节点折叠态(v0.5.1+,组件本地状态):
  *  - 不持久化 —— 切工作区 / 重启都视觉默认展开,折叠是临时 UI 操作
@@ -65,8 +73,20 @@ const rootCollapsed = ref(false)
 
 watch(() => workspace.activeRoot, (r) => {
   rootCollapsed.value = false
-  void rebuildFromRoot(r)
+  if (r && initialHydrationPending) {
+    initialHydrationPending = false
+    void rebuildFromRoot(r, { immediateLoading: true })
+  }
+  else {
+    void rebuildFromRoot(r)
+  }
 }, { immediate: true })
+
+watch(() => workspace.hydrating, (hydrating) => {
+  if (!hydrating && !workspace.activeRoot) {
+    initialHydrationPending = false
+  }
+})
 
 function isRootNode(node: TreeNode): boolean {
   return workspace.activeRoot !== null && node.fullPath === workspace.activeRoot
@@ -96,12 +116,13 @@ const contextMenuRef = ref<InstanceType<typeof FileTreeContextMenu> | null>(null
 
 function closeContextMenu() {
   contextMenu.value = null
+  contextMenuHovered.value = false
 }
 
 useContextMenu({
   isOpen: () => contextMenu.value !== null,
   getMenuEl: () => contextMenuRef.value?.rootEl ?? null,
-  close: () => { contextMenu.value = null },
+  close: closeContextMenu,
 })
 
 // ========== composables ==========
@@ -110,12 +131,19 @@ const {
   inlineNew, inlineRename,
   bindInlineInputEl,
   openInlineNew, openInlineRename, cancelInline, submitInline,
-} = useInlineEdit({ dirIndex, loadDirChildren, closeContextMenu })
+} = useInlineEdit({
+  dirIndex,
+  rootCollapsed,
+  loadDirChildren,
+  closeContextMenu,
+  scrollToInlineNew: () => scrollToVisualItem(item => item.kind === 'inlineNew'),
+  scrollToNode: (node) => scrollToVisualItem(item => item.kind === 'node' && item.node === node),
+})
 
 const {
   dragOverTarget, clearHoverExpandTimer,
   onRowDragStart, onRowDragOver, onRowDrop,
-  onContainerDragOver, onContainerDrop, onGlobalDragEnd,
+  onContainerDragOver, onContainerDrop, onContainerDragLeave, onGlobalDragEnd,
 } = useDragMove({ dirIndex, loadDirChildren, pruneDirIndexPrefix, rootCollapsed, isRootNode, closeContextMenu, cancelInline })
 
 const { clipboard, copyNode, pasteInto } = useCopyPaste({ dirIndex, loadDirChildren, closeContextMenu })
@@ -156,6 +184,23 @@ const {
   ROW_HEIGHT, scrollContainerRef, stickyHeaders, visibleRange, visibleItems,
   onScroll, updateViewport, stickyIsExpanded, stickyDisplayName, cancelRaf, reset,
 } = useVirtualScroll({ flatItems, rootCollapsed, isRootNode, rootDisplay })
+
+/** 虚拟滚动定位:当目标行不在当前视口安全区(含 sticky 顶栏避让)时滚动居中并同步刷新 visibleRange。 */
+function scrollToVisualItem(predicate: (item: VisualItem) => boolean) {
+  const idx = flatItems.value.findIndex(predicate)
+  if (idx === -1) return
+  const container = scrollContainerRef.value
+  if (!container) return
+  const viewportH = container.clientHeight
+  if (viewportH <= 0) return
+  const targetTop = idx * ROW_HEIGHT
+  const targetBottom = targetTop + ROW_HEIGHT
+  const safeTop = container.scrollTop + stickyHeaders.value.length * ROW_HEIGHT
+  if (targetTop < safeTop || targetBottom > container.scrollTop + viewportH) {
+    container.scrollTop = Math.max(0, targetTop - Math.floor(viewportH / 2) + Math.floor(ROW_HEIGHT / 2))
+    updateViewport()
+  }
+}
 
 // ========== 目录展开 / 文件点击 ==========
 
@@ -269,6 +314,12 @@ async function chooseWorkspace() {
 // input 或菜单激活则不打断(由 openInlineNew 内部 closeContextMenu /
 // inlineRename=null 兜底)。无活跃工作区时静默丢弃 —— UI 空态此时显示
 // "打开一个文件夹作为工作区"按钮,空白容器根本不渲染。
+// 空白处双击会触发浏览器默认"选词",容器内无文字可选,选区会落到相邻的侧栏底部文字(设置等)上闪蓝;
+// 不能用 select-none 兜底 —— WKWebView 下会连带影响行内 input 的输入。
+function onContainerMouseDown(event: MouseEvent) {
+  if (event.detail > 1) event.preventDefault()
+}
+
 function onContainerDblClick() {
   if (!workspace.activeRoot) return
   void openInlineNew(workspace.activeRoot, 'newFile')
@@ -289,6 +340,9 @@ function collapseAll() {
 
 /** 鼠标是否悬停在工作区文件列表区域 → 控制根行工具按钮的显隐 */
 const workspaceHovered = ref(false)
+/** 鼠标是否悬停在右键菜单上(Teleport 到 body,会触发工作区 mouseleave)→ 视作仍在工作面板内 */
+const contextMenuHovered = ref(false)
+const workspaceActive = computed(() => workspaceHovered.value || contextMenuHovered.value)
 
 /** 刷新按钮状态:idle → loading(旋转)→ success(✓)→ idle */
 const refreshState = ref<'idle' | 'loading' | 'success'>('idle')
@@ -316,7 +370,8 @@ async function refreshRoot() {
 
 function onRowContextMenu(event: MouseEvent, node: TreeNode) {
   event.preventDefault()
-  const { x, y } = clampToViewport(event.clientX, event.clientY, 160, 220)
+  const x = event.clientX
+  const y = event.clientY
   // 根节点:走"根上下文"——只显示新建项,不暴露重命名 / 删除 / reveal / 作为工作区打开
   // (与空白处右键统一)。重命名 / 删除根直接破坏工作区,reveal 根价值低于走系统标题栏。
   if (isRootNode(node)) {
@@ -337,8 +392,7 @@ function onRowContextMenu(event: MouseEvent, node: TreeNode) {
 function onContainerContextMenu(event: MouseEvent) {
   if (!workspace.activeRoot || !rootNode.value) return
   event.preventDefault()
-  const { x, y } = clampToViewport(event.clientX, event.clientY, 160, 220)
-  contextMenu.value = { node: rootNode.value, x, y, rootContext: true }
+  contextMenu.value = { node: rootNode.value, x: event.clientX, y: event.clientY, rootContext: true }
   cancelInline()
 }
 
@@ -622,20 +676,22 @@ function displayName(node: TreeNode): string {
   return isRootNode(node) ? rootDisplay.value : node.name
 }
 
-/** 是否普通 .md 文件(视觉上隐藏 .md 后缀以减噪,sr-only 保留完整文件名给无障碍/检索)。 */
-function isPlainMdFile(node: TreeNode): boolean {
-  return !node.isDir && /\.md$/i.test(node.name)
-}
-
+// 文件名拆成「主名 + 后缀」:.md 后缀视觉隐藏以减噪(sr-only 保留完整文件名给无障碍 / 检索),
+// 其它后缀(图片 / .markdown 等)以浅灰固定显示在主名右侧,重命名时同样固定不可改。
 function displayStem(node: TreeNode): string {
-  const full = displayName(node)
-  return isPlainMdFile(node) ? full.replace(/\.md$/i, '') : full
+  return node.isDir ? displayName(node) : splitFileName(node.name).stem
 }
 
 function displayHiddenSuffix(node: TreeNode): string {
-  if (!isPlainMdFile(node)) return ''
-  const match = displayName(node).match(/\.md$/i)
-  return match ? match[0] : ''
+  if (node.isDir) return ''
+  const { ext } = splitFileName(node.name)
+  return isHiddenExt(ext) ? ext : ''
+}
+
+function displaySuffix(node: TreeNode): string {
+  if (node.isDir) return ''
+  const { ext } = splitFileName(node.name)
+  return isHiddenExt(ext) ? '' : ext.slice(1).toUpperCase()
 }
 </script>
 
@@ -646,8 +702,24 @@ function displayHiddenSuffix(node: TreeNode): string {
     <SidebarPanelHeader title="工作区" />
 
     <div class="relative flex min-h-0 flex-1 flex-col">
+      <!-- 骨架屏:启动工作区恢复中 或 目录树加载中 -->
+      <div v-if="showSkeleton" class="select-none px-3.5 py-1.5" role="status" aria-live="polite">
+        <span class="sr-only">正在加载文件树…</span>
+        <div class="animate-pulse space-y-0.5" aria-hidden="true">
+          <div
+            v-for="(row, i) in skeletonRows"
+            :key="i"
+            class="flex h-7.5 items-center gap-2"
+            :style="{ paddingLeft: `${row.indent * 12}px` }"
+          >
+            <div class="h-3.5 w-3.5 shrink-0 rounded-[3px] bg-gray-200 dark:bg-gray-700/60" />
+            <div class="h-2.5 rounded-full bg-gray-200 dark:bg-gray-700/60" :style="{ width: row.width }" />
+          </div>
+        </div>
+      </div>
+
       <!-- 空态:没选工作区(根名已下沉成 flatItems 第一行,v0.5.1) -->
-      <div v-if="!workspace.activeRoot" class="flex flex-1 items-center justify-center px-4">
+      <div v-else-if="!workspace.activeRoot" class="flex flex-1 items-center justify-center px-4">
         <button
           class="rounded-md border border-dashed border-gray-300 px-3 py-2 text-xs text-gray-500 transition-colors hover:border-gray-400 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200"
           @click="chooseWorkspace"
@@ -660,37 +732,22 @@ function displayHiddenSuffix(node: TreeNode): string {
       <div
         v-else
         ref="scrollContainerRef"
-        v-velo-scroll
+        v-velo-scroll="contextMenuHovered"
         class="min-h-0 flex-1 overflow-y-auto pb-2"
         :class="{ 'bg-blue-50/40 dark:bg-blue-950/20': dragOverTarget !== null && dragOverTarget === workspace.activeRoot }"
         @scroll.passive="onScroll"
-        @dragover.self="onContainerDragOver"
-        @drop.self="onContainerDrop"
-        @dragleave.self="dragOverTarget = null"
+        @dragenter="onContainerDragOver"
+        @dragover="onContainerDragOver"
+        @drop="onContainerDrop"
+        @dragleave="onContainerDragLeave"
+        @mousedown.self="onContainerMouseDown"
         @dblclick.self="onContainerDblClick"
         @contextmenu.self="onContainerContextMenu"
       >
-        <div v-if="rootNode?.loading" class="select-none px-3.5 py-2" role="status" aria-live="polite">
-        <div class="mb-3 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-          <Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin text-blue-500 dark:text-blue-400" />
-          <span>正在加载文件树…</span>
+        <div v-if="rootNode?.error" class="px-4 py-0.5 text-xs text-red-500" :title="rootNode.error">
+          读取目录失败
         </div>
-        <div class="animate-pulse space-y-2" aria-hidden="true">
-          <div
-            v-for="(row, i) in skeletonRows"
-            :key="i"
-            class="flex h-7 items-center gap-2"
-            :style="{ paddingLeft: `${row.indent * 14}px` }"
-          >
-            <div class="h-3.5 w-3.5 shrink-0 rounded-[3px] bg-gray-200 dark:bg-gray-700/60" />
-            <div class="h-2.5 rounded-full bg-gray-200 dark:bg-gray-700/60" :style="{ width: row.width }" />
-          </div>
-        </div>
-      </div>
-      <div v-else-if="rootNode?.error" class="px-4 py-0.5 text-xs text-red-500" :title="rootNode.error">
-        读取目录失败
-      </div>
-      <div v-else>
+        <div v-else>
         <!-- 虚拟滚动:上下 spacer 撑住总高度,中间只渲染可见行 -->
         <div :style="{ height: `${visibleRange.start * ROW_HEIGHT}px` }"></div>
         <template v-for="item in visibleItems" :key="item.kind === 'inlineNew' ? `inlineNew-${item.parentDir}` : item.node.fullPath">
@@ -699,26 +756,26 @@ function displayHiddenSuffix(node: TreeNode): string {
             v-if="item.kind === 'inlineNew'"
             data-inline-row
             :style="indentStyle(item.depth)"
-            class="mx-2.5 flex h-8 items-center gap-1 pr-2 text-xs"
+            :class="inlineNew!.error ? 'ring-1 ring-inset ring-red-400 dark:ring-red-500' : ''"
+            class="mx-2.5 flex h-7.5 items-center gap-1 rounded-lg pr-2 text-[13px]"
           >
             <span v-if="item.subKind === 'newDir'" class="flex size-4 shrink-0 items-center justify-center">
               <ChevronRight class="size-3 text-gray-400" :stroke-width="2.5" />
             </span>
             <template v-else>
               <span class="flex size-4 shrink-0" />
-              <File class="size-3.5 shrink-0 text-gray-400" />
             </template>
             <input
               :ref="bindInlineInputEl"
               v-model="inlineNew!.value"
               type="text"
               spellcheck="false"
-              class="min-w-0 flex-1 rounded-sm border border-[var(--surface-border)] bg-transparent px-1 py-1 text-gray-800 outline-none transition-colors focus:border-[var(--md-primary-color)] dark:text-gray-100"
+              class="min-w-0 flex-1 bg-transparent p-0 text-[var(--chrome-text-active)] outline-none"
+              :placeholder="item.subKind === 'newFile' ? '未命名' : '未命名文件夹'"
               :title="inlineNew!.error ?? ''"
               @keydown.enter.prevent="submitInline"
               @keydown.esc.prevent="cancelInline"
             >
-            <span v-if="item.subKind === 'newFile'" class="shrink-0 text-gray-500">.md</span>
           </div>
 
           <!-- ============ 行内重命名(替换原行)============ -->
@@ -726,38 +783,35 @@ function displayHiddenSuffix(node: TreeNode): string {
             v-else-if="inlineRename && inlineRename.node === item.node"
             data-inline-row
             :style="indentStyle(item.depth)"
-            class="mx-2.5 flex h-8 items-center gap-1 pr-2 text-xs"
+            :class="inlineRename!.error ? 'ring-1 ring-inset ring-red-400 dark:ring-red-500' : ''"
+            class="mx-2.5 flex h-7.5 items-center gap-1 rounded-lg pr-2 text-[13px]"
           >
             <span v-if="item.node.isDir" class="flex size-4 shrink-0 items-center justify-center">
               <ChevronRight class="size-3 text-gray-400" :stroke-width="2.5" />
             </span>
-            <template v-else>
-              <span class="flex size-4 shrink-0" />
-              <Image v-if="isImageName(item.node.name)" class="size-4 shrink-0 text-gray-400" />
-              <File v-else class="size-4 shrink-0 text-gray-400" />
-            </template>
+            <span v-else class="flex size-4 shrink-0" />
             <input
               :ref="bindInlineInputEl"
               v-model="inlineRename!.value"
               type="text"
               spellcheck="false"
-              class="min-w-0 flex-1 rounded-sm border border-[var(--surface-border)] bg-transparent px-1 py-1 text-gray-800 outline-none transition-colors focus:border-[var(--md-primary-color)] dark:text-gray-100"
+              class="min-w-0 flex-1 bg-transparent p-0 text-[var(--chrome-text-active)] outline-none"
               :title="inlineRename!.error ?? ''"
               @keydown.enter.prevent="submitInline"
               @keydown.esc.prevent="cancelInline"
             >
-            <span v-if="!item.node.isDir && /\.md$/i.test(item.node.name)" class="shrink-0 text-gray-500">.md</span>
+            <span v-if="displaySuffix(item.node)" class="ml-auto shrink-0 text-[11px] tracking-wide text-[var(--chrome-text-secondary)] opacity-70">{{ displaySuffix(item.node) }}</span>
           </div>
 
           <!-- ============ 普通行 ============ -->
           <div
             v-else
             :style="indentStyle(item.depth)"
-            class="group mx-2.5 flex h-7.5 cursor-pointer items-center gap-1 rounded-lg pr-2 text-[13px] transition-colors hover:bg-[var(--surface-hover)]"
+            class="group mx-2.5 flex h-7.5 cursor-pointer items-center gap-1 rounded-lg pr-2 text-[13px] transition-colors"
             :class="{
               'bg-[var(--surface-pressed)] font-medium text-[var(--chrome-text-active)]': !item.node.isDir && item.node.fullPath === activeFile,
-              'text-[var(--chrome-text-primary)]': item.node.isDir || item.node.fullPath !== activeFile,
-              'ring-1 ring-blue-400 dark:ring-blue-500': item.node.isDir && item.node.fullPath === dragOverTarget,
+              'text-[var(--chrome-text-primary)] hover:bg-[var(--surface-hover)]': item.node.isDir || item.node.fullPath !== activeFile,
+              'ring-1 ring-inset ring-blue-400 dark:ring-blue-500': (item.node.isDir && item.node.fullPath === dragOverTarget) || item.node.fullPath === contextMenu?.node.fullPath,
             }"
             :title="item.node.fullPath"
             :data-row-depth="item.depth"
@@ -767,6 +821,7 @@ function displayHiddenSuffix(node: TreeNode): string {
             @click="onFileClick(item.node)"
             @auxclick.middle.prevent="onRowAuxClick(item.node)"
             @dragstart="onRowDragStart($event, item.node)"
+            @dragenter="onRowDragOver($event, item.node)"
             @dragover="onRowDragOver($event, item.node)"
             @drop="onRowDrop($event, item.node)"
             @dragend="dragOverTarget = null"
@@ -783,22 +838,22 @@ function displayHiddenSuffix(node: TreeNode): string {
                 :stroke-width="2.5"
               />
             </span>
-            <span v-else class="flex w-3 shrink-0" />
-            <!-- 仅图片保留图标;普通 .md 文件隐藏冗余纸张图标减噪 -->
-            <Image v-if="!item.node.isDir && isImageName(item.node.name)" class="size-3.5 shrink-0 text-gray-400" />
-            <span
-              class="truncate"
-              :class="{
-                'font-medium text-[var(--chrome-text-active)]': isRootNode(item.node) || (!item.node.isDir && item.node.fullPath === activeFile),
-                'text-[var(--chrome-text-secondary)] group-hover:text-[var(--chrome-text-primary)]': !item.node.isDir && item.node.fullPath !== activeFile,
-              }"
-            >
-              {{ displayStem(item.node) }}<span v-if="displayHiddenSuffix(item.node)" class="sr-only">{{ displayHiddenSuffix(item.node) }}</span>
+            <span v-else class="flex size-4 shrink-0" />
+            <span class="flex min-w-0 flex-1 items-center gap-2">
+              <span
+                class="truncate"
+                :class="{
+                  'font-medium text-[var(--chrome-text-active)]': isRootNode(item.node) || (!item.node.isDir && item.node.fullPath === activeFile),
+                }"
+              >
+                {{ displayStem(item.node) }}<span v-if="displayHiddenSuffix(item.node)" class="sr-only">{{ displayHiddenSuffix(item.node) }}</span>
+              </span>
+              <span v-if="displaySuffix(item.node)" class="ml-auto shrink-0 text-[11px] tracking-wide text-[var(--chrome-text-secondary)] opacity-70">{{ displaySuffix(item.node) }}</span>
             </span>
             <!-- 根行工具按钮:hover 工作区时显示 -->
             <RootActionButtons
               v-if="isRootNode(item.node)"
-              :visible="workspaceHovered"
+              :visible="workspaceActive"
               :refresh-state="refreshState"
               with-test-ids
               @new-file="openInlineNew(workspace.activeRoot!, 'newFile')"
@@ -824,12 +879,18 @@ function displayHiddenSuffix(node: TreeNode): string {
           :key="h.node.fullPath"
           class="sticky-row pointer-events-auto border-b border-transparent bg-[var(--surface-0)] px-2.5 layout-zen:bg-[var(--surface-1)]"
           :class="{ 'sticky-shadow': idx === stickyHeaders.length - 1 }"
+          @dragenter="onRowDragOver($event, h.node)"
+          @dragover="onRowDragOver($event, h.node)"
+          @drop="onRowDrop($event, h.node)"
+          @contextmenu.prevent
         >
           <div
             :style="indentStyle(h.depth)"
             class="flex h-7.5 cursor-pointer items-center gap-1 rounded-lg pr-2 text-[13px] transition-colors hover:bg-[var(--surface-hover)]"
+            :class="{ 'ring-1 ring-inset ring-blue-400 dark:ring-blue-500': h.node.fullPath === dragOverTarget || h.node.fullPath === contextMenu?.node.fullPath }"
             :title="h.node.fullPath"
             @click="onFileClick(h.node)"
+            @contextmenu.prevent="onRowContextMenu($event, h.node)"
           >
             <span class="flex size-4 shrink-0 items-center justify-center">
               <ChevronRight
@@ -844,7 +905,7 @@ function displayHiddenSuffix(node: TreeNode): string {
             <!-- 根行工具按钮:sticky 根也展示,hover 工作区时可见 -->
             <RootActionButtons
               v-if="isRootNode(h.node)"
-              :visible="workspaceHovered"
+              :visible="workspaceActive"
               :refresh-state="refreshState"
               @new-file="openInlineNew(workspace.activeRoot!, 'newFile')"
               @new-dir="openInlineNew(workspace.activeRoot!, 'newDir')"
@@ -881,6 +942,8 @@ function displayHiddenSuffix(node: TreeNode): string {
     @rename="openInlineRename(contextMenu.node)"
     @delete="confirmAndDelete(contextMenu.node)"
     @reveal="revealInExplorer(contextMenu.node)"
+    @mouseenter="contextMenuHovered = true"
+    @mouseleave="contextMenuHovered = false"
   />
 </template>
 

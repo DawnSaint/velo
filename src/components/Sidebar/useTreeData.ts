@@ -40,7 +40,7 @@ export interface UseTreeData {
   rootNode: Ref<TreeNode | null>
   dirIndex: Map<string, TreeNode>
   makeNode: (fullPath: string, name: string, isDir: boolean) => TreeNode
-  rebuildFromRoot: (root: string | null) => Promise<void>
+  rebuildFromRoot: (root: string | null, options?: { immediateLoading?: boolean }) => Promise<void>
   loadDirChildren: (node: TreeNode) => Promise<void>
   restoreExpanded: (node: TreeNode) => Promise<void>
   refreshDir: (dirPath: string) => Promise<void>
@@ -107,7 +107,7 @@ export function useTreeData(): UseTreeData {
     }
   }
 
-  async function rebuildFromRoot(root: string | null): Promise<void> {
+  async function rebuildFromRoot(root: string | null, options?: { immediateLoading?: boolean }): Promise<void> {
     dirIndex.clear()
     if (!root) {
       rootNode.value = null
@@ -116,17 +116,24 @@ export function useTreeData(): UseTreeData {
     const node = makeNode(root, basename(root) || root, true)
     dirIndex.set(root, node)
     rootNode.value = node
-    // 延迟显示骨架屏：本地 readDir 通常 <50ms，同步置 loading=true 会导致
-    // 模板闪一帧骨架屏再被实际内容替换。阈值 200ms 内完成的加载不闪。
-    const loadingTimer = setTimeout(() => {
-      if (rootNode.value === node) node.loading = true
-    }, 200)
+    // 启动恢复期（immediateLoading=true）面板已处于骨架屏，同步置 loading=true
+    // 无缝衔接直到目录加载完成，避免闪出 1 行空根再跳回骨架屏；
+    // 运行期切换工作区仍延迟 200ms，本地快加载（<50ms）不闪帧。
+    let loadingTimer: ReturnType<typeof setTimeout> | null = null
+    if (options?.immediateLoading) {
+      node.loading = true
+    }
+    else {
+      loadingTimer = setTimeout(() => {
+        if (rootNode.value === node) node.loading = true
+      }, 200)
+    }
     try {
       await loadDirChildren(node)
       await restoreExpanded(node)
     }
     finally {
-      clearTimeout(loadingTimer)
+      if (loadingTimer !== null) clearTimeout(loadingTimer)
       node.loading = false
     }
   }

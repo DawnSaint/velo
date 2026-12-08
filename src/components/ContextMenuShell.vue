@@ -10,15 +10,16 @@
 // （按 isDir / filePath / dirty / isTauri 等），强行 items 数组化会把
 // 判断散到调用方。Shell 只管壳，菜单项由各 *ContextMenu 组件用 slot 写。
 //
-// 自适应定位：挂载后读取实际高度，如果超出视口底部则向上翻转（top = y - height），
-// 同时 clamp left 防止水平溢出。调用方传入的 x/y 是鼠标点击位置（可能已 clamp）。
+// 自适应定位：挂载后读取实际宽高，超出视口底部则向上翻转（top = y - height），
+// 同时 clamp 左右/顶部防止溢出。调用方直接传原始 mouseEvent.clientX/Y，不要提前 clamp，
+// 否则估算高度与真实高度不一致时会触发二次偏移（菜单远离触发项）。
 
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 
 defineOptions({ inheritAttrs: false })
 
 const props = defineProps<{
-  /** 视口坐标（mouseEvent.clientX/Y，父级已 clamp） */
+  /** 原始视口坐标（mouseEvent.clientX/Y，由本组件统一翻转 / clamp） */
   x: number
   y: number
   /** Tailwind 最小宽度 class，默认 min-w-48（192px） */
@@ -32,28 +33,31 @@ defineExpose({ rootEl })
 const posLeft = ref(props.x)
 const posTop = ref(props.y)
 
-onMounted(async () => {
-  await nextTick()
+function positionMenu() {
   const el = rootEl.value
   if (!el) return
   const rect = el.getBoundingClientRect()
   const margin = 8
-  // 垂直：如果向下展开超出视口底部，且向上翻转后有足够空间，则向上翻转
-  if (posTop.value + rect.height > window.innerHeight - margin) {
-    const flippedTop = posTop.value - rect.height
-    // 翻转后不低于视口顶部（否则保持原位，让浏览器自然裁切）
-    if (flippedTop >= margin) {
-      posTop.value = flippedTop
-    } else {
-      // 向上也不够 → 尽量贴顶
-      posTop.value = margin
-    }
+  // 垂直：向下展开超出视口底部时向上翻转，让菜单底边紧贴点击位置
+  if (props.y + rect.height > window.innerHeight - margin) {
+    const flippedTop = props.y - rect.height
+    posTop.value = flippedTop >= margin
+      ? flippedTop
+      : Math.max(margin, window.innerHeight - rect.height - margin)
   }
-  // 水平：clamp 防止右溢出
-  if (posLeft.value + rect.width > window.innerWidth - margin) {
-    posLeft.value = Math.max(margin, window.innerWidth - rect.width - margin)
+  else {
+    posTop.value = Math.max(margin, props.y)
   }
-})
+  // 水平：clamp 防止左/右溢出
+  let left = props.x
+  if (left + rect.width > window.innerWidth - margin) {
+    left = window.innerWidth - rect.width - margin
+  }
+  posLeft.value = Math.max(margin, left)
+}
+
+onMounted(positionMenu)
+watch([() => props.x, () => props.y], positionMenu, { flush: 'post' })
 </script>
 
 <template>

@@ -114,6 +114,12 @@ let sidebarReadyRaf2: number | null = null
 // 标签恢复完成标志:Phase 1(createTabsFromPaths)或 fallback init 后置 true。
 // 守门编辑器/WelcomeDialog,避免启动期先显示“未命名”Tab 再跳变为恢复的 Tab。
 const tabsReady = ref(false)
+watch(tabsReady, (ready) => {
+  documentStore.setTabsHydrating(!ready)
+}, { immediate: true })
+// 守门 FileTree / 侧栏底栏：工作区从磁盘 / CLI 参数恢复完成前直接显示骨架屏，
+// 避免冷启动先闪「无工作区」/ 空态按钮再跳到文件树。
+workspaceStore.setHydrating(true)
 void initSettings()
   .finally(() => {
     settingsReady.value = true
@@ -205,7 +211,7 @@ function isSidebarInteractionLocked(): boolean {
 }
 
 function onZenEdgeEnter() {
-  if (!isZen.value || leftPanelView.value === 'sidebar') return
+  if (!isZen.value || leftPanelView.value === 'sidebar' || sidebarSplitter.isDragging.value) return
   if (zenPeekLeaveTimer) {
     clearTimeout(zenPeekLeaveTimer)
     zenPeekLeaveTimer = null
@@ -213,7 +219,7 @@ function onZenEdgeEnter() {
   if (zenEdgePeek.value || zenPeekEnterTimer) return
   zenPeekEnterTimer = setTimeout(() => {
     zenPeekEnterTimer = null
-    if (isZen.value && leftPanelView.value === null) {
+    if (isZen.value && leftPanelView.value === null && !sidebarSplitter.isDragging.value) {
       zenEdgePeek.value = true
     }
   }, 180)
@@ -368,6 +374,7 @@ const sidebarSplitter = useResizeSplitter({
     dragCollapseRestoreView.value = leftPanelView.value
     leftPanelView.value = null
     zenEdgePeek.value = false
+    clearZenPeekTimers()
   },
   onDragReopen: () => {
     if (dragCollapseRestoreView.value) {
@@ -1267,6 +1274,12 @@ onMounted(async () => {
     if (await staleEntry.isMissingPath(restoredRoot)) workspaceStore.removeRoot(restoredRoot)
   }
 
+  // 无 CLI 目录/文件时，activeRoot 已定型，立即结束 hydrating；
+  // 若携带 CLI 参数，待下方 setActiveRoot 完成后再结束。
+  if (!initialPayload.dirs?.[0] && !initialPayload.files?.[0]) {
+    workspaceStore.setHydrating(false)
+  }
+
   if (shouldRestoreActive && workspaceStore.activeRoot) {
     persistedOpenTabs = (workspaceStore.activeWorkspace.openTabs ?? []).slice()
     persistedActiveTab = workspaceStore.activeWorkspace.activeTab ?? null
@@ -1310,7 +1323,11 @@ onMounted(async () => {
         leftPanelView.value = 'sidebar'
       }
     }
+    workspaceStore.setHydrating(false)
     await documentStore.openPathInTab(initialFile)
+  }
+  else {
+    workspaceStore.setHydrating(false)
   }
 
   // 无 CLI 参数 + 非首次启动:按 editor.startupMode 决定打开内容。
@@ -1557,7 +1574,7 @@ watch(editorRef, (v) => {
           <button
             type="button"
             class="flex size-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
-            :class="{ 'bg-[var(--surface-hover)] text-[var(--chrome-text-primary)]': isZen && sidebarVisible }"
+            :class="{ 'text-[var(--chrome-text-primary)]': isZen && sidebarVisible }"
             :title="sidebarVisible ? '收起侧栏' : '展开侧栏'"
             :aria-label="sidebarVisible ? '收起侧栏' : '展开侧栏'"
             :aria-pressed="sidebarVisible"

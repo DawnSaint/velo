@@ -101,12 +101,25 @@ export function uniqueName(name: string, siblingNames: Set<string>): string {
   return `${stem} 副本 ${n}${ext}`
 }
 
-/** 把用户输入拼成"最终落地名":新建文件补 .md;新建目录原值;重命名 .md 文件补 .md;其它原值。 */
+/** 文件名拆成主名 + 后缀(含点);无后缀 / 点开头 / 点结尾时 ext 为空。 */
+export function splitFileName(name: string): { stem: string, ext: string } {
+  const dot = name.lastIndexOf('.')
+  if (dot <= 0 || dot === name.length - 1) return { stem: name, ext: '' }
+  return { stem: name.slice(0, dot), ext: name.slice(dot) }
+}
+
+/** .md 后缀在树里视觉隐藏;其它后缀以浅灰固定显示。 */
+export function isHiddenExt(ext: string): boolean {
+  return ext.toLowerCase() === '.md'
+}
+
+/** 把用户输入拼成"最终落地名":新建文件补 .md;重命名文件补回原后缀(后缀不可改);目录原值。 */
 export function finalName(
   value: string,
-  options: { kind: 'newFile' | 'newDir' | 'renameMdFile' | 'renameOther' },
+  options: { kind: 'newFile' | 'newDir' | 'renameDir' } | { kind: 'renameFile', ext: string },
 ): string {
-  if (options.kind === 'newFile' || options.kind === 'renameMdFile') return `${value}.md`
+  if (options.kind === 'newFile') return `${value}.md`
+  if (options.kind === 'renameFile') return `${value}${options.ext}`
   return value
 }
 

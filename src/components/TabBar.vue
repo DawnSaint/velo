@@ -8,7 +8,7 @@ import { writeClipboardText } from '@/utils/clipboard'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { relativePathWithinRoot } from '@/utils/statusPath'
 import { basename } from '@/components/Sidebar/treeUtils'
-import { useContextMenu, clampToViewport } from '@/composables/useContextMenu'
+import { useContextMenu } from '@/composables/useContextMenu'
 import TabContextMenu from './TabContextMenu.vue'
 
 const documentStore = useDocumentStore()
@@ -366,8 +366,7 @@ function closeContextMenu() {
 
 function onTabContextMenu(event: MouseEvent, tabId: string) {
   event.preventDefault()
-  const { x, y } = clampToViewport(event.clientX, event.clientY, 192, 320)
-  contextMenu.value = { tabId, x, y }
+  contextMenu.value = { tabId, x: event.clientX, y: event.clientY }
 }
 
 // —— 菜单动作 ——

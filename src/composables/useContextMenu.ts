@@ -1,21 +1,6 @@
 import { onActivated, onBeforeUnmount, onDeactivated, onMounted } from 'vue'
 
 /**
- * 视口约束：把菜单坐标 clamp 到视口内，贴边留 8px 安全距。
- */
-export function clampToViewport(
-  clientX: number,
-  clientY: number,
-  menuW: number,
-  menuH: number,
-): { x: number; y: number } {
-  return {
-    x: Math.max(8, Math.min(clientX, window.innerWidth - menuW - 8)),
-    y: Math.max(8, Math.min(clientY, window.innerHeight - menuH - 8)),
-  }
-}
-
-/**
  * 右键菜单全局 listener 管理。
  *
  * 统一管「点外部关闭」+「Escape 关闭」的 document 级 pointerdown(capture) +

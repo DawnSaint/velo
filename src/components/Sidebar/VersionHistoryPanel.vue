@@ -15,7 +15,7 @@
 // 由 ActivityBar「版本历史」入口驱动(App.vue showSidebarTab('history'))。
 
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
-import { History, GitBranch, GitCommit, RefreshCw, Loader2, Check } from '@lucide/vue'
+import { History, GitBranch, GitCommit, RefreshCw, Check } from '@lucide/vue'
 import SidebarPanelHeader from './SidebarPanelHeader.vue'
 import { useVersionHistoryStore, UNSAVED_ID } from '@/stores/versionHistory'
 import { useDocumentStore } from '@/stores/document'
@@ -33,6 +33,21 @@ const gitRepoStatus = computed(() => versionHistory.currentFileGitRoot)
 
 /** Git 历史正在加载(仅首次检测;刷新不置位,避免已有列表被 loading 占位替换) */
 const gitLoading = computed(() => versionHistory.gitLoading)
+
+/** 首次为当前文件拉取快照 / Git 历史期间为 true，覆盖 loadSnapshots 到 loadGitHistory 之间的空窗 */
+const loadingHistory = ref(false)
+
+/** 骨架屏守门：启动恢复中、文档内容尚未装载完、或首次历史加载中直接显示纯骨架屏 */
+const showSkeleton = computed(() =>
+  documentStore.tabsHydrating || documentStore.activeContentLoading || loadingHistory.value || gitLoading.value,
+)
+
+const skeletonCards = [
+  { titleWidth: '62%', metaWidth: '34%' },
+  { titleWidth: '48%', metaWidth: '28%' },
+  { titleWidth: '72%', metaWidth: '38%' },
+  { titleWidth: '54%', metaWidth: '30%' },
+]
 
 /** 刷新按钮状态:idle → refreshing(旋转)→ success(✓)→ idle
  *  与 FileTree 的根行刷新按钮同一套交互语言 */
@@ -205,23 +220,34 @@ async function onRefreshGit() {
 // 用竞态守卫避免快速切换时上一次加载覆盖新数据
 let loadToken = 0
 watch(() => documentStore.currentFilePath, async (path, oldPath) => {
-  if (!path) return
+  const token = ++loadToken
+  if (!path) {
+    loadingHistory.value = false
+    return
+  }
   // 切换文件时先清除选中态,避免显示旧文件的 diff
   if (path !== oldPath) {
     versionHistory.selectedEntryId = null
     versionHistory.diffViewActive = false
   }
-  const token = ++loadToken
-  // 快照未缓存则加载
-  if (!versionHistory.currentFileSnapshots) {
-    await versionHistory.loadSnapshots(path)
+  const needSnapshots = !versionHistory.currentFileSnapshots
+  const needGit = versionHistory.currentFileGitRoot === undefined
+  if (needSnapshots || needGit) loadingHistory.value = true
+  try {
+    // 快照未缓存则加载
+    if (needSnapshots) {
+      await versionHistory.loadSnapshots(path)
+    }
+    // 竞态检查:如果期间又切换了文件,放弃本次加载
+    if (token !== loadToken) return
+    // Git 历史未检测则加载(loadGitHistory 内部对已加载文件直接返回,
+    // 切回已看过的文件时不会重复拉取)
+    if (versionHistory.currentFileGitRoot === undefined) {
+      await versionHistory.loadGitHistory(path)
+    }
   }
-  // 竞态检查:如果期间又切换了文件,放弃本次加载
-  if (token !== loadToken) return
-  // Git 历史未检测则加载(loadGitHistory 内部对已加载文件直接返回,
-  // 切回已看过的文件时不会重复拉取)
-  if (versionHistory.currentFileGitRoot === undefined) {
-    await versionHistory.loadGitHistory(path)
+  finally {
+    if (token === loadToken) loadingHistory.value = false
   }
 }, { immediate: true })
 
@@ -262,13 +288,22 @@ onBeforeUnmount(cancelRefreshTimer)
       </template>
     </SidebarPanelHeader>
 
-    <!-- 加载中(Git 历史加载期间不显示列表) -->
-    <div
-      v-if="gitLoading"
-      class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600"
-    >
-      <Loader2 class="h-5 w-5 animate-spin" />
-      <span class="text-xs">正在加载版本历史...</span>
+    <!-- 骨架屏:启动文档恢复中 或 首次历史加载中 -->
+    <div v-if="showSkeleton" class="select-none px-2.5 py-1.5" role="status" aria-live="polite">
+      <span class="sr-only">正在加载版本历史…</span>
+      <div class="animate-pulse space-y-1" aria-hidden="true">
+        <div
+          v-for="(card, i) in skeletonCards"
+          :key="i"
+          class="flex flex-col gap-2 rounded-lg px-2.5 py-2"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="h-2.5 rounded-full bg-gray-200 dark:bg-gray-700/60" :style="{ width: card.titleWidth }" />
+            <div class="h-2 w-8 shrink-0 rounded-full bg-gray-200 dark:bg-gray-700/60" />
+          </div>
+          <div class="h-2 rounded-full bg-gray-200 dark:bg-gray-700/60" :style="{ width: card.metaWidth }" />
+        </div>
+      </div>
     </div>
 
     <!-- 空状态 -->

@@ -17,7 +17,7 @@
 - **内部 move 只调一次 `loadContent`**；跨目录 move 后必须 `pruneDirIndexPrefix(srcPath)`。
 - **`revealFile` 逐级拼路径用 `join()`**，不要用 `/`（Windows 的 `fullPath` / `dirIndex` key / `expandedDirs` 都是 `\`）。
 - **splitter 拖拽用 mouse 事件，不用 HTML5 `draggable`**（Tauri 底层仍监听 dragenter/dragover 探测 OS 文件 drop）。
-- **右键菜单统一走 `useContextMenu` + `ContextMenuShell`**，不各写 listener。
+- **右键菜单统一走 `useContextMenu` + `ContextMenuShell`**，不各写 listener；调用方直传原始 `clientX/clientY`，禁止提前 clamp（否则估算高度与实测高度不一致时会在 `ContextMenuShell` 内触发二次翻转，导致菜单远离触发项）。
 - **编辑器侧 flex `min-w-0` 链必须完整**，漏一层侧栏开合就从「压」变「推」。
 
 ## 架构
@@ -56,7 +56,7 @@ composable 之间通过回调参数解耦（`closeContextMenu` / `cancelInline` 
 
 - **失效工作区只在访问时校验，清理必须穿透 patch merge**：校验放 App shell 的 `handleSetActiveRoot`（不塞进侧栏底栏工作区切换器展示层），`exists` 明确 false 才弹确认框，**`exists` 抛错按有效处理**（权限 / 网络盘抖动不能误删记录）。`workspaceStore.removeRoot` 只删内存 key，而工作区保存是「读盘 + merge 当前窗口 patch」语义，磁盘旧 key 会被 merge 回来 → `WorkspacePatch.removedRoots` 每次 patch 都带且不清空，由 `saveWorkspacePatch` 在 merge 后删除，并清掉 `active` hint。启动期只对恢复出的 active root 做一次静默校验，不批量扫全部 known roots。
 - **工作区根 watch 必须 `watchImmediate` 而非 `watch`**：plugin-fs 的 `watch()` 内部是 `{ delayMs: 2000 }`，不传 delayMs 时 Rust 侧走 notify-debouncer-full，其 FileIdMap 会在同步 command 里对整棵树 WalkDir 取 file id → 打开含 node_modules 的大目录会占死主线程。`watchImmediate` 强制 `delayMs: undefined` → RecommendedWatcher 递归单句柄。单文件监听仍用 `watch({ delayMs: 100 })`。
-- **节点复用 + mutation 后立即清 inline**：`loadDirChildren` 按 name + isDir 复用旧引用，只对增删 entry 建新对象；`submitInline` / `confirmAndDelete` 中 `loadDirChildren` 与 `cancelInline` / `loadContent('', null)` 之间不能有 await。`rebuildFromRoot` 的骨架屏 loading 是 200ms 延迟 toggle（本地 readDir 通常 <50ms，避免闪一帧）。
+- **节点复用 + mutation 后立即清 inline**：`loadDirChildren` 按 name + isDir 复用旧引用，只对增删 entry 建新对象；`submitInline` / `confirmAndDelete` 中 `loadDirChildren` 与 `cancelInline` / `loadContent('', null)` 之间不能有 await。启动期 `workspaceStore.hydrating` 守门 FileTree / WorkspaceSearchPanel / 侧栏底栏工作区标签（恢复完成前不闪「无工作区」/ 空态按钮），首轮 `rebuildFromRoot` 传 `immediateLoading: true` 与启动骨架屏无缝衔接；运行期切换工作区的 `rebuildFromRoot` 仍保持 200ms 延迟 toggle（本地 readDir 通常 <50ms，避免闪一帧）。`EditorOutline` / `VersionHistoryPanel` 同样由 `documentStore.tabsHydrating || documentStore.activeContentLoading`（版本历史另含 `loadingHistory || gitLoading`）守门纯骨架屏，覆盖两阶段标签恢复与首次历史拉取，避免先闪「暂无标题」/「暂无版本历史」。
 - **根节点纳入 `flatItems` + 根折叠态本地 ref**：根作为 `depth=0` 第一行渲染；根折叠走组件本地 `rootCollapsed`（切工作区 watch 显式重置），不进 `workspace.expandedDirs`，避免污染 per-path 展开集。空目录也渲染展开箭头（`probeDirEmptiness` 预探测已移除）。`dragstart` 必须先 `closeContextMenu() + cancelInline()`；`effectAllowed` 必须 `'all'`（`'copyLink'` 下 `move` 会被浏览器拒绝）。
 - **hover-expand**：拖拽悬停折叠目录 500ms 自动展开；切 row / 容器空白 / dragend / drop 都要 `clearHoverExpandTimer()`，否则 timer 跨拖拽残留造成「幽灵展开」。根目录走 `rootCollapsed` 独立分支。
 - **虚拟滚动 + sticky 目录头**：`flatItems` 仍生成完整拍平数组，渲染只 `slice(start, end)` + `OVERSCAN`，上下 spacer 撑总高；`updateViewport` 把虚拟范围与 sticky 头计算合并到同一次 rAF。sticky 头用内存数组 + 固定行高算 offset，不走 `querySelectorAll` / `offsetTop`（消除 O(n) DOM 扫描）。`revealFile` 用 `findIndex` + 手动 `scrollTop` 居中 + 同步 `updateViewport`，不用 `scrollIntoView`（虚拟滚动下目标行可能不在 DOM）。
