@@ -58,6 +58,7 @@ vi.mock('@tauri-apps/plugin-dialog', () => ({
 }))
 
 vi.mock('@tauri-apps/plugin-clipboard-manager', () => ({
+  readText: vi.fn(async () => ''),
   writeText: vi.fn(async () => undefined),
 }))
 

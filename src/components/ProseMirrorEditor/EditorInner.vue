@@ -51,12 +51,14 @@ import { createImageEditPlugin, imageEditEscapeKeymap } from './image/imageEditP
 import {
   registerTableEditorView,
   unregisterTableEditorView,
+  registerTableSizePickerTrigger,
   hasTableEditorView,
   runTableCommand,
   runSetCellAlignment,
 } from './editor/tableEditor'
 import { schema as veloSchema } from './editor/schema'
 import {
+  insertTable,
   cmdAddRowAfter,
   cmdAddRowBefore,
   cmdDeleteRow,
@@ -93,6 +95,8 @@ import {
   isLocalImageSrc,
 } from './plugins/imageContextMenu'
 import { runImageMenuAction, type ImageMenuAction } from './nodes/imageContextActions'
+import { createEditorContextMenuPlugin, type EditorContextTarget } from './plugins/editorContextMenu'
+import { readClipboardText, writeClipboardText } from '@/utils/clipboard'
 import { createTableResizeCursorPlugin } from './plugins/tableResizeCursor'
 import { createTableInsertHandlePlugin } from './plugins/tableInsertHandle'
 import { createTableCellInputGuardPlugin } from './plugins/tableCellInputGuard'
@@ -193,9 +197,7 @@ const showMermaidMenu = ref(false)
 const mermaidMenuCtx = shallowRef<MermaidContextTarget | null>(null)
 
 function onMermaidContextMenu(target: MermaidContextTarget) {
-  // 三个编辑器内右键菜单互斥
-  showTableMenu.value = false
-  showImageMenu.value = false
+  closeAllEditorMenus()
   mermaidMenuCtx.value = target
   showMermaidMenu.value = true
 }
@@ -221,9 +223,7 @@ function resolveImageAbsPath(src: string): string | null {
 }
 
 function onImageContextMenu(target: ImageContextTarget) {
-  // 三个编辑器内右键菜单互斥
-  showTableMenu.value = false
-  showMermaidMenu.value = false
+  closeAllEditorMenus()
   imageMenuCtx.value = target
   showImageMenu.value = true
 }
@@ -232,6 +232,87 @@ function onImageMenuAction(action: ImageMenuAction) {
   const ctx = imageMenuCtx.value
   if (!ctx) return
   void runImageMenuAction(getView(), ctx, action, useDocumentStore().currentFilePath)
+}
+
+// ============ 常规正文右键菜单 & Mod-t 表格尺寸选择器 ============
+const showEditorMenu = ref(false)
+const editorMenuCtx = shallowRef<EditorContextTarget | null>(null)
+const showTablePicker = ref(false)
+const tablePickerX = ref(0)
+const tablePickerY = ref(0)
+
+function closeAllEditorMenus() {
+  showTableMenu.value = false
+  showMermaidMenu.value = false
+  showImageMenu.value = false
+  showEditorMenu.value = false
+  showTablePicker.value = false
+}
+
+function openTableSizePickerAtCursor(view: EditorView) {
+  closeAllEditorMenus()
+  try {
+    const coords = view.coordsAtPos(view.state.selection.head)
+    tablePickerX.value = coords.left
+    tablePickerY.value = coords.bottom + 4
+  }
+  catch {
+    const rect = view.dom.getBoundingClientRect()
+    tablePickerX.value = rect.left + 24
+    tablePickerY.value = rect.top + 24
+  }
+  showTablePicker.value = true
+}
+
+function onInsertTableWithSize(rows: number, cols: number) {
+  closeAllEditorMenus()
+  if (!hasTableEditorView()) return
+  const v = getView()
+  if (v) flushMarkSourceEdit(v)
+  runTableCommand(insertTable(veloSchema, rows, cols))
+}
+
+function onCloseTablePicker() {
+  showTablePicker.value = false
+  focusEditor()
+}
+
+function onEditorContextMenu(target: EditorContextTarget) {
+  closeAllEditorMenus()
+  editorMenuCtx.value = target
+  showEditorMenu.value = true
+}
+
+function onEditorMenuAction(action: EditorMenuAction) {
+  const view = getView()
+  if (!view || view.isDestroyed) return
+  const { from, to, empty } = view.state.selection
+  if (action === 'copy') {
+    if (empty) return
+    view.focus()
+    if (!document.execCommand('copy')) {
+      void writeClipboardText(view.state.doc.textBetween(from, to, '\n', '\n'))
+    }
+    return
+  }
+  if (action === 'cut') {
+    if (!view.editable || empty) return
+    view.focus()
+    if (!document.execCommand('cut')) {
+      const selected = view.state.doc.textBetween(from, to, '\n', '\n')
+      void writeClipboardText(selected)
+      view.dispatch(view.state.tr.deleteSelection())
+    }
+    return
+  }
+  if (action === 'paste') {
+    if (!view.editable) return
+    void readClipboardText().then((text) => {
+      if (!text || view.isDestroyed || !view.editable) return
+      view.focus()
+      view.pasteText(text)
+    })
+  }
 }
 
 import { linkClickPlugin, linkEditEscapeKeymap } from './plugins/linkClick'
@@ -264,6 +345,8 @@ import { buildShortcutKeymap } from './editor/shortcuts'
 import TableContextMenu from './TableContextMenu.vue'
 import MermaidContextMenu from './MermaidContextMenu.vue'
 import ImageContextMenu from './ImageContextMenu.vue'
+import EditorContextMenu, { type EditorMenuAction } from './EditorContextMenu.vue'
+import TableSizePicker from '../editor/TableSizePicker.vue'
 import { useDocumentStore } from '@/stores/document'
 import { useContextMenu } from '../../composables/useContextMenu'
 import { resolveImageSrc } from '@/utils/imageSrc'
@@ -809,9 +892,7 @@ const pluginEntries: PluginEntry[] = [
     id: 'tableContextMenu',
     plugin: createTableContextMenuPlugin({
       onTableContextMenu: (clickCellPos, inHeader, isCellSelection, x, y) => {
-        // 三个编辑器内右键菜单互斥
-        showMermaidMenu.value = false
-        showImageMenu.value = false
+        closeAllEditorMenus()
         tableMenuAnchorPos.value = clickCellPos
         tableMenuInHeader.value = inHeader
         tableMenuIsCellSelection.value = isCellSelection
@@ -824,6 +905,10 @@ const pluginEntries: PluginEntry[] = [
         showTableMenu.value = true
       },
     }),
+  },
+  {
+    id: 'editorContextMenu',
+    plugin: createEditorContextMenuPlugin({ onEditorContextMenu }),
   },
 
   // ── Paste & Upload ────────────────────────────────────────────────
@@ -1345,6 +1430,7 @@ emitHeadingContext()
     const view = getView()
     if (view) {
       registerTableEditorView(view)
+      registerTableSizePickerTrigger(openTableSizePickerAtCursor)
       // 首挂时也缓存初始 PM state,覆盖「组件首挂 + modelValue watch 不 fire」的场景
       documentStore.captureActivePmState(view.state, 0)
       // C2: 首挂折叠恢复 —— delay=true(双 rAF)应对大文档 useProseMirror rAF 异步加载真实 doc
@@ -1398,27 +1484,38 @@ function focusEditor() {
 
 defineExpose({ focusEditor, getEditorView: getView, containerRef })
 
-// 编辑器内右键菜单(表格 / mermaid / 图片):点击外部、Escape、滚动时关闭。
-// 三个菜单互斥,共用一份 document listener 即可。
+// 编辑器内右键菜单(表格 / mermaid / 图片 / 常规正文)与 Mod-t 尺寸选择器:
+// 点击外部、Escape、滚动时关闭。所有浮层互斥,共用一份 document listener 即可。
 const tableMenuRef = ref<InstanceType<typeof TableContextMenu> | null>(null)
 const mermaidMenuRef = ref<InstanceType<typeof MermaidContextMenu> | null>(null)
 const imageMenuRef = ref<InstanceType<typeof ImageContextMenu> | null>(null)
+const editorMenuRef = ref<InstanceType<typeof EditorContextMenu> | null>(null)
+const tablePickerRef = ref<InstanceType<typeof TableSizePicker> | null>(null)
 useContextMenu({
-  isOpen: () => showTableMenu.value || showMermaidMenu.value || showImageMenu.value,
-  getMenuEl: () =>
-    tableMenuRef.value?.rootEl ?? mermaidMenuRef.value?.rootEl ?? imageMenuRef.value?.rootEl ?? null,
+  isOpen: () =>
+    showTableMenu.value
+    || showMermaidMenu.value
+    || showImageMenu.value
+    || showEditorMenu.value
+    || showTablePicker.value,
+  getMenuEl: () => [
+    tableMenuRef.value?.rootEl,
+    mermaidMenuRef.value?.rootEl,
+    imageMenuRef.value?.rootEl,
+    editorMenuRef.value?.rootEl,
+    editorMenuRef.value?.submenuEl,
+    tablePickerRef.value?.rootEl,
+  ],
   close: () => {
-    showTableMenu.value = false
-    showMermaidMenu.value = false
-    showImageMenu.value = false
+    const wasPicker = showTablePicker.value
+    closeAllEditorMenus()
+    if (wasPicker) focusEditor()
   },
 })
 
 // 滚动/滚轮时关闭菜单(避免菜单与节点脱节)
 function closeEditorMenusOnScroll() {
-  showTableMenu.value = false
-  showMermaidMenu.value = false
-  showImageMenu.value = false
+  closeAllEditorMenus()
 }
 onMounted(() => {
   // 监听编辑器根容器的 wheel/scroll 事件,滚动时关闭菜单
@@ -1477,5 +1574,25 @@ onBeforeUnmount(() => {
     :is-tauri="isTauri()"
     @action="onImageMenuAction"
     @close="showImageMenu = false"
+  />
+  <EditorContextMenu
+    v-if="showEditorMenu && editorMenuCtx"
+    ref="editorMenuRef"
+    :x="editorMenuCtx.x"
+    :y="editorMenuCtx.y"
+    :editable="editorMenuCtx.editable"
+    :has-selection="editorMenuCtx.hasSelection"
+    :can-insert-table="editorMenuCtx.canInsertTable"
+    @action="onEditorMenuAction"
+    @insert-table="onInsertTableWithSize"
+    @close="showEditorMenu = false"
+  />
+  <TableSizePicker
+    v-if="showTablePicker"
+    ref="tablePickerRef"
+    :x="tablePickerX"
+    :y="tablePickerY"
+    @select="onInsertTableWithSize"
+    @close="onCloseTablePicker"
   />
 </template>

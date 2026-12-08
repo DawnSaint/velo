@@ -16,6 +16,22 @@ export async function writeClipboardText(text: string): Promise<boolean> {
   return false
 }
 
+export async function readClipboardText(): Promise<string | null> {
+  try {
+    const { readText } = await import('@tauri-apps/plugin-clipboard-manager')
+    return await readText()
+  }
+  catch {
+    try {
+      if (navigator.clipboard?.readText) {
+        return await navigator.clipboard.readText()
+      }
+    }
+    catch { /* swallow */ }
+  }
+  return null
+}
+
 /** 把磁盘图片文件写入系统剪贴板(仅 Tauri)。
  *  writeImage 直接传 raw bytes 会被 Rust 当作 RGBA 像素数据,报
  *  "expected RGBA image data, found raw bytes"。需先用 canvas 解码为 RGBA

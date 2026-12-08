@@ -37,6 +37,9 @@ import { headingChainFromMarkdown, type HeadingBreadcrumb } from '@/utils/breadc
 import { attachVeloScroll, detachVeloScroll } from '@/directives/veloScroll'
 import { measureSync } from '@/utils/perf'
 import { cmDocChangeExtension } from '@/components/editor/findreplace/cmDocChange'
+import TableSizePicker from '@/components/editor/TableSizePicker.vue'
+import { buildMarkdownTable } from '@/components/editor/tableInsert'
+import { useContextMenu } from '@/composables/useContextMenu'
 
 const props = withDefaults(defineProps<{
   modelValue?: string
@@ -224,6 +227,91 @@ const escKeymap = keymap.of([{
   run(): boolean {
     documentStore.toggleSourceMode()
     return true
+  },
+}])
+
+// ============================================================
+//  Mod-t → 打开表格尺寸选择器，插入标准 GFM 表格文本
+// ============================================================
+const showTablePicker = ref(false)
+const tablePickerX = ref(0)
+const tablePickerY = ref(0)
+const tablePickerRef = ref<InstanceType<typeof TableSizePicker> | null>(null)
+
+function openTablePickerFromCm(view: EditorView): boolean {
+  if (props.readOnly) return false
+  const coords = view.coordsAtPos(view.state.selection.main.head)
+  if (coords) {
+    tablePickerX.value = coords.left
+    tablePickerY.value = coords.bottom + 4
+  }
+  else {
+    const rect = view.dom.getBoundingClientRect()
+    tablePickerX.value = rect.left + 24
+    tablePickerY.value = rect.top + 24
+  }
+  showTablePicker.value = true
+  return true
+}
+
+function closeTablePicker() {
+  showTablePicker.value = false
+  viewRef.value?.focus()
+}
+
+function onInsertMarkdownTable(rows: number, cols: number) {
+  showTablePicker.value = false
+  const view = viewRef.value
+  if (!view || props.readOnly) return
+
+  const { from, to } = view.state.selection.main
+  const doc = view.state.doc
+  const startLine = doc.lineAt(from)
+  const endLine = doc.lineAt(to)
+
+  const beforeOnLine = doc.sliceString(startLine.from, from)
+  let prefix = ''
+  if (beforeOnLine.trim().length > 0) {
+    prefix = '\n\n'
+  }
+  else if (startLine.number > 1 && doc.line(startLine.number - 1).text.trim().length > 0) {
+    prefix = '\n'
+  }
+
+  const afterOnLine = doc.sliceString(to, endLine.to)
+  let suffix = ''
+  if (afterOnLine.trim().length > 0) {
+    suffix = '\n\n'
+  }
+  else if (endLine.number < doc.lines && doc.line(endLine.number + 1).text.trim().length > 0) {
+    suffix = '\n'
+  }
+
+  const { markdown, firstCellOffset } = buildMarkdownTable(rows, cols)
+  const insert = `${prefix}${markdown}${suffix}`
+  const cursorPos = from + prefix.length + firstCellOffset
+
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: EditorSelection.cursor(cursorPos),
+    scrollIntoView: true,
+  })
+  view.focus()
+}
+
+useContextMenu({
+  isOpen: () => showTablePicker.value,
+  getMenuEl: () => tablePickerRef.value?.rootEl ?? null,
+  close: () => {
+    closeTablePicker()
+  },
+})
+
+const insertTableKeymap = keymap.of([{
+  key: 'Mod-t',
+  preventDefault: true,
+  run(view: EditorView): boolean {
+    return openTablePickerFromCm(view)
   },
 }])
 
@@ -423,6 +511,7 @@ function createView(): EditorView {
       history(),
       tabKeymap,
       escKeymap,
+      insertTableKeymap,
       keymap.of([...defaultKeymap, ...historyKeymap]),
       forbidFileDropPaste,
       shikiExts,
@@ -660,6 +749,14 @@ defineExpose({
       :backend-getter="() => viewRef ? createCmBackend(viewRef) : null"
       @close="emit('update:findOpen', false)"
       @open-global-search="emit('open-global-search')"
+    />
+    <TableSizePicker
+      v-if="showTablePicker"
+      ref="tablePickerRef"
+      :x="tablePickerX"
+      :y="tablePickerY"
+      @select="onInsertMarkdownTable"
+      @close="closeTablePicker"
     />
   </div>
 </template>

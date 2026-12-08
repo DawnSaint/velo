@@ -37,8 +37,8 @@ export function clampToViewport(
 export function useContextMenu(opts: {
   /** 菜单是否打开 —— 没开时 listener 快速 return */
   isOpen: () => boolean
-  /** 菜单 DOM 根元素 —— 用于判定「点内部不关闭」 */
-  getMenuEl: () => HTMLElement | null
+  /** 菜单 DOM 根元素（支持多浮层数组，如主菜单 + 级联子菜单）—— 用于判定「点内部不关闭」 */
+  getMenuEl: () => HTMLElement | (HTMLElement | null | undefined)[] | null
   /** 关闭菜单 */
   close: () => void
 }): void {
@@ -46,8 +46,13 @@ export function useContextMenu(opts: {
     if (!opts.isOpen()) return
     const target = event.target as Node | null
     if (!target) return
-    const menuEl = opts.getMenuEl()
-    if (menuEl && (menuEl === target || menuEl.contains(target))) return
+    const menuEls = opts.getMenuEl()
+    if (Array.isArray(menuEls)) {
+      if (menuEls.some(el => el && (el === target || el.contains(target)))) return
+    }
+    else if (menuEls && (menuEls === target || menuEls.contains(target))) {
+      return
+    }
     opts.close()
   }
 

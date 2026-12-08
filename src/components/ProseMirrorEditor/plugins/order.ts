@@ -43,6 +43,9 @@ export const CANONICAL_PLUGIN_ORDER: readonly string[] = [
   'tableResizeCursor',
   'tableInsertHandle',
   'tableContextMenu',
+  // 常规正文右键菜单必须排在 mermaid / image / table 专属右键菜单之后，
+  // 仅当三类专属菜单均未命中时兜底接管。
+  'editorContextMenu',
 
   // ── Paste & Upload ──────────────────────────────────────────────────
   'imageUpload',

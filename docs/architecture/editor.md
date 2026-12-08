@@ -49,7 +49,7 @@
 | Keymap | `keymap.backspaceDeleteSelectAll`、`keymap.undoRedo`、`keymap.enter`、`keymap.base`、`tabIndent`、`dollarEnterToMathBlock`、`imageKeymap` |
 | Cursor & History | `dropCursor`、`gapCursor`、`history` |
 | Context Menus | `mermaidContextMenu`、`imageContextMenu` |
-| Table | `tableColumnResizing`、`tableCellInputGuard`、`tableEditing`、`tableResizeCursor`、`tableInsertHandle`、`tableContextMenu` |
+| Table | `tableColumnResizing`、`tableCellInputGuard`、`tableEditing`、`tableResizeCursor`、`tableInsertHandle`、`tableContextMenu`、`editorContextMenu` |
 | Paste & Upload | `imageUpload`、`markdownPaste` |
 | Link & Image Edit | `linkClick`、`linkEditEscape`、`imageEdit`、`imageEditEscape` |
 | Source Edit | `markSourceEdit`、`markSourceEditEscape`、`htmlSourceEdit`、`htmlSourceEditEscape`、`emojiSourceEdit`、`emojiSourceEditEscape`、`charRefSourceEdit`、`escapeSourceEdit`、`escapeSourceEditEscape` |
@@ -63,7 +63,7 @@
 | CJK | `cjkLetterSpacing`、`cjkAutoFormat`、`autoPair` |
 | Tail | `inputRules`、`shortcutKeymap` |
 
-段内有硬依赖：`tableColumnResizing` / `tableCellInputGuard` 在 `tableEditing` 之前；Source Edit 段在 `syntaxAutoFormat` 之前；`viewport` 在所有读视口的装饰插件之前。右键拦截型插件必须早于其它 `handleDOMEvents` 消费者（ProseMirror 的 `someProp` 遇返回 `true` 的 handler 即停），所以 `mermaidContextMenu` 排在 `tableContextMenu` 之前，`imageContextMenu` 排最后（图片 NodeView 内不含表格 / mermaid，顺序只影响「同时命中」时的归属）。
+段内有硬依赖：`tableColumnResizing` / `tableCellInputGuard` 在 `tableEditing` 之前；Source Edit 段在 `syntaxAutoFormat` 之前；`viewport` 在所有读视口的装饰插件之前。右键拦截型插件必须早于其它 `handleDOMEvents` 消费者（ProseMirror 的 `someProp` 遇返回 `true` 的 handler 即停），所以 `mermaidContextMenu` 排在 `tableContextMenu` 之前，`imageContextMenu` 排最后（图片 NodeView 内不含表格 / mermaid，顺序只影响「同时命中」时的归属），常规正文兜底菜单 `editorContextMenu` 排在三者之后（仅未命中专属节点时接管，提供剪切 / 复制 / 粘贴与级联「插入表格」尺寸选择器）。
 
 表格列宽自适应不新增插件：`tableColumnResizing` 的 `View` 指向 `editor/tableAutoWidth.ts` 的 `AutoWidthTableView`（继承官方 `TableView`），默认 `table-layout: auto`，在 rAF 同帧内实测列宽、写 `<colgroup>` 的 px 列宽并切 `locked`。锁定态**始终保持 fixed**，不随 hover / 拖拽切换布局（否则列边界位移会让 `columnResizing` 的 5px hover 判定自激反转）；表格用 `width: max-content` 让总宽跟随列宽之和（`auto` 在 Chromium 下仍会把表钳在容器宽度内按比例缩放，拖拽 override 不跟手），列宽一律 px（与拖拽预览的 px override 同单位，否则 fixed 布局会重新平衡导致首次拖拽不跟手）；有手动 `colwidth` 时自动列保持基准宽度、总宽允许超出容器由 `.tableWrapper` 横向滚动，避免 mouseup 后其它列被压扁；`columnWidthBudget()` 扣掉折叠边框的 1px，使初始表格正好铺满、不给每个表格挂常驻滚动条；宽度另存 `--velo-col-width` 由 CSS 兜底，抵抗官方 `updateColumnsOnResize` 清空 inline width。列宽是纯视图态，不 dispatch、不写回 doc / markdown；详见 `docs/DECISIONS.md` 的 ADR-20261115-001。
 
@@ -150,6 +150,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 ### 表格
 
 - **表操作一律整表 `replaceWith`**（`editor/shortcuts/commands/tableCommands.ts`）：splice 出新表再整体替换 + 光标定位补丁（用 `tmpDoc` 解析目标 cell 绝对 pos）。`to` 必须 = `tablePos + oldTableSize`（range end 是 exclusive）。
+- **插表按新建节点引用定位 + 文末补空段**（`insertTable`）：`replaceSelectionWith(table)` 后按对象引用 `node === table` 反查 `tablePos`（避免文档上方已有表格时误定位到第一张表），落光标至 `tablePos + 4`（首行首列 cell）；若新表成为 `doc` 末尾唯一块则自动补尾随空 `paragraph`。WYSIWYG（`Mod-t` / 正文右键级联子菜单）与源码模式（CM6 `Mod-t`）共用 `components/editor/TableSizePicker.vue`（8×8 网格 + 方向键 + 底部数字输入）与 `tableInsert.ts`。
 - **绕开 prosemirror-tables 的 `findTable`**：Velo 定制了 table 节点（`isolating:true`），官方 helper 按默认结构查找会失配。
 - **`tableCellInputGuard` 必须在 `tableEditing` 之前**：CellSelection 下 PM 内置 keydown 的 `forceFlush()` 会把 CellSelection 覆盖成 TextSelection，守卫在 `handleDOMEvents.keydown` 阶段 preventDefault 跳过它。剪贴板键（Mod-c/v/x）不能 preventDefault，改在 forceFlush 前调 `domObserver.setCurSelection()`。
 - **含表格的粘贴三种来源要分开**（`image/imageUploadPlugin.ts`）：Velo 自身复制（HTML 带 `data-pm-slice`）→ 放行给 PM 原生 round-trip；外部 markdown 文档（text/plain 有 markdown 特征）→ `fromMarkdown`；Excel / Sheets TSV → `parseTableFromHTML`。不能用"HTML 里有 `<table>`"一刀切判来源。

@@ -25,6 +25,7 @@ import type { EditorState } from "prosemirror-state"
 import type { ShortcutCommand } from "../registry"
 import { CellSelection, TableMap, goToNextCell, isInTable } from "prosemirror-tables"
 import { TextSelection } from "prosemirror-state"
+import { clampTableCols, clampTableRows } from "@/components/editor/tableInsert"
 
 // 表格内矩形 { left, top, right, bottom }(left/top 含,right/bottom 不含)。
 // 与 prosemirror-tables 的 Rect 同构,这里内联定义避免类型导出问题。
@@ -558,23 +559,78 @@ export function cmdDeleteColumn(schema: Schema, anchorPos?: number): ShortcutCom
   }
 }
 
-export function insertTable2x2(schema: Schema): ShortcutCommand {
+const FORBIDDEN_TABLE_ANCESTORS = new Set([
+  TABLE,
+  "code_block",
+  "math_block",
+  "frontmatter",
+  "html_block",
+  "math_inline",
+  "footnote_reference",
+  "footnote_label",
+])
+
+/** 判定当前选区上下文是否允许插入新表格(禁止嵌套表与代码/公式/frontmatter/脚注等隔离块)。 */
+export function canInsertTable(state: EditorState): boolean {
+  const { $from, $to, empty } = state.selection
+  for (let d = $from.depth; d > 0; d--) {
+    if (FORBIDDEN_TABLE_ANCESTORS.has($from.node(d).type.name)) return false
+  }
+  if (!empty) {
+    for (let d = $to.depth; d > 0; d--) {
+      if (FORBIDDEN_TABLE_ANCESTORS.has($to.node(d).type.name)) return false
+    }
+  }
+  return true
+}
+
+/**
+ * 插入 rows × cols 表格(rows 含首行表头,最小 1×1),插入后光标落到新表首行首列 cell。
+ *
+ * - 用新建节点引用精确反查 tablePos(避免文档上方已有表格时误定位到第一张表)。
+ * - 若新表成为 doc 末尾唯一块,自动补一个尾随空段落,方便表后落光标并防后续扩容越界。
+ */
+export function insertTable(schema: Schema, rows: number, cols: number): ShortcutCommand {
   return (state, dispatch) => {
-    const $from = state.selection.$from
-    for (let d = $from.depth; d > 0; d--) if ($from.node(d).type.name === TABLE) return false
+    if (!canInsertTable(state)) return false
     if (!dispatch) return true
-    const h = [schema.nodes[HEADER_CELL].create(null, schema.nodes.paragraph.create()), schema.nodes[HEADER_CELL].create(null, schema.nodes.paragraph.create())]
-    const b = [schema.nodes[BODY_CELL].create(null, schema.nodes.paragraph.create()), schema.nodes[BODY_CELL].create(null, schema.nodes.paragraph.create())]
-    const table = schema.nodes[TABLE].create(null, [schema.nodes[HEADER_ROW].create(null, h), schema.nodes[BODY_ROW].create(null, b)])
+
+    const safeRows = clampTableRows(rows)
+    const safeCols = clampTableCols(cols)
+
+    const headerCells = Array.from({ length: safeCols }, () =>
+      schema.nodes[HEADER_CELL].create(null, schema.nodes.paragraph.create()))
+    const tableRows: PMNode[] = [schema.nodes[HEADER_ROW].create(null, headerCells)]
+    for (let r = 1; r < safeRows; r++) {
+      tableRows.push(createEmptyBodyRow(schema, safeCols))
+    }
+    const table = schema.nodes[TABLE].create(null, tableRows)
+
     let tr = state.tr.replaceSelectionWith(table)
     let tablePos = -1
-    tr.doc.descendants((node, pos) => { if (node.type.name === TABLE && tablePos === -1) tablePos = pos; return true })
+    tr.doc.descendants((node, pos) => {
+      if (node === table) {
+        tablePos = pos
+        return false
+      }
+      return true
+    })
     if (tablePos < 0) return false
+
+    const afterTablePos = tablePos + table.nodeSize
+    if (afterTablePos === tr.doc.content.size) {
+      tr = tr.insert(afterTablePos, schema.nodes.paragraph.create())
+    }
+
     tr = tr.setSelection(TextSelection.create(tr.doc, tablePos + 4))
     tr = tr.scrollIntoView()
     dispatch(tr)
     return true
   }
+}
+
+export function insertTable2x2(schema: Schema): ShortcutCommand {
+  return insertTable(schema, 2, 2)
 }
 
 // 列级对齐。若 anchorPos 存在且为 CellSelection → 把矩形覆盖到的所有列一起对齐;

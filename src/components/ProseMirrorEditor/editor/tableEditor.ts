@@ -12,6 +12,8 @@ import { setCellAlignment } from "./shortcuts/commands/tableCommands"
 import type { Alignment } from "./shortcuts/commands/tableCommands"
 
 let _view: EditorView | null = null
+type TableSizePickerTrigger = (view: EditorView) => void
+let _pickerTrigger: TableSizePickerTrigger | null = null
 
 /** EditorInner.vue onMounted 时注册 view */
 export function registerTableEditorView(view: EditorView): void {
@@ -21,6 +23,19 @@ export function registerTableEditorView(view: EditorView): void {
 /** EditorInner.vue onBeforeUnmount 时注销 */
 export function unregisterTableEditorView(): void {
   _view = null
+  _pickerTrigger = null
+}
+
+/** EditorInner.vue 注册快捷键打开表格尺寸选择器的回调 */
+export function registerTableSizePickerTrigger(fn: TableSizePickerTrigger | null): void {
+  _pickerTrigger = fn
+}
+
+/** 由快捷键命令(Mod-t)调用：已挂载 UI 时打开尺寸浮层并返回 true */
+export function triggerTableSizePicker(view: EditorView): boolean {
+  if (!_pickerTrigger) return false
+  _pickerTrigger(view)
+  return true
 }
 
 /** 当前注册表是否活跃(有已注册的 view) */

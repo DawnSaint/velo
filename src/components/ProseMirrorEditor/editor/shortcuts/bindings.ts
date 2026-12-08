@@ -17,6 +17,7 @@ import { setHeading, setParagraph, promoteHeading, demoteHeading } from './comma
 import { wrapInBulletList, wrapInOrderedList, wrapInBlockquote, wrapInCodeBlock } from './commands/listCommands'
 import { cmdFormatCJKDocument } from './commands/cjkCommands'
 import {
+  canInsertTable,
   insertTable2x2,
   cmdAddRowAfter,
   cmdAddRowBefore,
@@ -25,6 +26,7 @@ import {
   cmdMoveRow,
   cmdMoveColumn,
 } from './commands/tableCommands'
+import { triggerTableSizePicker } from '../tableEditor'
 import { triggerLinkEdit } from './commands/linkCommands'
 import { schema } from '../schema'
 
@@ -139,8 +141,14 @@ registerShortcut({
 
 registerShortcut({
   key: 'Mod-t',
-  command: insertTable2x2(schema),
-  label: '插入 2x2 表格',
+  command: (state, dispatch, view) => {
+    if (!canInsertTable(state)) return false
+    if (view && !view.editable) return false
+    if (!dispatch) return true
+    if (view && triggerTableSizePicker(view)) return true
+    return insertTable2x2(schema)(state, dispatch, view)
+  },
+  label: '插入表格',
   group: 'table',
 })
 
