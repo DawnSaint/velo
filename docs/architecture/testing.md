@@ -51,10 +51,9 @@
 | `ProseMirrorEditor/plugins/__tests__/` | 10 | 插件：resolvePlugins / remarkAlert / preserveEmptyLine / charRefSourceEdit / escapeSourceEdit / focusMode / linkClick / linkSyntax / sessionRetreat / typewriterMode |
 | `ProseMirrorEditor/nodes/__tests__/` | 4 | HtmlNodeView / FootnoteNodeViews(+integration) / mathLazyRender |
 | `ProseMirrorEditor/findreplace/__tests__/` | 2 | backend / findMatches |
-| `ProseMirrorEditor/composables/__tests__/` | 2 | useProseMirror / useResizeSplitter |
-| `ProseMirrorEditor/editor/shortcuts/commands/__tests__/` | 1 | zoomCommands |
+| `ProseMirrorEditor/composables/__tests__/` | 1 | useProseMirror |
 | `src/lib/export/__tests__/` | 11 | htmlRenderer（含 SCSS 源断言）/ svgRaster / fontFaceCss / docxRenderer + pdfPreview（paperSize / htmlInline / codeIndent / links / footnote / fontSubset / formulaVector） |
-| `src/composables/__tests__/` | 2 | useStaleEntry / useUpdater |
+| `src/composables/__tests__/` | 4 | useStaleEntry / useUpdater / useResizeSplitter / zoomCommands |
 | `src/directives/__tests__/` | 1 | veloScroll（浮动滚动条坐标同步与祖先位移过渡追踪） |
 
 完整清单以文件系统为准（`find src -name '*.test.ts'`）；本表只用于判断「哪一层缺覆盖」。
