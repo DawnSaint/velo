@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import {
   useEditorStore,
-  normalizeActivityBarConfig,
+  normalizeActivityBarOrder,
   clampZoomLevel,
   clampSidebarWidth,
   ZOOM_LEVEL_MIN,
@@ -102,16 +102,14 @@ describe('editor store 默认值', () => {
   })
 })
 
-describe('editor store ActivityBar 自定义 (v0.6.1)', () => {
+describe('editor store 侧栏导航排序', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
   })
 
-  it('默认顺序 files/outline/search/assets,无隐藏,visible 即 order', () => {
+  it('默认顺序 files/outline/search/assets/history', () => {
     const store = useEditorStore()
     expect(store.activityBarOrder).toEqual(['files', 'outline', 'search', 'assets', 'history'])
-    expect(store.activityBarHidden).toEqual([])
-    expect(store.visibleActivityBarItems).toEqual(['files', 'outline', 'search', 'assets', 'history'])
   })
 
   it('reorder before: 把 from 移到 to 之前', () => {
@@ -139,72 +137,41 @@ describe('editor store ActivityBar 自定义 (v0.6.1)', () => {
     expect(store.activityBarOrder).toEqual(['files', 'outline', 'search', 'assets', 'history'])
   })
 
-  it('toggleActivityBarHidden 来回切换,visible 同步过滤', () => {
+  it('hydrateSettings 走 normalizeActivityBarOrder 写入 store', () => {
     const store = useEditorStore()
-    store.toggleActivityBarHidden('outline')
-    expect(store.activityBarHidden).toEqual(['outline'])
-    expect(store.visibleActivityBarItems).toEqual(['files', 'search', 'assets', 'history'])
-    store.toggleActivityBarHidden('outline')
-    expect(store.activityBarHidden).toEqual([])
-    expect(store.visibleActivityBarItems).toEqual(['files', 'outline', 'search', 'assets', 'history'])
-  })
-
-  it('toggleActivityBarHidden 拒绝隐藏 settings(固定显示)', () => {
-    const store = useEditorStore()
-    store.toggleActivityBarHidden('settings')
-    expect(store.isActivityBarItemHidden('settings')).toBe(false)
-    expect(store.activityBarHidden).toEqual([])
-  })
-
-  it('resetActivityBar 恢复默认顺序 + 全部显示', () => {
-    const store = useEditorStore()
-    store.reorderActivityBar('outline', 'files', 'before')
-    store.toggleActivityBarHidden('files')
-    store.resetActivityBar()
-    expect(store.activityBarOrder).toEqual(['files', 'outline', 'search', 'assets', 'history'])
-    expect(store.activityBarHidden).toEqual([])
-  })
-
-  it('hydrateActivityBarConfig 走 normalize 写入 store(settings 从 hidden 剔除)', () => {
-    const store = useEditorStore()
-    store.hydrateActivityBarConfig(['search', 'bogus'], ['settings', 'outline'])
+    store.hydrateSettings({
+      fontSize: '16px',
+      primaryColor: '#1F71D9',
+      activityBarOrder: ['search', 'bogus' as any],
+    })
     expect(store.activityBarOrder).toEqual(['search', 'files', 'outline', 'assets', 'history'])
-    expect(store.activityBarHidden).toEqual(['outline'])
   })
 })
 
-describe('normalizeActivityBarConfig 防御性归一化', () => {
+describe('normalizeActivityBarOrder 防御性归一化', () => {
   it('过滤未知项 + 按默认序补齐缺失项', () => {
-    const { order, hidden } = normalizeActivityBarConfig(['search', 'unknown', 'files'], [])
+    const order = normalizeActivityBarOrder(['search', 'unknown', 'files'])
     expect(order).toEqual(['search', 'files', 'outline', 'assets', 'history'])
-    expect(hidden).toEqual([])
   })
 
   it('dedupe order 重复项', () => {
-    const { order } = normalizeActivityBarConfig(['files', 'files', 'search'], [])
+    const order = normalizeActivityBarOrder(['files', 'files', 'search'])
     expect(order).toEqual(['files', 'search', 'outline', 'assets', 'history'])
   })
 
-  it('hidden 剔除 settings(固定显示),过滤未知 + dedupe', () => {
-    const { hidden } = normalizeActivityBarConfig([], ['settings', 'settings', 'bogus', 'outline'])
-    expect(hidden).toEqual(['outline'])
-  })
-
   it('undefined 输入回退默认', () => {
-    const { order, hidden } = normalizeActivityBarConfig(undefined, undefined)
+    const order = normalizeActivityBarOrder(undefined)
     expect(order).toEqual(['files', 'outline', 'search', 'assets', 'history'])
-    expect(hidden).toEqual([])
   })
 
   it('空数组 order 补齐全部默认项', () => {
-    const { order } = normalizeActivityBarConfig([], [])
+    const order = normalizeActivityBarOrder([])
     expect(order).toEqual(['files', 'outline', 'search', 'assets', 'history'])
   })
 
   it('非数组输入回退默认', () => {
-    const { order, hidden } = normalizeActivityBarConfig('files', { settings: true })
+    const order = normalizeActivityBarOrder('files')
     expect(order).toEqual(['files', 'outline', 'search', 'assets', 'history'])
-    expect(hidden).toEqual([])
   })
 })
 

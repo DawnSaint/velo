@@ -30,6 +30,7 @@ vi.mock('@/utils/workspaceSearch', async (importOriginal) => {
 
 describe('Sidebar', () => {
   beforeEach(() => {
+    localStorage.clear()
     setActivePinia(createPinia())
     vi.resetAllMocks()
     // 默认让 readDir 返回空,FileTree 挂载不抛错

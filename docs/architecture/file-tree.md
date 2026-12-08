@@ -2,9 +2,9 @@
 
 > **本文件负责**：工作区模型、文件树懒加载、CRUD、右键菜单、内部拖拽 move、虚拟滚动、侧栏外壳（ActivityBar / 设置页 / 资产面板 / 大纲）与相关踩坑。
 >
-> **何时阅读**：改 `src/components/Sidebar/**`、`src/components/settings/**`、`src/components/ActivityBar*.vue`、`src/stores/workspace.ts` / `editor.ts`、`src/tauri/fs.ts`，或动文件树 CRUD / drag-drop / fs.watch 刷新时。
+> **何时阅读**：改 `src/components/Sidebar/**`、`src/components/settings/**`、`src/stores/workspace.ts` / `editor.ts`、`src/tauri/fs.ts`，或动文件树 CRUD / drag-drop / fs.watch 刷新时。
 >
-> **代码入口**：`src/components/Sidebar/`（`FileTree.vue` + 5 个 composable + `treeUtils.ts` + `Sidebar.vue` + `EditorOutline.vue` + `AssetPanel.vue` + `VersionHistoryPanel.vue`）、`src/components/settings/`、`src/components/ActivityBar.vue` / `ActivityBarContextMenu.vue` / `FileMenuButton.vue`、`src/stores/workspace.ts` / `editor.ts` / `persistence.ts`、`src/composables/useContextMenu.ts`、`src/components/ContextMenuShell.vue`。
+> **代码入口**：`src/components/Sidebar/`（`FileTree.vue` + 5 个 composable + `treeUtils.ts` + `Sidebar.vue` + `SidebarSegmentedNav.vue` + `SidebarPanelHeader.vue` + `EditorOutline.vue` + `AssetPanel.vue` + `VersionHistoryPanel.vue`）、`src/components/settings/`、`src/components/FileMenuButton.vue`、`src/stores/workspace.ts` / `editor.ts` / `persistence.ts`、`src/composables/useContextMenu.ts`、`src/components/ContextMenuShell.vue`。
 >
 > **相关文档**：[架构入口](../ARCHITECTURE.md) · [Tauri](./tauri.md) · [工作区搜索](./workspace-search.md) · [文档 IO](./document-io.md)
 
@@ -34,7 +34,7 @@
 | `Sidebar/useCopyPaste.ts` | 复制 / 粘贴（clipboard ref / 目录递归 / `pasteInto`） |
 | `Sidebar/treeUtils.ts` | 纯函数：路径 / 排序 / 命名校验 / 错误格式 |
 | `Sidebar/RootActionButtons.vue` | 根行四个操作按钮（消除普通行与 sticky 头的重复模板） |
-| `Sidebar/SidebarSegmentedNav.vue` | 侧栏顶部水平分段胶囊视图切换（拖拽重排 + 右键显隐配置，替代旧竖向 ActivityBar） |
+| `Sidebar/SidebarSegmentedNav.vue` | 侧栏顶部水平分段胶囊视图切换（拖拽重排，替代旧竖向 ActivityBar） |
 | `Sidebar/SidebarPanelHeader.vue` | 侧栏各面板统一头部（固定高度 + `mx-2.5` 与分段胶囊/底栏对齐 + `#actions` 操作插槽） |
 | `Sidebar/Sidebar.vue` | 侧栏容器（分段胶囊 + 按 `sidebarTab` v-if 互斥渲染 + 底部设置与工作区切换器） |
 
@@ -54,7 +54,7 @@ composable 之间通过回调参数解耦（`closeContextMenu` / `cancelInline` 
 
 ### 树数据与渲染
 
-- **失效工作区只在访问时校验，清理必须穿透 patch merge**：校验放 App shell 的 `handleSetActiveRoot`（不塞进展示组件 `StatusBar`），`exists` 明确 false 才弹确认框，**`exists` 抛错按有效处理**（权限 / 网络盘抖动不能误删记录）。`workspaceStore.removeRoot` 只删内存 key，而工作区保存是「读盘 + merge 当前窗口 patch」语义，磁盘旧 key 会被 merge 回来 → `WorkspacePatch.removedRoots` 每次 patch 都带且不清空，由 `saveWorkspacePatch` 在 merge 后删除，并清掉 `active` hint。启动期只对恢复出的 active root 做一次静默校验，不批量扫全部 known roots。
+- **失效工作区只在访问时校验，清理必须穿透 patch merge**：校验放 App shell 的 `handleSetActiveRoot`（不塞进侧栏底栏工作区切换器展示层），`exists` 明确 false 才弹确认框，**`exists` 抛错按有效处理**（权限 / 网络盘抖动不能误删记录）。`workspaceStore.removeRoot` 只删内存 key，而工作区保存是「读盘 + merge 当前窗口 patch」语义，磁盘旧 key 会被 merge 回来 → `WorkspacePatch.removedRoots` 每次 patch 都带且不清空，由 `saveWorkspacePatch` 在 merge 后删除，并清掉 `active` hint。启动期只对恢复出的 active root 做一次静默校验，不批量扫全部 known roots。
 - **工作区根 watch 必须 `watchImmediate` 而非 `watch`**：plugin-fs 的 `watch()` 内部是 `{ delayMs: 2000 }`，不传 delayMs 时 Rust 侧走 notify-debouncer-full，其 FileIdMap 会在同步 command 里对整棵树 WalkDir 取 file id → 打开含 node_modules 的大目录会占死主线程。`watchImmediate` 强制 `delayMs: undefined` → RecommendedWatcher 递归单句柄。单文件监听仍用 `watch({ delayMs: 100 })`。
 - **节点复用 + mutation 后立即清 inline**：`loadDirChildren` 按 name + isDir 复用旧引用，只对增删 entry 建新对象；`submitInline` / `confirmAndDelete` 中 `loadDirChildren` 与 `cancelInline` / `loadContent('', null)` 之间不能有 await。`rebuildFromRoot` 的骨架屏 loading 是 200ms 延迟 toggle（本地 readDir 通常 <50ms，避免闪一帧）。
 - **根节点纳入 `flatItems` + 根折叠态本地 ref**：根作为 `depth=0` 第一行渲染；根折叠走组件本地 `rootCollapsed`（切工作区 watch 显式重置），不进 `workspace.expandedDirs`，避免污染 per-path 展开集。空目录也渲染展开箭头（`probeDirEmptiness` 预探测已移除）。`dragstart` 必须先 `closeContextMenu() + cancelInline()`；`effectAllowed` 必须 `'all'`（`'copyLink'` 下 `move` 会被浏览器拒绝）。
@@ -75,9 +75,9 @@ composable 之间通过回调参数解耦（`closeContextMenu` / `cancelInline` 
 - **拖拽双阈值 + 死区 snap**：A = `DRAG_COLLAPSE_BELOW`(80) 触发收起，B = `SIDEBAR_WIDTH_MIN`(200) 稳定下限；`[A, B]` 死区内视觉宽度 snap 到 B（`displaySidebarWidth = Math.max(sidebarWidthRef, B)` + `onCommit` 写 B 协同），屏幕上看不到 80–200 的瞬时值。`onDragCollapse` / `onDragReopen` 去重各调一次；`dragCollapseRestoreView` snapshot 必须在拖拽**两端**都清，避免陈旧值误开面板。
 - **拖拽中 `pointer-events-none` + 冻结 `.velo-editor` 宽度**：拖拽每帧更新宽度会让鼠标在滞后窗口内反复进出侧栏 → 根行按钮 / 滚动条闪烁；同时宽度变化触发大文档 reflow + `content-visibility` 重算 + ResizeObserver，每帧 >16ms。前者给 `<aside>` 加 `pointer-events-none`，后者在推挤式分栏（`Island` 或 `Zen` 固定展开态）拖拽期间测量 `.velo-editor` 宽度写入 `--velo-drag-editor-width` 并加 `body.velo-dragging-sidebar`（`styles/index.scss` 用固定宽度覆盖），结束再恢复。CM6 虚拟化渲染不需要冻结。
 - **`Island` / `Zen` 双布局共享单一 `<aside>` 实例**：`Island` 下 `<aside>` 作为文档流 flex 子项推挤右侧浮岛画布；`Zen` 下切为 `position: absolute` 圆角悬浮卡片，固定展开态（`leftPanelView === 'sidebar'`）通过主区 `padding-left: displaySidebarWidth + 12px` 同步推挤正文右移，窄窗 `AUTO_COLLAPSE_BELOW` 自动收起同样生效；收起态下左缘热区支持 `Edge Peek` 临时滑出覆盖预览（不推挤正文），当 `[role="menu"]`（右键菜单 / 工作区菜单）或 `[data-inline-row]` 激活时锁定抽屉不自动缩回。**`Zen` 抽屉毛玻璃必须挂在 `<aside>` 内部独立绝对定位兄弟层上**，且显隐过渡走 `left` + `opacity`（禁止在 `<aside>` 上加 `backdrop-filter` 或残留 `transform`），否则 Chromium 会把 `<aside>` 变成后代 `position: fixed`（`.velo-scroll-thumb`）的包含块导致浮动滚动条坐标偏移；`Zen` 下 `overflow-hidden` 下沉到内层包裹 div，使 `.velo-splitter--zen` 可用 `right: -5px; width: 9px` 横跨右边框中心与边线完全重合。
-- **ActivityBar 布局是全局 UI 偏好**（走 `editorStore`），不随工作区持久化；「文件」固定顶部、「设置」固定底部，均不参与排序 / 不可隐藏。隐藏当前 active 入口时 App.vue watcher 把 `leftPanelView` 置 null，避免「面板开着但无 active 按钮」悬空态。
+- **侧栏导航排序是全局 UI 偏好**（走 `editorStore.activityBarOrder`），不随工作区持久化；仅支持拖拽重排，不提供右键显隐配置。「设置」固定在侧栏底部，不参与排序。
 - **点文档 tab 自动定位文件树**：`TabBar.onTabClick` → App.vue `onTabClicked`，仅当 `leftPanelView==='sidebar' && sidebarTab==='files'` 时调 `revealFile(path, { flash:false })`；不切 tab 不强制开侧栏，也不加蓝高亮闪（与右键「在文件树中显示」的强制切换 + 闪烁相区别）。
-- **`setActiveRoot` 不强切 sidebarTab**：用户主动切工作区保留当前 tab，只把当前 tab 写回新 workspace 记忆；唯一应用持久化 tab 的路径是 `loadFrom`（启动恢复）。`setActiveRoot(null)` 时 `'files'` / `'search'` 回退 `'outline'`，`'outline'` / `'assets'` / `'history'` 保留。
+- **`setActiveRoot` 不强切 sidebarTab，且首帧镜像恢复**：`sidebarTab` 初值从 `localStorage` 首帧镜像（`themeBoot.ts`）同步读出，避免冷启动先渲染大纲再跳回上次面板；`loadFrom` 读盘后回写校正镜像。用户主动切工作区或关闭工作区（`setActiveRoot(null)`）均保留当前 tab，无工作区时由 FileTree / WorkspaceSearchPanel 各自空态承接。
 
 ### 设置页与资产面板
 

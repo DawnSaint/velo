@@ -17,6 +17,7 @@ import { open as openDialog } from '@/tauri/dialog'
 import { useEditorStore } from './editor'
 import { WORKSPACES_VERSION } from './persistence'
 import type { PersistedWorkspaces, SidebarTab, WorkspaceState, WorkspacePatch } from './persistence'
+import { readSidebarTabMirror, writeSidebarTabMirror } from '@/utils/themeBoot'
 
 // re-export 侧栏宽度边界常量,保持 App.vue 的 import 路径不变。
 // canonical home 在 editorStore(全局 UI 偏好)。
@@ -43,8 +44,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   /** rootPath → 局部状态。reactive 形式,深层访问触发依赖追踪。 */
   const workspaces = ref<Record<string, WorkspaceState>>({})
 
-  /** 当前侧边栏看的 tab。无工作区时强制 'outline'。 */
-  const sidebarTab = ref<SidebarTab>('outline')
+  /** 当前侧边栏看的 tab。初值读首帧镜像，避免启动期先闪大纲再跳回上次面板。 */
+  const sidebarTab = ref<SidebarTab>(readSidebarTabMirror() ?? 'outline')
 
   /** editorStore 引用:sidebarWidth 现在是全局 UI 偏好,委托 editorStore。 */
   const editorStore = useEditorStore()
@@ -89,8 +90,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    * **sidebarWidth 行为**:全局粒度,不再随工作区切换变化。切换 root
    * 时 sidebarWidth 保持当前值(所有工作区/窗口共享一个值)。
    *
-   * root=null(关闭工作区)时:'files' / 'search' tab 需要 workspace,回退到
-   * 'outline';'outline' / 'assets' 基于当前文档,无需 workspace,保留不变。
+   * root=null(关闭工作区)时同样保留当前 tab —— FileTree / WorkspaceSearchPanel
+   * 均有各自的无工作区空态展示，不再强行切回大纲。
    */
   function setActiveRoot(root: string | null) {
     activeRoot.value = root
@@ -98,11 +99,6 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       activeExplicitlyCleared = false
       const ws = ensureWorkspace(root)
       ws.sidebarTab = sidebarTab.value
-    }
-    else {
-      if (sidebarTab.value === 'files' || sidebarTab.value === 'search') {
-        sidebarTab.value = 'outline'
-      }
     }
   }
 
@@ -312,6 +308,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   function setSidebarTab(tab: SidebarTab) {
     sidebarTab.value = tab
+    writeSidebarTabMirror(tab)
     if (activeRoot.value) {
       const ws = ensureWorkspace(activeRoot.value)
       ws.sidebarTab = tab
@@ -355,14 +352,17 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     if (restoreActive && data.active && workspaces.value[data.active]) {
       activeRoot.value = data.active
       const w = workspaces.value[data.active]
-      if (w.sidebarTab) sidebarTab.value = w.sidebarTab === 'assets' ? 'outline' : w.sidebarTab
+      if (w.sidebarTab) {
+        const resolved: SidebarTab = w.sidebarTab === 'assets' ? 'outline' : w.sidebarTab
+        sidebarTab.value = resolved
+        writeSidebarTabMirror(resolved)
+      }
     }
     else if (restoreActive) {
       setActiveRoot(null)
     }
     else {
       activeRoot.value = null
-      sidebarTab.value = 'outline'
     }
   }
 

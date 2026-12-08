@@ -17,6 +17,8 @@ const SHELL_LAYOUT_KEY = 'velo.shell-layout'
 const SIDEBAR_WIDTH_KEY = 'velo.sidebar-width'
 /** localStorage 镜像 key：侧栏展开/收起态('1' | '0')。避免启动期闪现后收起。 */
 const SIDEBAR_OPEN_KEY = 'velo.sidebar-open'
+/** localStorage 镜像 key：侧栏当前活动面板。避免启动期首帧先闪大纲再跳回上次面板。 */
+const SIDEBAR_TAB_KEY = 'velo.sidebar-tab'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 export type ShellLayout = 'island' | 'zen'
@@ -85,6 +87,22 @@ export function readSidebarOpenMirror(): boolean | null {
 /** 写侧栏展开状态镜像。 */
 export function writeSidebarOpenMirror(open: boolean): void {
   try { localStorage.setItem(SIDEBAR_OPEN_KEY, open ? '1' : '0') }
+  catch { /* 存储被禁用：静默降级 */ }
+}
+
+/** 读取上次保存的侧栏面板镜像；无镜像 / 非法值（含暂隐藏的 assets）返回 null，由 store 回退默认。 */
+export function readSidebarTabMirror(): 'files' | 'outline' | 'search' | 'history' | null {
+  try {
+    const raw = localStorage.getItem(SIDEBAR_TAB_KEY)
+    if (raw === 'files' || raw === 'outline' || raw === 'search' || raw === 'history') return raw
+  }
+  catch { /* 存储被禁用：静默降级 */ }
+  return null
+}
+
+/** 写侧栏面板镜像。 */
+export function writeSidebarTabMirror(tab: string): void {
+  try { localStorage.setItem(SIDEBAR_TAB_KEY, tab) }
   catch { /* 存储被禁用：静默降级 */ }
 }
 

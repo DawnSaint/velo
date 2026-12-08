@@ -7,6 +7,7 @@ import { saveWorkspacePatch } from '../persistence'
 
 describe('workspace store', () => {
   beforeEach(() => {
+    localStorage.clear()
     setActivePinia(createPinia())
     vi.resetAllMocks()
   })
@@ -65,17 +66,26 @@ describe('workspace store', () => {
     expect(store.isDirExpanded('/b/sub')).toBe(false)
   })
 
-  it('setActiveRoot 不强切 sidebarTab,用户主动切工作区时当前 tab 保留', () => {
-    // 设计取舍:用户在"文件" tab 时点"打开文件夹",不应被强制切回大纲。
+  it('setActiveRoot 不强切 sidebarTab,切工作区或关闭工作区时当前 tab 均保留', () => {
+    // 设计取舍:用户在"文件" tab 时点"打开文件夹"或"关闭工作区",不应被强制切回大纲
+    // (FileTree / WorkspaceSearchPanel 各自有空态展示)。
     // 持久化 tab 偏好只在启动恢复(loadFrom)路径应用,见 snapshot / loadFrom round-trip 用例。
     const store = useWorkspaceStore()
     store.setActiveRoot('/root')
     store.setSidebarTab('files')
     store.setActiveRoot('/other')
     expect(store.sidebarTab).toBe('files') // 切根不动当前 tab
-    // 切到 null(关闭工作区)是派生约束:无工作区时 'files' tab 没意义
     store.setActiveRoot(null)
-    expect(store.sidebarTab).toBe('outline')
+    expect(store.sidebarTab).toBe('files') // 关闭工作区保留当前 tab
+  })
+
+  it('sidebarTab 写入 localStorage 镜像,新 store 首帧直接恢复避免从大纲跳变', () => {
+    const store = useWorkspaceStore()
+    store.setSidebarTab('files')
+
+    setActivePinia(createPinia())
+    const next = useWorkspaceStore()
+    expect(next.sidebarTab).toBe('files')
   })
 
   it('snapshot / loadFrom round-trip', () => {
@@ -197,7 +207,7 @@ describe('workspace store', () => {
     expect(store.snapshotActiveForPersistence().removedRoots).toEqual(['/gone'])
   })
 
-  it('removeRoot 移除 active root:清 active hint + sidebarTab 回退', () => {
+  it('removeRoot 移除 active root:清 active hint 并保留当前 sidebarTab', () => {
     const store = useWorkspaceStore()
     store.setActiveRoot('/gone')
     store.setSidebarTab('files')
@@ -205,7 +215,7 @@ describe('workspace store', () => {
 
     expect(store.activeRoot).toBeNull()
     expect(store.knownRoots).toEqual([])
-    expect(store.sidebarTab).toBe('outline')
+    expect(store.sidebarTab).toBe('files')
     // active=null 覆盖磁盘,否则下次冷启动又拿到死路径
     expect(store.snapshotActiveForPersistence().active).toBeNull()
   })

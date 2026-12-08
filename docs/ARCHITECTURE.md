@@ -22,7 +22,7 @@
 | 打开/保存、外部变更同步、echo 哨兵、草稿、版本历史、持久化 | [`architecture/document-io.md`](./architecture/document-io.md) |
 | ProseMirror 插件链、schema、markdownIO、syntax、NodeView/Decoration、mermaid、shiki、源码模式、跨模式同步 | [`architecture/editor.md`](./architecture/editor.md) |
 | Ctrl+F / Ctrl+H、PM/CM6 查找后端、查找高亮、mermaid 源码定位 | [`architecture/find-replace.md`](./architecture/find-replace.md) |
-| Sidebar、工作区、FileTree CRUD、文件树拖拽、TreeNode 复用、工作区根 watch、侧栏宽度持久化、auto-collapse、ActivityBar 排序/隐藏持久化、资产面板 | [`architecture/file-tree.md`](./architecture/file-tree.md) |
+| Sidebar、工作区、FileTree CRUD、文件树拖拽、TreeNode 复用、工作区根 watch、侧栏宽度持久化、auto-collapse、侧栏导航排序持久化、资产面板 | [`architecture/file-tree.md`](./architecture/file-tree.md) |
 | Ctrl+P 快速打开、Ctrl+Shift+P 命令面板、Ctrl+Shift+F 全文搜索、fuzzy、最近文件 | [`architecture/workspace-search.md`](./architecture/workspace-search.md) |
 | HTML/PDF/DOCX/图片(PNG/JPEG)导出、mdast walker、DOMPurify、KaTeX、Display List PDF 预览/导出、foreignObject 图片渲染 | [`architecture/export.md`](./architecture/export.md) |
 | Tauri 封装层、capabilities、CLI/single-instance、Windows 文件夹右键菜单 | [`architecture/tauri.md`](./architecture/tauri.md) |
@@ -91,7 +91,7 @@ velo/
 │       ├── StatusCapsule.vue    画布右下角悬浮状态胶囊（未保存 diff / 源码与只读切换 / 字数统计 / 光标行列）
 │       ├── SourceModeEditor.vue 源代码模式（CodeMirror 6 + shiki 高亮）
 │       ├── crossModeSync.ts     跨模式光标 / 滚动同步（WYSIWYG ↔ 源码模式）
-│       └── (其他)               ActivityBarContextMenu / TabContextMenu / ToastContainer / ZoomIndicator / Breadcrumbs / QuickCommandPanel / FileMenuButton / DiffView / WelcomeDialog / WindowControls / WorkspaceSearchPanel / VeloConfirmDialog
+│       └── (其他)               TabContextMenu / ToastContainer / ZoomIndicator / Breadcrumbs / QuickCommandPanel / FileMenuButton / DiffView / WelcomeDialog / WindowControls / WorkspaceSearchPanel / VeloConfirmDialog
 └── src-tauri/
     ├── capabilities/            Tauri 权限配置
     └── src/                     Rust 端（窗口主题 / CLI / single-instance）
@@ -121,7 +121,7 @@ velo/
 
 **面包屑**: `Island` 模式下编辑器顶部常驻 `Breadcrumbs.vue`,显示「文件名 > 标题祖先链」;`Zen` 模式下隐藏独立面包屑条,将工作区相对目录前缀、文档名与可点击标题祖先链合并进单行顶栏。标题祖先链由当前挂载编辑器经 `heading-context-change` 事件上报(WYSIWYG 走 `headingChainFromDoc` 遍历 PM doc 节点;源码模式走 `headingChainFromMarkdown` 扫 raw markdown 行),与光标行列同属 UI-only 状态,不进 `documentStore`、不持久化。点击标题段复用 `onRevealHeading` 跳转(WYSIWYG 走 DOM `revealHeadingInDom`,源码模式走 `findHeadingRawOffset` + CM6 setSelection)。
 
-**多标签与单文档(`Island` vs `Zen`)**: `Island` 模式启用多标签(`TabBar.vue`),`WorkspaceState` 持久化 `openTabs: string[]` + `activeTab?: string`(WORKSPACES_VERSION 4→5),数据源 `documentStore.openFilePaths`,由 App.vue watcher 自动同步(已有 deep watch 触发 500ms debounce)。启动恢复在 `loadFrom({restoreActive:true})` 命中后:有持久化标签时跳过 `startupMode='last-file'`,走两阶段恢复 —— Phase 1 `createTabsFromPaths` 立即创建全部标签条目(只设 `currentFilePath`,不读盘)让 TabBar 先显示 Tab 标题 + `tabsReady` 守门编辑器,Phase 2 `loadContentIntoTabs` fire-and-forget 并发读盘异步装载内容;`Zen` 模式禁用多标签 UI,打开/新建文档走单文档原地替换(开启自动保存且有路径时先静默落盘,仍脏则弹确认框,用新 `docId` 隔离 echo 与缓存),冷启动仅恢复单个活动标签,从 `Island` 切入 `Zen` 时静默收敛干净后台标签。无持久化标签时回退 `openPathInTab(lastFile)` / `init('')`;`setActiveRoot` 切工作区**不**应用新 workspace 的 openTabs(openTabs 是 per-workspace 记忆,切走不污染)。sidebarWidth已迁到全局 `PersistedSettings.editor`(走 `velo-settings.json`),不再 per-workspace 持久化——详见 [`architecture/file-tree.md`](./architecture/file-tree.md) 工作区段。
+**多标签与单文档(`Island` vs `Zen`)**: `Island` 模式启用多标签(`TabBar.vue`),`WorkspaceState` 持久化 `openTabs: string[]` + `activeTab?: string`(WORKSPACES_VERSION 4→5),数据源 `documentStore.openFilePaths`,由 App.vue watcher 自动同步(已有 deep watch 触发 500ms debounce,窗口关闭前 `onCloseRequested` 兜底 flush)。启动恢复在 `loadFrom({restoreActive:true})` 命中后:有持久化标签时跳过 `startupMode='last-file'`,走两阶段恢复 —— Phase 1 `createTabsFromPaths` 立即创建全部标签条目(只设 `currentFilePath`,不读盘)让 TabBar 先显示 Tab 标题 + `tabsReady` 守门编辑器,Phase 2 `loadContentIntoTabs` fire-and-forget 并发读盘异步装载内容;已恢复出活跃工作区但 `openTabs` 为空(上次退出前关光全部标签)时跳过 `last-file` 与 `init('')`,直接停留在 `WelcomeDialog` 欢迎页;`Zen` 模式禁用多标签 UI,打开/新建文档走单文档原地替换(开启自动保存且有路径时先静默落盘,仍脏则弹确认框,用新 `docId` 隔离 echo 与缓存),冷启动仅恢复单个活动标签,从 `Island` 切入 `Zen` 时静默收敛干净后台标签。无工作区时回退 `openPathInTab(lastFile)` / `init('')`;`setActiveRoot` 切工作区**不**应用新 workspace 的 openTabs(openTabs 是 per-workspace 记忆,切走不污染)。sidebarWidth已迁到全局 `PersistedSettings.editor`(走 `velo-settings.json`),不再 per-workspace 持久化——详见 [`architecture/file-tree.md`](./architecture/file-tree.md) 工作区段。
 
 **文件 IO / 同步 / 持久化**: 打开 / 保存、外部改动同步、崩溃恢复草稿、持久化文件,以及写盘 / echo / fs:watch 的红线与关键取舍,见 [`architecture/document-io.md`](./architecture/document-io.md)。
 

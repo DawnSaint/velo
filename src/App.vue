@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount, provide, computed, nextTick, defineAsyncComponent } from 'vue'
-import { useEditorStore, type ActivityBarItem } from '@/stores/editor'
+import { useEditorStore } from '@/stores/editor'
 import { useDocumentStore } from '@/stores/document'
 import { useSystemStore } from '@/stores/system'
 import { useOutlineStore } from '@/stores/outline'
@@ -862,24 +862,6 @@ function openCommandPalette() {
 
 
 
-// active 高亮回显当前侧栏视图(files/outline/search/assets)。设置激活时侧栏
-// 遵循 sidebarTab:outline/assets 显示空态(无文档上下文),files/search 正常渲染。
-// 齿轮不参与 active 高亮,设置激活态由 TabBar 设置 tab 表达(原始语义)。
-const activeActivity = computed<ActivityBarItem | null>(() => {
-  if (sidebarVisible.value) return workspaceStore.sidebarTab
-  return null
-})
-
-watch(() => {
-  const a = activeActivity.value
-  return a ? store.isActivityBarItemHidden(a) : false
-}, (hidden) => {
-  if (hidden) {
-    leftPanelView.value = null
-    dismissZenEdgePeek()
-  }
-})
-
 // 设置 tab 后台保留:切文档标签 / 从文件树开文件时只失活设置(不关闭 tab),
 // 让设置像文档 tab 一样可后台保留。打开设置本身不动 activeId,不会触发此 watch;
 // 只有用户主动切标签 / 开文件时才 fire。特殊:关掉最后一个文档 tab(activeId 变空)
@@ -1273,6 +1255,9 @@ onMounted(async () => {
   // 此时再读 activeWorkspace.openTabs 就丢了。用本地副本绕开这个 race。
   let persistedOpenTabs: string[] = []
   let persistedActiveTab: string | null = null
+  // 有活跃工作区且上次退出时 openTabs 为空（用户显式关光全部标签 / 空工作区退出）：
+  // 重启停留在 Welcome 欢迎页，不去 recentFiles 复活刚关掉的文档，也不强建空白标签。
+  let restoredEmptyWorkspace = false
   if (workspacesLoaded) workspaceStore.loadFrom(workspacesLoaded, { restoreActive: shouldRestoreActive })
 
   // 持久化的 active root 可能已被外部删除:静默清掉,否则 FileTree 启动即报
@@ -1285,6 +1270,7 @@ onMounted(async () => {
   if (shouldRestoreActive && workspaceStore.activeRoot) {
     persistedOpenTabs = (workspaceStore.activeWorkspace.openTabs ?? []).slice()
     persistedActiveTab = workspaceStore.activeWorkspace.activeTab ?? null
+    restoredEmptyWorkspace = persistedOpenTabs.length === 0
   }
 
   // Phase 1: 立即创建标签条目(只设 currentFilePath 供 TabBar 显示文件名),
@@ -1347,7 +1333,7 @@ onMounted(async () => {
   //
   // 走 loadContentIntoTabs 而非 openPathInTab:统一草稿恢复路径 —— 即使无 workspace,
   // fallback 草稿(_no_workspace)也能被检出并恢复。
-  if (shouldRestoreActive && !initialFile && !initialDir && persistedOpenTabs.length === 0 && store.startupMode === 'last-file') {
+  if (shouldRestoreActive && !initialFile && !initialDir && !restoredEmptyWorkspace && persistedOpenTabs.length === 0 && store.startupMode === 'last-file') {
     const lastPath = await firstExistingRecentPath()
     if (lastPath) {
       documentStore.createTabsFromPaths([lastPath], lastPath)
@@ -1355,10 +1341,11 @@ onMounted(async () => {
     }
   }
 
-  // Fallback: 没有持久化标签且没有 CLI / last-file 打开文件时,创建空白标签。
+  // Fallback: 没有持久化标签且没有 CLI / last-file 打开文件时,创建空白标签
+  // (已恢复出活跃工作区且上次退出时显式关光全部标签时除外,保留在 Welcome 欢迎页)。
   // init 幂等(已有标签则 no-op)。所有启动路径汇合于此设 tabsReady=true,
   // Phase 1 已设的重复赋值无害。守门编辑器/WelcomeDialog 不再闪"未命名" Tab。
-  if (documentStore.tabs.length === 0) documentStore.init('')
+  if (documentStore.tabs.length === 0 && !restoredEmptyWorkspace) documentStore.init('')
   tabsReady.value = true
 
   // 0.25) 启动草稿定时器:dirty 状态下每 30s 落一份;clean 时 store 内部直接 return。
@@ -1445,11 +1432,14 @@ onMounted(async () => {
   if (tauri) {
     const win = getCurrentWindow()
     await win.onCloseRequested(async (event) => {
-      const dirtyCount = documentStore.tabs.filter(t => t.dirty).length
-      if (dirtyCount === 0) return
-      // 有未保存修改 → 落盘草稿后直接关闭,不弹 dialog
       event.preventDefault()
-      await documentStore.saveAllDrafts()
+      const dirtyCount = documentStore.tabs.filter(t => t.dirty).length
+      // 窗口关闭前并发落盘：有脏文档写草稿，同时 flush 工作区状态（避免刚关掉最后
+      // 一个 Tab 后在 500ms debounce 落盘前立刻关窗导致旧 openTabs 残留）。
+      await Promise.all([
+        dirtyCount > 0 ? documentStore.saveAllDrafts().catch(() => {}) : Promise.resolve(),
+        saveWorkspacePatch(workspaceStore.snapshotActiveForPersistence()).catch(() => {}),
+      ])
       await win.destroy()
     })
   }
@@ -1841,11 +1831,16 @@ watch(editorRef, (v) => {
                   @open-global-search="openGlobalSearchFromFind"
                 />
               </template>
-              <!-- 无标签空状态:WelcomeDialog 作为内联占位,提供新建 / 打开入口 -->
+              <!-- 无标签空状态:WelcomeDialog 作为内联占位,提供新建 / 打开 / 最近文档入口 -->
               <WelcomeDialog
                 v-else-if="codeBlockReady && tabsReady && !documentStore.activeId"
+                :recent-files="recentFilesStore.entries"
+                :workspace-root="workspaceStore.activeRoot"
                 @create-blank="onWelcomeBlank"
                 @open-file="onWelcomeOpenFile"
+                @open-folder="openFolderAsWorkspace()"
+                @open-recent="openRecentFile"
+                @open-quick-open="openQuickOpen()"
               />
             </div>
           </template>

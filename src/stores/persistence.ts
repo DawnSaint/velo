@@ -48,11 +48,8 @@ export interface PersistedSettings {
     autoPairEnabled?: boolean
     /** CJK 智能排版格式化设置(可选)。细粒度开关控制中英文间距 / 全角标点 / 直角引号等。 */
     cjkFormatting?: import('@/lib/cjkFormatter').CJKFormattingSettings
-    /** ActivityBar 视图入口顺序(可选,v0.6.1)。含 files/outline/search/assets 4 项;
-     *  'settings' 固定底部不在内。缺失项由 normalizeActivityBarConfig 按默认序补齐。 */
+    /** 侧栏视图入口顺序(可选)。缺失项由 normalizeActivityBarOrder 按默认序补齐。 */
     activityBarOrder?: ActivityBarItem[]
-    /** ActivityBar 被隐藏的入口(可选,v0.6.1)。仅含可隐藏的视图入口(不含 settings)。 */
-    activityBarHidden?: ActivityBarItem[]
     /** 编辑器缩放级别(可选,v0.7.12)。默认 1.0,范围 0.5–2.0,步长 0.1。
      *  走 Tauri set_webview_zoom,对整个编辑器区域做全局视觉缩放。 */
     zoomLevel?: number
@@ -115,6 +112,12 @@ export async function migrateSettingsIfNeeded(): Promise<void> {
     // fontFamily 删除(已被三字段取代)
     if (e.fontFamily !== undefined) {
       delete e.fontFamily
+      changed = true
+    }
+
+    // activityBarHidden 删除(侧栏导航仅保留拖拽排序，不再支持右键隐藏)
+    if (e.activityBarHidden !== undefined) {
+      delete e.activityBarHidden
       changed = true
     }
 

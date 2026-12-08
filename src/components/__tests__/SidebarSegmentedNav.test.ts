@@ -48,16 +48,13 @@ describe('SidebarSegmentedNav', () => {
     expect(wrapper.get('[aria-label="工作区"]').attributes('aria-pressed')).toBe('false')
   })
 
-  it('hides a tab when the store marks it hidden', () => {
-    const store = useEditorStore()
-    store.toggleActivityBarHidden('outline')
+  it('does not open a context menu on right-click', async () => {
     const wrapper = mountNav('files')
 
-    expect(wrapper.find('[aria-label="大纲"]').exists()).toBe(false)
-    expect(wrapper.find('[aria-label="工作区"]').exists()).toBe(true)
-    expect(wrapper.find('[aria-label="全局搜索"]').exists()).toBe(true)
-    expect(wrapper.find('[aria-label="资产"]').exists()).toBe(false)
-    expect(wrapper.find('[aria-label="版本历史"]').exists()).toBe(true)
+    await wrapper.get('nav').trigger('contextmenu')
+
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false)
+    expect(wrapper.find('[role="menuitemcheckbox"]').exists()).toBe(false)
   })
 
   it('renders view items in the stored order', () => {
@@ -69,5 +66,40 @@ describe('SidebarSegmentedNav', () => {
       .findAll('[draggable="true"]')
       .map(b => b.attributes('aria-label'))
     expect(labels).toEqual(['大纲', '工作区', '全局搜索', '版本历史'])
+  })
+
+  it('allows drop on the nav gap (insertion line) without showing forbidden cursor', async () => {
+    const store = useEditorStore()
+    const wrapper = mountNav('files')
+    const historyBtn = wrapper.get('[aria-label="版本历史"]')
+    const outlineBtn = wrapper.get('[aria-label="大纲"]')
+    const nav = wrapper.get('nav')
+
+    const dataTransfer = {
+      setData: () => {},
+      effectAllowed: '',
+      dropEffect: '',
+    }
+
+    await historyBtn.trigger('dragstart', { dataTransfer })
+    await outlineBtn.trigger('dragover', { dataTransfer, clientX: 0 })
+
+    // Hover directly on the <nav> gap where the blue insertion indicator sits
+    const navDragEnterEvent = new Event('dragenter', { bubbles: true, cancelable: true })
+    Object.defineProperty(navDragEnterEvent, 'dataTransfer', { value: dataTransfer })
+    nav.element.dispatchEvent(navDragEnterEvent)
+
+    expect(navDragEnterEvent.defaultPrevented).toBe(true)
+    expect(dataTransfer.dropEffect).toBe('move')
+
+    const navDragOverEvent = new Event('dragover', { bubbles: true, cancelable: true })
+    Object.defineProperty(navDragOverEvent, 'dataTransfer', { value: dataTransfer })
+    nav.element.dispatchEvent(navDragOverEvent)
+
+    expect(navDragOverEvent.defaultPrevented).toBe(true)
+    expect(dataTransfer.dropEffect).toBe('move')
+
+    await nav.trigger('drop', { dataTransfer })
+    expect(store.activityBarOrder).toEqual(['files', 'history', 'outline', 'search', 'assets'])
   })
 })

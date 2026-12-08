@@ -1,14 +1,11 @@
 <script setup lang="ts">
 // 侧栏顶部水平分段胶囊导航（替代旧竖向 ActivityBar）：
 //  - 承载工作区 / 大纲 / 全局搜索 / 资产 / 版本历史 5 个视图入口。
-//  - 顺序与显隐态继续复用 editorStore（全局 UI 偏好，与 ActivityBar 同源持久化）。
-//  - 支持横向 HTML5 拖拽重排（clientX 判 before/after，落点规范化对齐 TabBar）
-//    与右键菜单勾选显隐 / 重置默认。
+//  - 顺序继续复用 editorStore（全局 UI 偏好，与 ActivityBar 同源持久化）。
+//  - 支持横向 HTML5 拖拽重排（clientX 判 before/after，落点规范化对齐 TabBar）。
 
 import { computed, ref, type Component } from 'vue'
 import { Files, History, Image as ImageIcon, List, Search } from '@lucide/vue'
-import ActivityBarContextMenu from '../ActivityBarContextMenu.vue'
-import { clampToViewport, useContextMenu } from '@/composables/useContextMenu'
 import { useEditorStore, type ActivityBarItem } from '@/stores/editor'
 import type { SidebarTab } from '@/stores/persistence'
 
@@ -21,9 +18,6 @@ const emit = defineEmits<{
 }>()
 
 const editorStore = useEditorStore()
-
-// 资产面板暂隐藏(待后续升级优化再重新放开)
-const MENU_KEYS: readonly SidebarTab[] = ['files', 'outline', 'search', 'history']
 
 const ITEM_LABELS: Record<SidebarTab, string> = {
   files: '工作区',
@@ -41,12 +35,13 @@ const ITEM_ICONS: Record<SidebarTab, Component> = {
   history: History,
 }
 
+// 资产面板暂隐藏(待后续升级优化再重新放开)
 function isSidebarTab(key: ActivityBarItem): key is SidebarTab {
   return key !== 'settings' && key !== 'assets'
 }
 
 const visibleItems = computed<SidebarTab[]>(() =>
-  editorStore.visibleActivityBarItems.filter(isSidebarTab),
+  editorStore.activityBarOrder.filter(isSidebarTab),
 )
 
 // ===== 横向拖拽重排（对齐 TabBar 范式） =====
@@ -55,10 +50,15 @@ const dropTarget = ref<{ key: SidebarTab, side: 'before' | 'after' } | null>(nul
 
 function onDragStart(event: DragEvent, key: SidebarTab) {
   if (!event.dataTransfer) return
-  closeContextMenu()
   event.dataTransfer.setData('application/x-velo-activity-key', key)
   event.dataTransfer.effectAllowed = 'move'
   draggingKey.value = key
+}
+
+function onNavDragOver(event: DragEvent) {
+  if (draggingKey.value === null) return
+  event.preventDefault()
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
 }
 
 function onDragOver(event: DragEvent, key: SidebarTab) {
@@ -100,41 +100,6 @@ function resetDragState() {
   draggingKey.value = null
   dropTarget.value = null
 }
-
-// ===== 右键菜单 =====
-const contextMenu = ref<{ x: number, y: number } | null>(null)
-const contextMenuRef = ref<InstanceType<typeof ActivityBarContextMenu> | null>(null)
-
-function closeContextMenu() {
-  contextMenu.value = null
-}
-
-useContextMenu({
-  isOpen: () => contextMenu.value !== null,
-  getMenuEl: () => contextMenuRef.value?.rootEl ?? null,
-  close: closeContextMenu,
-})
-
-const contextMenuItems = computed(() =>
-  MENU_KEYS.map(key => ({
-    key,
-    label: ITEM_LABELS[key],
-    visible: !editorStore.isActivityBarItemHidden(key),
-  })),
-)
-
-function onNavContextMenu(event: MouseEvent) {
-  contextMenu.value = clampToViewport(event.clientX, event.clientY, 180, 220)
-}
-
-function onToggleItem(key: ActivityBarItem) {
-  editorStore.toggleActivityBarHidden(key)
-}
-
-function onResetNav() {
-  editorStore.resetActivityBar()
-  closeContextMenu()
-}
 </script>
 
 <template>
@@ -142,7 +107,9 @@ function onResetNav() {
     <nav
       class="flex h-8 w-full items-center gap-0.5 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-1)] p-0.5 select-none"
       aria-label="侧栏视图切换"
-      @contextmenu.prevent="onNavContextMenu"
+      @dragenter="onNavDragOver"
+      @dragover="onNavDragOver"
+      @drop="onDrop($event)"
     >
       <button
         v-for="item in visibleItems"
@@ -163,23 +130,12 @@ function onResetNav() {
         @click="emit('select', item)"
         @dragstart="onDragStart($event, item)"
         @dragover="onDragOver($event, item)"
-        @drop="onDrop($event)"
         @dragend="onDragEnd"
       >
-        <component :is="ITEM_ICONS[item]" :size="15" aria-hidden="true" />
+        <component :is="ITEM_ICONS[item]" :size="15" class="pointer-events-none" aria-hidden="true" />
       </button>
     </nav>
   </div>
-
-  <ActivityBarContextMenu
-    v-if="contextMenu"
-    ref="contextMenuRef"
-    :x="contextMenu.x"
-    :y="contextMenu.y"
-    :items="contextMenuItems"
-    @toggle="onToggleItem"
-    @reset="onResetNav"
-  />
 </template>
 
 <style scoped>

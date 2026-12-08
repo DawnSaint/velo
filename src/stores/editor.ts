@@ -49,12 +49,9 @@ export type StartupMode = 'last-file' | 'new-doc'
 /** 主题模式：'system' 跟随系统偏好，'light' 始终浅色，'dark' 始终暗色。 */
 export type ThemeMode = 'system' | 'light' | 'dark'
 
-/** 左侧 ActivityBar 的可配置入口(v0.6.1)。
- *  - 'files' / 'outline' / 'search' / 'assets' 四个**视图入口**可拖拽重排 + 可隐藏
- *  - 'settings' 固定在底部(不可拖拽),可隐藏
- *  - 「文件」下拉(FileMenuButton)固定在顶部,不参与排序 / 隐藏 —— 主命令入口,
- *    拖拽会与 #trigger slot-ref 注册链冲突,隐藏会孤立文件命令
- *  ActivityBar.vue 与 App.vue 共用此类型;canonical home 在 store 而非组件。 */
+/** 侧栏视图入口枚举。
+ *  - 'files' / 'outline' / 'search' / 'assets' / 'history' 视图入口可拖拽重排
+ *  - 'settings' 固定在侧栏底部，不参与排序 */
 export type ActivityBarItem = 'files' | 'outline' | 'search' | 'assets' | 'history' | 'settings'
 
 // ========== Zoom 常量(v0.7.12) ==========
@@ -78,10 +75,9 @@ export function clampZoomLevel(v: number): number {
   return Math.min(ZOOM_LEVEL_MAX, Math.max(ZOOM_LEVEL_MIN, v))
 }
 
-/** 可自定义的 4 个视图入口(顺序即从上到下)。'settings' 固定底部 —— 既不可重排也不可隐藏。 */
+/** 可拖拽重排的视图入口默认顺序。'settings' 固定底部，不参与排序。 */
 const DEFAULT_ACTIVITY_BAR_ORDER: ActivityBarItem[] = ['files', 'outline', 'search', 'assets', 'history']
 const ACTIVITY_BAR_REORDERABLE: readonly ActivityBarItem[] = ['files', 'outline', 'search', 'assets', 'history']
-const ACTIVITY_BAR_HIDEABLE: readonly ActivityBarItem[] = ['files', 'outline', 'search', 'assets', 'history']
 
 export const useEditorStore = defineStore('editor', () => {
   const fontSize = ref('16px')
@@ -143,22 +139,18 @@ export const useEditorStore = defineStore('editor', () => {
    * 手动层：cjkCommands + cjkFormatter 库(全部规则)
    *   读对应规则的 .format */
   const cjkFormatting = ref<CJKFormattingSettings>(createDefaultFormatting())
-  // ========== ActivityBar 自定义(v0.6.1) ==========
+  // ========== 侧栏导航顺序(全局 UI 偏好) ==========
   //
-  // 持久化是**全局 UI 偏好**(走 velo-settings.json),不是 per-workspace ——
-  // 与 sidebarTab 的 per-workspace 语义对照:功能栏布局是用户
-  // 跨工作区一致的偏好,不应每个工作区各存一份。详见 docs/architecture/file-tree.md。
+  // 持久化走 velo-settings.json(全局),不是 per-workspace ——
+  // 导航顺序是用户跨工作区一致的偏好,不应每个工作区各存一份。详见 docs/architecture/file-tree.md。
   //
-  // `activityBarOrder` 只含 4 个可重排视图入口;'settings' 固定底部 —— 既不在
-  // order 内、也不可被 hidden(始终显示)。两 ref 在方法里始终 reassign 新数组
-  // (不 in-place mutate),保证 App.vue 浅 watch 能感知变化触发落盘。
+  // `activityBarOrder` 始终 reassign 新数组(不 in-place mutate),保证 App.vue 浅 watch 能感知变化触发落盘。
   const activityBarOrder = ref<ActivityBarItem[]>([...DEFAULT_ACTIVITY_BAR_ORDER])
-  const activityBarHidden = ref<ActivityBarItem[]>([])
 
   // ========== 侧栏宽度(v0.5.5,全局 UI 偏好) ==========
   //
   // 持久化走 velo-settings.json(全局),不随工作区 / 窗口各存一份 ——
-  // 与 ActivityBar 排序 / 隐藏同款语义,与 per-workspace 的 sidebarTab / openTabs 对照。
+  // 与侧栏导航顺序同款语义,与 per-workspace 的 sidebarTab / openTabs 对照。
   // workspaceStore.sidebarWidth 是 computed 读 editorStore.sidebarWidth;workspaceStore.setSidebarWidth
   // 委托 editorStore.setSidebarWidth。旧 velo-workspaces.json 的 per-workspace sidebarWidth 在
   // 启动时由 migrateWorkspacesIfNeeded 迁移到此处(写回 velo-settings.json)。
@@ -187,17 +179,8 @@ export const useEditorStore = defineStore('editor', () => {
     writeSidebarOpenMirror(open)
   }
 
-  /** 实际渲染的顶部视图入口 = order 过滤掉 hidden。ActivityBar.vue v-for 直接读它。 */
-  const visibleActivityBarItems = computed<ActivityBarItem[]>(() =>
-    activityBarOrder.value.filter(k => !activityBarHidden.value.includes(k)),
-  )
-
-  function isActivityBarItemHidden(key: ActivityBarItem): boolean {
-    return activityBarHidden.value.includes(key)
-  }
-
   /** 拖拽重排:把 from 移到 to 的 before / after。from===to / 任一不在可重排集 → no-op。
-   *  仅作用于 4 个视图入口(settings 固定底部,不走此方法)。 */
+   *  'settings' 固定底部,不走此方法。 */
   function reorderActivityBar(from: ActivityBarItem, to: ActivityBarItem, position: 'before' | 'after') {
     if (from === to) return
     if (!ACTIVITY_BAR_REORDERABLE.includes(from) || !ACTIVITY_BAR_REORDERABLE.includes(to)) return
@@ -210,28 +193,6 @@ export const useEditorStore = defineStore('editor', () => {
     const insertIdx = position === 'before' ? arr.indexOf(to) : arr.indexOf(to) + 1
     arr.splice(insertIdx, 0, from)
     activityBarOrder.value = arr
-  }
-
-  /** 切换某项显隐(上下文菜单勾选用)。仅作用于 3 个视图入口;'settings' 固定显示,不可隐藏。 */
-  function toggleActivityBarHidden(key: ActivityBarItem) {
-    if (!ACTIVITY_BAR_HIDEABLE.includes(key)) return
-    const set = new Set(activityBarHidden.value)
-    if (set.has(key)) set.delete(key)
-    else set.add(key)
-    activityBarHidden.value = [...set]
-  }
-
-  /** 恢复默认顺序 + 全部显示。 */
-  function resetActivityBar() {
-    activityBarOrder.value = [...DEFAULT_ACTIVITY_BAR_ORDER]
-    activityBarHidden.value = []
-  }
-
-  /** 启动期从磁盘灌入:normalize 防御后写 ref。App.vue initSettings 调用。 */
-  function hydrateActivityBarConfig(rawOrder: unknown, rawHidden: unknown) {
-    const { order, hidden } = normalizeActivityBarConfig(rawOrder, rawHidden)
-    activityBarOrder.value = order
-    activityBarHidden.value = hidden
   }
 
   // ========== 设置持久化(v0.6.6 重构) ==========
@@ -301,8 +262,8 @@ export const useEditorStore = defineStore('editor', () => {
       if (typeof src.cjkCornerQuotes === 'boolean') cjkFormatting.value.cjkCornerQuotes = src.cjkCornerQuotes
       if (typeof src.skipReferenceSections === 'boolean') cjkFormatting.value.skipReferenceSections = src.skipReferenceSections
     }
-    // ActivityBar:normalize 防御(未知项过滤 / 缺失项补默认)后灌入。
-    hydrateActivityBarConfig(e.activityBarOrder, e.activityBarHidden)
+    // 侧栏导航顺序:normalize 防御(未知项过滤 / 缺失项补默认)后灌入。
+    activityBarOrder.value = normalizeActivityBarOrder(e.activityBarOrder)
   }
 
   /** 快照当前编辑器设置为可序列化对象。App.vue 落盘前调用。 */
@@ -327,7 +288,6 @@ export const useEditorStore = defineStore('editor', () => {
       sidebarOpen: sidebarOpen.value,
       cjkFormatting: { ...cjkFormatting.value },
       activityBarOrder: activityBarOrder.value,
-      activityBarHidden: activityBarHidden.value,
     }
   }
 
@@ -357,33 +317,18 @@ export const useEditorStore = defineStore('editor', () => {
     setSidebarOpen,
     cjkFormatting,
     activityBarOrder,
-    activityBarHidden,
-    visibleActivityBarItems,
-    isActivityBarItemHidden,
     reorderActivityBar,
-    toggleActivityBarHidden,
-    resetActivityBar,
-    hydrateActivityBarConfig,
     hydrateSettings,
     snapshotSettings,
   }
 })
 
 /** 防御性归一化:磁盘 JSON 可能被手改 / 旧版本污染 / 缺字段。
- *  - order:过滤未知项 + dedupe + 按默认序补齐缺失的 4 个视图入口
- *  - hidden:仅保留可隐藏的 4 个视图入口(剔除 settings —— 固定显示)+ dedupe
- *  任何非法输入都回退到默认空配置,不抛 —— 配置损坏不能阻塞 UI。 */
-export function normalizeActivityBarConfig(rawOrder: unknown, rawHidden: unknown): {
-  order: ActivityBarItem[]
-  hidden: ActivityBarItem[]
-} {
+ *  过滤未知项 + dedupe + 按默认序补齐缺失项；任何非法输入都回退到默认序,不抛。 */
+export function normalizeActivityBarOrder(rawOrder: unknown): ActivityBarItem[] {
   const reorderableSet = new Set<ActivityBarItem>(ACTIVITY_BAR_REORDERABLE as ActivityBarItem[])
-  const hideableSet = new Set<ActivityBarItem>(ACTIVITY_BAR_HIDEABLE as ActivityBarItem[])
-
   const isReorderable = (k: unknown): k is ActivityBarItem =>
     typeof k === 'string' && reorderableSet.has(k as ActivityBarItem)
-  const isHideable = (k: unknown): k is ActivityBarItem =>
-    typeof k === 'string' && hideableSet.has(k as ActivityBarItem)
 
   const seenOrder = new Set<ActivityBarItem>()
   const order: ActivityBarItem[] = []
@@ -399,15 +344,5 @@ export function normalizeActivityBarConfig(rawOrder: unknown, rawHidden: unknown
     if (!seenOrder.has(k)) order.push(k)
   }
 
-  const seenHidden = new Set<ActivityBarItem>()
-  const hidden: ActivityBarItem[] = []
-  if (Array.isArray(rawHidden)) {
-    for (const k of rawHidden) {
-      if (!isHideable(k) || seenHidden.has(k)) continue
-      seenHidden.add(k)
-      hidden.push(k)
-    }
-  }
-
-  return { order, hidden }
+  return order
 }

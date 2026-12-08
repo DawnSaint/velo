@@ -455,3 +455,13 @@
 - **Context**: 在统信 UOS V20（1070，Debian 10 基座，内核 4.19）上直接安装 `.deb` 会先后撞上两道硬墙：① 缺少 `libwebkit2gtk-4.1-0`（源内仅有 `4.0` / 2.38.6）；② 宿主为 `glibc 2.28`（CI `ubuntu-22.04` 产物要求 `GLIBC_2.35`）。候选四条路线：A 自包含 AppImage（Arch 容器 + `sharun` + `uruntime` 打包完整 webkit/gtk/mesa/glibc）；B 玲珑 `.uab`（依赖社区测试源 `webkit2gtk-for-linyaps` runtime）；C fork 6 个 Rust crate 降级回 `webkit2gtk-4.0` + 关 `linux-body` 改走 Android 同款 `postMessage` IPC 回退通道；D 不兼容老系统，要求宿主具备 `libwebkit2gtk-4.1`（Ubuntu 22.04+ / UOS V25 1071+）。实测路线 A 可在 UOS V20 零终端跑通，但单包膨胀至 150 MB+（超过 Electron），违背 Velo 轻量定位，且新图形栈在老内核下易退回软件渲染；路线 B 依赖非官方测试源；路线 C 每次升 Tauri 需持续重打 patch。
 - **Decision**: 选 D。撤出 CI 中的 `linux-x64-portable` 构建与 `make-appimage.sh`，Linux 统一维持复用系统 WebKit 的轻量原生包。
 - **Consequences**: 保持打包体积与 CI 简洁，无 Tauri 依赖树 fork 维护债；代价是暂不支持 UOS V20 / 麒麟 V10 等老 glibc 发行版。若未来有政企强需求重启适配，三条可行降级方案的实测门槛与踩坑（`sharun`/`uruntime`、玲珑 `uab`、fork 回 4.0 + `postMessage` IPC）已沉淀在 `docs/architecture/tauri.md` 附录，可直接复用。（原调研文档已删，结论以本条为准）
+
+---
+
+## v0.8.0 — 双界面布局框架
+
+### ADR-20261208-001: 双界面布局走「单一 DOM 树原地变形 + 与皮肤 Token 正交拆分」，不拆双套外壳
+
+- **Context**: 引入 `Island`（默认浮岛分栏）与 `Zen`（无界单文档 + 悬浮/推挤卡片侧栏）两套外壳布局时，需要决定实现形态与未来主题体系的边界。候选：A 用条件分支拆两套独立外壳组件树（切模式会销毁重建编辑器与文件树，丢失 undo 栈与滚动位置，且壳层事件接线双写易漂移）；B 纯 CSS 变量覆盖（不动壳层结构，无法表达左轨并入侧栏头、状态栏拆分等拓扑重排）；C 共性壳组件收敛 + 单一 DOM 树原地变形，通过根布局标记与样式变体驱动空间拓扑差异，并与未来纯数据皮肤层（主题预设 / 主题市场）正交解耦。
+- **Decision**: 选 C。淘汰独立竖向活动栏与底部通栏，把导航分段胶囊与底栏入口统一收进侧栏、状态控件收进状态胶囊；两套布局共享同一编辑器与侧栏实例，仅按根布局标记切换文档流 / 覆盖定位、圆角与顶栏形态，并配合首屏同步镜像消除冷启动闪烁。
+- **Consequences**: 运行时互切 `Island` 与 `Zen` 对编辑器和文件树零销毁、零重载，且未来第三方 JSON 皮肤可同时作用于两套布局。代价是单棵壳层 DOM 须严格守住包含块与层叠上下文约束（悬浮毛玻璃不得挂在滚动容器祖先上，局部顶栏不得新建层叠上下文以免遮挡窗口控制按钮），具体避坑见 `docs/architecture/file-tree.md` 与 `docs/architecture/styles.md`。（原调研文档已删，结论以本条为准）
