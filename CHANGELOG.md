@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.0](https://github.com/DawnSaint/velo/compare/v0.7.17...v0.8.0) (2026-12-08)
+
+
+### Features
+
+* **editor:** add mermaid lightbox preview, sidebar snap animation and inline atom fix ([7f43375](https://github.com/DawnSaint/velo/commit/7f43375c74dd46dddc92280bb1f30432a4bb0c4a))
+* **editor:** add MxN table size picker for shortcut and context menu ([19a9bc8](https://github.com/DawnSaint/velo/commit/19a9bc874e1784fb2fea952f77b539a5fed7009e))
+* **editor:** fix mermaid header, heading hardbreak split, scroll sync, and add copy path ([3a3e8b2](https://github.com/DawnSaint/velo/commit/3a3e8b2552574d143da8e79ece1fba8e29b10965))
+* **export:** retire webview pdf export and refine pdf preview fidelity ([25a913d](https://github.com/DawnSaint/velo/commit/25a913d269381396f6fba263ae2e17e8a6ed2742))
+* **sidebar:** polish file tree UX, context menus and startup skeletons ([488fd5a](https://github.com/DawnSaint/velo/commit/488fd5a8ae1380f6d230680d9da19ad0eae019a5))
+* **ui:** complete zen layout mode and polish sidebar interactions ([fb82be8](https://github.com/DawnSaint/velo/commit/fb82be851b7cf5c3d3e18787a276e139e47f7247))
+* **ui:** polish sidebar nav drag-reorder, tab boot restore and welcome screen ([45154c1](https://github.com/DawnSaint/velo/commit/45154c1b69208b084ee69f7cdf0c1ce75414f1a9))
+* **ui:** redesign shell layout with island/zen modes and unified sidebar ([03aeb16](https://github.com/DawnSaint/velo/commit/03aeb16081b1cc349ba0dcc339f58327356714dc))
+
+
+### Bug Fixes
+
+* **tauri:** allow unix fs and asset scopes and remove uos portable build ([50c4cc9](https://github.com/DawnSaint/velo/commit/50c4cc916ed3038f97886be77c86456edc67e785))
+
 ## [0.7.17](https://github.com/DawnSaint/velo/compare/v0.7.16...v0.7.17) (2026-11-28)
 
 
