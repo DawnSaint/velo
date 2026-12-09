@@ -1,4 +1,5 @@
 import { Selection, TextSelection } from 'prosemirror-state'
+import { GapCursor } from 'prosemirror-gapcursor'
 import type { Node } from 'prosemirror-model'
 
 /**
@@ -15,21 +16,35 @@ export interface OpenFocusPolicy {
 }
 
 /**
+ * 跳过文档顶部的可选中 atom 块节点（html_block / hr / toc / frontmatter 等），
+ * 避免开屏时 ProseMirror 默认 `Selection.atStart(doc)` 产出 `NodeSelection`
+ * 把顶部节点框上蓝色选中态。
+ *
+ * 优先落到文档首个 textblock 起点（`textOnly = true`）；若整篇文档全为
+ * atom 块节点则落到文首 GapCursor，仍不产生 NodeSelection。
+ */
+function initialSelectionAtStart(doc: Node): Selection {
+  const textSel = Selection.findFrom(doc.resolve(0), 1, true)
+  if (textSel) return textSel
+  try {
+    return new GapCursor(doc.resolve(0))
+  } catch {
+    return Selection.atStart(doc)
+  }
+}
+
+/**
  * 规则:
  * - 整个文档只有一个空段落(典型:新建空白文档)→ focus + 选区 atEnd
  *   (用户期望直接开始打字,不需要先去点编辑器)
- * - 否则(任何非空文档,含"非空内容 + 尾空段")→ selection atStart + 不抢焦点:
- *   打开是为了读,不抢焦点避免屏幕顶部高亮选区 / TOC 抢占注意力;且 atEnd 会被
- *   打字机模式居中到视口底部、视口跳末行 —— 早期用"最后一节点是空段落"的宽条件
+ * - 否则(任何非空文档,含"非空内容 + 尾空段")→ 不抢焦点 + 首个非 NodeSelection 起点:
+ *   打开是为了读,不抢焦点避免屏幕顶部高亮选区 / TOC / HTML 块抢占注意力;且 atEnd
+ *   会被打字机模式居中到视口底部、视口跳末行 —— 早期用"最后一节点是空段落"的宽条件
  *   会把"非空内容 + 尾空段"也判为应 focus,正是打字机开屏跳末行的根因
- *
- * atStart() 落在 PM 首个 leaf 的入口位置(对 `<doc><heading>Title</heading></doc>`
- * 来说是 position 1 = heading 内部、文本前的位置),"位置 0" 在 doc open token 和首
- * 节点之间,selection 不允许落在那里。对用户视觉而言,atStart = "光标在文档开头"。
  *
  * 完整复位视口还需要 caller 显式 `view.dom.scrollTop = 0` —— PM updateState
  * 会尽量保留旧滚动位置(尤其旧文档短、视口足以装下新文档时),即便 selection
- * 已经在首个 leaf,viewport 仍可能停在旧位置。光显式 selection 复位不够。
+ * 已经在首个 textblock,viewport 仍可能停在旧位置。光显式 selection 复位不够。
  */
 export function decideOpenFocus(doc: Node): OpenFocusPolicy {
   const last = doc.lastChild
@@ -38,5 +53,5 @@ export function decideOpenFocus(doc: Node): OpenFocusPolicy {
   if (isEmptyDoc) {
     return { shouldFocus: true, selection: TextSelection.atEnd(doc) }
   }
-  return { shouldFocus: false, selection: TextSelection.atStart(doc) }
+  return { shouldFocus: false, selection: initialSelectionAtStart(doc) }
 }

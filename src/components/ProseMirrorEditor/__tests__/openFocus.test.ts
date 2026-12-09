@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { TextSelection } from 'prosemirror-state'
+import { NodeSelection, TextSelection } from 'prosemirror-state'
 import { schema } from '../editor/schema'
 import { fromMarkdown } from '../editor/markdownIO'
 import { decideOpenFocus } from '../editor/openFocus'
@@ -48,9 +48,7 @@ describe('decideOpenFocus', () => {
     expect(policy.selection.head).toBe(TextSelection.atStart(doc).head)
   })
 
-  // NEW TODO:打开 B 文档时若不在开头(A doc 已下拉到非开头位置),需复位到开头
-  // cases 含原 TODO #2 场景(MD 顶部是 [TOC] 目录时不应自动选中目录 / 抢焦点)
-  it('打开新文档的通用场景:任何非空段结尾 → 选区强制 atStart', () => {
+  it('打开新文档的通用场景:任何非空段结尾 → 选区不产生 NodeSelection', () => {
     const cases = [
       '# Title',
       '# Title\n\n末尾段落有内容',
@@ -61,8 +59,21 @@ describe('decideOpenFocus', () => {
       const doc = docFromMd(md)
       const policy = decideOpenFocus(doc)
       expect(policy.shouldFocus, `shouldFocus for ${JSON.stringify(md)}`).toBe(false)
-      expect(policy.selection.head, `selection.head for ${JSON.stringify(md)}`)
-        .toBe(TextSelection.atStart(doc).head)
+      expect(policy.selection instanceof NodeSelection, `no NodeSelection for ${JSON.stringify(md)}`).toBe(false)
+    }
+  })
+
+  it('文档顶部是 html_block / hr / toc 等可选中节点时，不自动选中顶部节点', () => {
+    for (const md of [
+      '<div align="center"><h1>Velo</h1></div>\n\n正文内容',
+      '---\n\n正文内容',
+      '[TOC]\n\n# 标题',
+      '<div align="center"><h1>Only HTML</h1></div>',
+    ]) {
+      const doc = docFromMd(md)
+      const policy = decideOpenFocus(doc)
+      expect(policy.shouldFocus).toBe(false)
+      expect(policy.selection instanceof NodeSelection, `unexpected NodeSelection for ${JSON.stringify(md)}`).toBe(false)
     }
   })
 })

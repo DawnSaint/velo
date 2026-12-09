@@ -9,7 +9,10 @@
 //  6. HTML 块内 <img> src 走 proxyDomURL 代理(与 image NodeView 同款)
 //  7. 块级 HTML 源码切换:点击按钮 → code_block / 光标移出 commit / Escape cancel / 阅读模式
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { useDocumentStore } from '@/stores/document'
 import { __test_safeRender, createHtmlNodeViewPlugin } from '../HtmlNodeView'
 import { htmlSourceEditPlugin, htmlSourceEditEscapeKeymap } from '../../plugins/htmlSourceEdit'
 import { EditorState, TextSelection } from 'prosemirror-state'
@@ -271,4 +274,87 @@ describe('HtmlNodeView - 块级 HTML 源码切换(code_block 范式)', () => {
     cleanup()
   })
 
+})
+
+describe('HtmlNodeView - 块内链接点击跳转', () => {
+  it('单击相对 .md 链接通过 documentStore.openPathInTab 打开', async () => {
+    setActivePinia(createPinia())
+    const docStore = useDocumentStore()
+    docStore.init('')
+    docStore.loadContent('# readme', '/repo/README.md')
+    const openSpy = vi.spyOn(docStore, 'openPathInTab').mockResolvedValue(true)
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const doc = schema.node('doc', null, [
+      schema.node('html_block', { value: '<p><a href="docs/RELEASE_NOTES.md">更新日志</a></p>' }),
+    ])
+    const state = EditorState.create({
+      doc,
+      schema,
+      plugins: [createHtmlNodeViewPlugin({ proxyDomURL: identityProxy })],
+    })
+    const view = new EditorView(host, { state })
+
+    const a = view.dom.querySelector('.velo-html-block a') as HTMLAnchorElement
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    a.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    await Promise.resolve()
+    expect(openSpy).toHaveBeenCalledWith('/repo/docs/RELEASE_NOTES.md')
+    view.destroy()
+    host.remove()
+  })
+
+  it('单击 #锚点 链接平滑滚动到对应标题', () => {
+    const scrollMock = vi.fn()
+    Element.prototype.scrollIntoView = scrollMock
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const doc = schema.node('doc', null, [
+      schema.node('html_block', { value: '<p><a href="#功能介绍">功能介绍</a></p>' }),
+      schema.node('heading', { level: 2, id: '功能介绍' }, [schema.text('功能介绍')]),
+    ])
+    const state = EditorState.create({
+      doc,
+      schema,
+      plugins: [createHtmlNodeViewPlugin({ proxyDomURL: identityProxy })],
+    })
+    const view = new EditorView(host, { state })
+
+    const a = view.dom.querySelector('.velo-html-block a') as HTMLAnchorElement
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    a.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    expect(scrollMock).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' })
+    view.destroy()
+    host.remove()
+  })
+
+  it('单击包裹 <img> 的外链通过 openUrl 打开', async () => {
+    vi.mocked(openUrl).mockReset()
+    vi.mocked(openUrl).mockResolvedValue(undefined)
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const doc = schema.node('doc', null, [
+      schema.node('html_block', { value: '<a href="https://github.com/DawnSaint/velo"><img src="b.svg" /></a>' }),
+    ])
+    const state = EditorState.create({
+      doc,
+      schema,
+      plugins: [createHtmlNodeViewPlugin({ proxyDomURL: identityProxy })],
+    })
+    const view = new EditorView(host, { state })
+
+    const img = view.dom.querySelector('.velo-html-block img') as HTMLImageElement
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    img.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    await Promise.resolve()
+    expect(openUrl).toHaveBeenCalledWith('https://github.com/DawnSaint/velo')
+    view.destroy()
+    host.remove()
+  })
 })

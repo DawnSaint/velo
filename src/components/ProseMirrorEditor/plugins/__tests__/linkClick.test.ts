@@ -8,9 +8,11 @@ import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { EditorState, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import { Schema } from 'prosemirror-model'
-import { linkClickPlugin, linkClickPluginKey } from '../linkClick'
+import { createPinia, setActivePinia } from 'pinia'
+import { linkClickPlugin, linkClickPluginKey, resolveRelativeLinkPath } from '../linkClick'
 import { SKIP_CONTENT_EMIT } from '../../editor/transactionMeta'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { useDocumentStore } from '@/stores/document'
 
 // jsdom 不实现 scrollIntoView;module-scope 持有 mock 实例,各测试 reset 后再断言。
 const scrollIntoViewMock = vi.fn()
@@ -65,6 +67,8 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = scrollIntoViewMock
   vi.mocked(openUrl).mockReset()
   vi.mocked(openUrl).mockResolvedValue(undefined)
+  vi.mocked(revealItemInDir).mockReset()
+  vi.mocked(revealItemInDir).mockResolvedValue(undefined)
 })
 
 interface Mounted {
@@ -274,6 +278,51 @@ describe('linkClickPlugin', () => {
     expect(event.defaultPrevented).toBe(true)
     await Promise.resolve()
     expect(openUrl).toHaveBeenCalledWith('https://x.com')
+    cleanup()
+  })
+
+  it('resolveRelativeLinkPath resolves relative paths and preserves OS separator style', () => {
+    expect(resolveRelativeLinkPath('docs/RELEASE_NOTES.md', 'C:\\repo\\README.md'))
+      .toBe('C:\\repo\\docs\\RELEASE_NOTES.md')
+    expect(resolveRelativeLinkPath('../README.md#intro', '/repo/docs/guide.md'))
+      .toBe('/repo/README.md')
+    expect(resolveRelativeLinkPath('./a%20b.md', '/repo/README.md'))
+      .toBe('/repo/a b.md')
+    expect(resolveRelativeLinkPath('docs/a.md', null)).toBeNull()
+  })
+
+  it('Ctrl+click on relative .md link opens target in Velo tab', async () => {
+    setActivePinia(createPinia())
+    const docStore = useDocumentStore()
+    docStore.init('')
+    docStore.loadContent('# readme', 'C:\\repo\\README.md')
+    const openSpy = vi.spyOn(docStore, 'openPathInTab').mockResolvedValue(true)
+
+    const { view, cleanup } = mountView(paragraphWithLink('docs/RELEASE_NOTES.md', '更新日志'))
+    const a = view.dom.querySelector('a') as HTMLAnchorElement
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })
+    a.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    await Promise.resolve()
+    expect(openSpy).toHaveBeenCalledWith('C:\\repo\\docs\\RELEASE_NOTES.md')
+    expect(openUrl).not.toHaveBeenCalled()
+    cleanup()
+  })
+
+  it('Ctrl+click on relative non-markdown file reveals it in directory', async () => {
+    setActivePinia(createPinia())
+    const docStore = useDocumentStore()
+    docStore.init('')
+    docStore.loadContent('# readme', '/repo/README.md')
+
+    const { view, cleanup } = mountView(paragraphWithLink('./LICENSE', 'MIT'))
+    const a = view.dom.querySelector('a') as HTMLAnchorElement
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true })
+    a.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+    await Promise.resolve()
+    expect(revealItemInDir).toHaveBeenCalledWith('/repo/LICENSE')
+    expect(openUrl).not.toHaveBeenCalled()
     cleanup()
   })
 })

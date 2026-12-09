@@ -35,6 +35,7 @@ import { codeXmlSvg } from '@/components/icons/widgetIcons'
 import { attachImageErrorFallback } from '../editor/imageErrorPlaceholder'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { htmlSourceEditKey } from '../plugins/htmlSourceEdit'
+import { navigateLink } from '../plugins/linkClick'
 
 // dompurify v3:Config 通过 Parameters<typeof sanitize>[1] 拿,namespace 不再导出
 type PurifyConfig = Parameters<typeof DOMPurify.sanitize>[1]
@@ -132,6 +133,19 @@ function createHtmlBlockView(
     view.dispatch(tr)
   }
 
+  // 拦截块内 <a> 点击：HTML 块走右上角按钮编辑源码，块内链接单击即跳转
+  // （锚点滚动 / 本地 .md 标签页打开 / 外链系统浏览器），并阻止 WebView 原生导航。
+  dom.addEventListener('click', (e) => {
+    const target = e.target as Element | null
+    const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null
+    if (!anchor || !dom.contains(anchor)) return
+    const href = anchor.getAttribute('href')
+    if (!href) return
+    e.preventDefault()
+    e.stopPropagation()
+    navigateLink(view, href)
+  })
+
   showDisplay()
 
   return {
@@ -156,12 +170,25 @@ function createHtmlBlockView(
 /** 行内 HTML NodeView。dom = <span class="velo-html-inline">。 */
 function createHtmlInlineView(
   node: PMNode,
+  view: EditorView,
   proxyDomURL: (url: string) => string,
 ): NodeView {
   const dom = document.createElement('span')
   dom.className = 'velo-html-inline'
   dom.setAttribute('data-type', 'html_inline')
   safeRender(dom, node.attrs.value as string, proxyDomURL)
+  dom.addEventListener('click', (e) => {
+    const target = e.target as Element | null
+    const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null
+    if (!anchor || !dom.contains(anchor)) return
+    const href = anchor.getAttribute('href')
+    if (!href) return
+    e.preventDefault()
+    if (e.ctrlKey || e.metaKey || !view.editable) {
+      e.stopPropagation()
+      navigateLink(view, href)
+    }
+  })
   return {
     dom,
     update: (newNode) => {
@@ -188,7 +215,7 @@ export function createHtmlNodeViewPlugin(opts: HtmlNodeViewOptions): Plugin {
     props: {
       nodeViews: {
         html_block: (node, view, getPos) => createHtmlBlockView(node, view, getPos as () => number, opts.proxyDomURL),
-        html_inline: (node) => createHtmlInlineView(node, opts.proxyDomURL),
+        html_inline: (node, view) => createHtmlInlineView(node, view, opts.proxyDomURL),
       },
     },
   })

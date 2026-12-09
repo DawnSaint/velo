@@ -11,7 +11,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { Node } from 'prosemirror-model'
-import { fromMarkdown, toMarkdown } from '../editor/markdownIO'
+import { fromMarkdown, fromMarkdownWithBaseline, toMarkdown } from '../editor/markdownIO'
 import { schema } from '../editor/schema'
 
 function normalize(s: string): string {
@@ -241,6 +241,59 @@ describe('markdownIO - HTML 节点直接行为', () => {
     const block = doc.firstChild
     expect(block?.type.name).toBe('html_block')
     expect(block?.attrs.value).toBe(md)
+  })
+
+  it('跨空行的纯 HTML 容器合并为单个 html_block 并保 round-trip', () => {
+    const md = [
+      '<div align="center">',
+      '  <img src="logo.png" alt="Logo" width="88" />',
+      '  <h1>Velo</h1>',
+      '  <p><strong>轻量纯粹</strong></p>',
+      '',
+      '  <p>',
+      '    <a href="https://example.com"><img src="a.svg" alt="A" /></a>',
+      '    <img src="b.svg" alt="B" />',
+      '  </p>',
+      '',
+      '  <p>',
+      '    <a href="#a">功能介绍</a> ·',
+      '    <a href="#b">下载安装</a>',
+      '  </p>',
+      '</div>',
+    ].join('\n')
+    const { doc, baseline } = fromMarkdownWithBaseline(md, schema)
+    expect(doc.childCount).toBe(1)
+    expect(doc.firstChild?.type.name).toBe('html_block')
+    expect(doc.firstChild?.attrs.value).toBe(md)
+    expect(toMarkdown(doc).trimEnd()).toBe(md)
+    expect(baseline).not.toBeNull()
+    expect(baseline!.realBlocks).toHaveLength(1)
+    expect(baseline!.realBlocks[0].raw).toBe(md)
+  })
+
+  it('跨多空行的纯 HTML 容器不渗入 <br /> 占位', () => {
+    const md = '<div align="center">\n  <h1>Velo</h1>\n\n\n  <p>sub</p>\n</div>'
+    const doc = fromMarkdown(md, schema)
+    expect(doc.childCount).toBe(1)
+    expect(doc.firstChild?.type.name).toBe('html_block')
+    expect(doc.firstChild?.attrs.value).not.toContain('<br />')
+    expect(doc.firstChild?.attrs.value).toBe(md)
+  })
+
+  it('含 Markdown 块的 <details> 不强行合并，保留内部列表节点', () => {
+    const md = '<details>\n<summary>提示</summary>\n\n- 第一项\n- 第二项\n</details>'
+    const doc = fromMarkdown(md, schema)
+    const types: string[] = []
+    doc.forEach(n => types.push(n.type.name))
+    expect(types).toContain('bullet_list')
+  })
+
+  it('未闭合的 HTML 块不吞并后续独立 HTML 块', () => {
+    const md = '<div>\n  <p>unclosed</p>\n\n<p>next</p>'
+    const doc = fromMarkdown(md, schema)
+    expect(doc.childCount).toBe(2)
+    expect(doc.child(0).type.name).toBe('html_block')
+    expect(doc.child(1).type.name).toBe('html_block')
   })
 
   it('行内 html 区域合并:开标签+文本+闭标签 → 单个完整 html_inline', () => {

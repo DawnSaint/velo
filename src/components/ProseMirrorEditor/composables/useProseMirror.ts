@@ -22,6 +22,7 @@ import { EditorView } from 'prosemirror-view'
 import type { Plugin, Transaction } from 'prosemirror-state'
 import type { Node as PMNode, Schema } from 'prosemirror-model'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
+import { decideOpenFocus } from '../editor/openFocus'
 import { setInitialViewportHint, refreshViewport } from '../nodes/viewportPlugin'
 import { findScrollAncestor } from './scrollUtils'
 
@@ -125,6 +126,7 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
       schema: opts.schema,
       doc,
       plugins: opts.plugins,
+      selection: decideOpenFocus(doc).selection,
     })
 
     const view = new EditorView(container, {
@@ -181,6 +183,7 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
               schema: opts.schema,
               doc: realDoc,
               plugins: opts.plugins,
+              selection: decideOpenFocus(realDoc).selection,
             })
             setInitialViewportHint(null)
             view.updateState(newState)

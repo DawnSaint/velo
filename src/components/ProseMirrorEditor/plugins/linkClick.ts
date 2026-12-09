@@ -30,7 +30,11 @@ import type { EditorView } from 'prosemirror-view'
 import type { MarkType, Node as PMNode, ResolvedPos } from 'prosemirror-model'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import { keymap } from 'prosemirror-keymap'
-import { openUrl } from '@tauri-apps/plugin-opener'
+import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
+import { getActivePinia } from 'pinia'
+import { useDocumentStore } from '@/stores/document'
+import { dirnameSync } from '@/utils/imagePath'
+import { isMarkdownPath } from '@/utils/markdownPath'
 import { fromMarkdown, toMarkdown } from '../editor/markdownIO'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { refreshViewport } from '../nodes/viewportPlugin'
@@ -163,15 +167,10 @@ function handleLinkClick(view: EditorView, event: MouseEvent): boolean {
   const href = anchor.getAttribute('href')
   if (!href) return false
 
-  // Ctrl/Cmd + 点击 → 跳转(阅读模式下也保留:文档内锚点滚动 / 外部 URL 系统浏览器)
+  // Ctrl/Cmd + 点击 → 跳转(阅读模式下也保留:文档内锚点 / 本地文件 / 外部 URL)
   if (event.ctrlKey || event.metaKey) {
     event.preventDefault()
-    if (href.startsWith('#')) {
-      scrollToAnchor(view, href.slice(1))
-    }
-    else {
-      void openExternal(href)
-    }
+    navigateLink(view, href)
     return true
   }
 
@@ -421,6 +420,102 @@ function scrollToAnchor(view: EditorView, rawId: string): void {
   }
 }
 
+const EXTERNAL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/
+const WINDOWS_DRIVE_RE = /^[a-zA-Z]:[\\/]/
+
+function isExternalUrl(href: string): boolean {
+  return EXTERNAL_SCHEME_RE.test(href) && !WINDOWS_DRIVE_RE.test(href)
+}
+
+/**
+ * 把相对 / 本地路径 href 基于当前文档路径解析为规范化绝对路径。
+ * 保留 currentFilePath 的路径分隔符风格（Windows `\` / POSIX `/`），
+ * 使 documentStore.findTabByPath 精确复用已打开标签。
+ */
+export function resolveRelativeLinkPath(
+  href: string,
+  currentFilePath: string | null,
+): string | null {
+  const rawPath = href.split(/[?#]/, 1)[0]
+  if (!rawPath) return null
+
+  let decoded = rawPath
+  try {
+    decoded = decodeURIComponent(rawPath)
+  }
+  catch {
+    /* 保留原值 */
+  }
+
+  const normalized = decoded.replace(/\\/g, '/')
+  const isAbs = normalized.startsWith('/') || /^[a-zA-Z]:\//.test(normalized)
+  let combined: string
+  if (isAbs) {
+    combined = normalized
+  }
+  else {
+    if (!currentFilePath) return null
+    const baseDir = dirnameSync(currentFilePath).replace(/\\/g, '/')
+    combined = baseDir ? `${baseDir}/${normalized}` : normalized
+  }
+
+  let prefix = ''
+  let rest = combined
+  const driveMatch = /^[a-zA-Z]:/.exec(rest)
+  if (driveMatch) {
+    prefix = driveMatch[0]
+    rest = rest.slice(prefix.length)
+  }
+  const hasLeadingSlash = rest.startsWith('/')
+  const segments: string[] = []
+  for (const part of rest.split('/')) {
+    if (!part || part === '.') continue
+    if (part === '..') {
+      if (segments.length > 0) segments.pop()
+    }
+    else {
+      segments.push(part)
+    }
+  }
+
+  const joined = `${prefix}${hasLeadingSlash ? '/' : ''}${segments.join('/')}`
+  return currentFilePath?.includes('\\') ? joined.replace(/\//g, '\\') : joined
+}
+
+/**
+ * 统一链接跳转入口（Markdown 链接 Ctrl/Cmd+点击 与 HtmlNodeView 内 <a> 点击共用）：
+ *  - `#anchor` → 文档内标题平滑滚动
+ *  - 外链（http/https/mailto 等）→ 系统浏览器 openUrl
+ *  - 本地 Markdown 文件 → Velo 标签页打开（openPathInTab）
+ *  - 其他本地文件（如 LICENSE）→ 系统文件管理器定位（revealItemInDir）
+ */
+export function navigateLink(view: EditorView, href: string): void {
+  const trimmed = href.trim()
+  if (!trimmed) return
+
+  if (trimmed.startsWith('#')) {
+    scrollToAnchor(view, trimmed.slice(1))
+    return
+  }
+
+  if (isExternalUrl(trimmed)) {
+    void openExternal(trimmed)
+    return
+  }
+
+  if (!getActivePinia()) return
+  const docStore = useDocumentStore()
+  const resolved = resolveRelativeLinkPath(trimmed, docStore.currentFilePath)
+  if (!resolved) return
+
+  if (isMarkdownPath(resolved)) {
+    void docStore.openPathInTab(resolved)
+  }
+  else {
+    void revealLocalFile(resolved)
+  }
+}
+
 /** 调系统浏览器打开外部 URL;失败仅 console.warn,不抛。 */
 async function openExternal(url: string): Promise<void> {
   try {
@@ -428,6 +523,16 @@ async function openExternal(url: string): Promise<void> {
   }
   catch (e) {
     console.warn('[linkClick] failed to open', url, e)
+  }
+}
+
+/** 在系统文件管理器中定位非 Markdown 本地文件;失败仅 console.warn,不抛。 */
+async function revealLocalFile(path: string): Promise<void> {
+  try {
+    await revealItemInDir(path)
+  }
+  catch (e) {
+    console.warn('[linkClick] failed to reveal', path, e)
   }
 }
 

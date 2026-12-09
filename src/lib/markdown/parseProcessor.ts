@@ -19,6 +19,7 @@ import { remarkCjkEmphasis } from '@/lib/markdown/plugins/remarkCjkEmphasis'
 import { remarkSupSub } from '@/lib/markdown/plugins/remarkSupSub'
 import { remarkEmoji } from '@/lib/markdown/plugins/remarkEmoji'
 import { remarkTrackEscapes } from '@/lib/markdown/plugins/remarkTrackEscapes'
+import { remarkMergeHtmlBlocks } from '@/lib/markdown/plugins/remarkMergeHtmlBlocks'
 import remarkFrontmatter from 'remark-frontmatter'
 
 /**
@@ -73,4 +74,5 @@ export function createParseProcessor() {
     .use(remarkCjkEmphasis)
     .use(remarkEmoji)
     .use(remarkFrontmatter, ['yaml', 'toml'])
+    .use(remarkMergeHtmlBlocks)
 }

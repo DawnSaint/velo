@@ -74,7 +74,7 @@
 ```
 remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → remarkSupSub
 → remarkGfm(singleTilde:false) → strictMath → alert → highlight
-→ underline → cjkEmphasis → emoji → frontmatter(['yaml','toml'])
+→ underline → cjkEmphasis → emoji → frontmatter(['yaml','toml']) → mergeHtmlBlocks
 ```
 
 `preprocessSource(md)`（同文件）先跑两个改写源文本的 wrapper（URL 空格 → `%20`、多空行 → `<br />`）。**mdast 的 `position.offset` 相对改写后的字符串**，凡用 offset 回查源文本的地方都要喂这份字符串。
@@ -125,6 +125,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **图片段落尾随空行**：image 是 inline atom 但 `display:block`，作为段落末子时 PM 补 `<br class="ProseMirror-trailingBreak">` 撑出空行，用 scoped 兄弟选择器隐藏（`_editor-image.scss`）。
 - **`img.ProseMirror-separator` 必须保 `display: inline`（且不加 `!important`）**：未引入官方 `prosemirror.css` 时，Tailwind v4 Preflight 的 `img { display: block }` 会把 PM 在行末 `contenteditable="false"` 行内 atom 节点（如 `<kbd>` / `emoji`）后注入的 `ProseMirror-separator` 变成块级，把 `ProseMirror-trailingBreak` 挤到下一行形成视觉假换行。`_editor-base.scss` 以无 `!important` 的 unlayered 规则覆盖 Preflight，同时让 `_editor-code` / `_editor-image` / `_editor-fold` 的高特异性覆盖继续生效。
 - **HTML img 两级分流**：独立 `<img>` → `image({htmlSource:true, htmlAttrs})`；嵌套 `<img>` → `html_block` 渲染层代理（`nodes/HtmlNodeView.ts` 用 DOMPurify sanitize 后 innerHTML）。
+- **HTML 透传块跨空行合并与样式隔离**：CommonMark Type 6 HTML 块遇空行提前结束，会拆断 `<div align="center">...\n\n<p>...</p>\n</div>` 类容器，导致每个 `html_block` 单独 sanitize 后提前闭合标签、`align="center"` 失效；`remarkMergeHtmlBlocks` 在全部中间节点为纯 `html`（含 `<br />` 占位）且后续块把未闭合标签栈归零时合并并保留首尾 position（含 Markdown 块的 `<details>` 或未闭合标签不动）。渲染层 `_editor-html-blocks.scss` 为 `.velo-html-block` / `.velo-html-inline` 重置 `white-space: normal`（抵消 `.ProseMirror` 的 `break-spaces` 防止 HTML 源码换行被渲染为空白/强制折行）与 `img { display: inline-block; vertical-align: middle }`（抵消 Tailwind Preflight 的 `img { display: block }` 防止并排 badge 竖排）。块内 `<a>` 点击因 `stopEvent: () => true` 不会冒泡到 `linkClickPlugin`，由 `HtmlNodeView` 直接拦截并复用 `linkClick.ts` 的 `navigateLink`（`#anchor` 滚动、外链 `openUrl`、相对/本地 `.md` 解析当前文档目录后走 `documentStore.openPathInTab`、其他本地文件走 `revealItemInDir`）。
 - **`math_block` 同样去 atom**：改 `content:'text*'` + contentDOM，`renderKatex` 只写 display 层（`contenteditable=false`），await 后判 `isConnected` 再写入。
 
 ### 代码块与 shiki
