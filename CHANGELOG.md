@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.1](https://github.com/DawnSaint/velo/compare/v0.8.0...v0.8.1) (2026-12-09)
+
+
+### Features
+
+* **editor:** add slash command quick-insert menu ([35a62a9](https://github.com/DawnSaint/velo/commit/35a62a9af53c5050a5e5a2d7e7aa3166a359ed17))
+* **editor:** improve inline mark shortcuts and intercept webview hotkeys ([66863c6](https://github.com/DawnSaint/velo/commit/66863c61c1af7b30462a2bbed6c958883ec64de0))
+* **editor:** keep inline formatting in source-edit mode and fix code-inside-link ([102c925](https://github.com/DawnSaint/velo/commit/102c9255cfd5e0078ce0e477a069c922d9403c98))
+* **export:** render structured HTML blocks as native vector PDF and fix HTML export assets ([47a3801](https://github.com/DawnSaint/velo/commit/47a3801cbab63a97277cd3701bee17e76af8c45f))
+* **ui:** add editor scroll edge fade and remove status capsule cursor readout ([da363ff](https://github.com/DawnSaint/velo/commit/da363ffd87cd66bf8667cbcd36d240d0c0320607))
+
+
+### Bug Fixes
+
+* **editor:** fix HTML block rendering, link navigation and initial selection ([3d0e91c](https://github.com/DawnSaint/velo/commit/3d0e91c7c0ecfaf2c6a4117e4702da17a465d704))
+
 ## [0.8.0](https://github.com/DawnSaint/velo/compare/v0.7.17...v0.8.0) (2026-12-08)
 
 
