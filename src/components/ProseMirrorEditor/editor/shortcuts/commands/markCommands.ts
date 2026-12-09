@@ -100,7 +100,7 @@ function findPhraseRangeAtCursor(
   const leftWord = left != null && left.cat !== 'other'
   const rightWord = right != null && right.cat !== 'other'
 
-  let seedIdx = -1
+  let seedIdx
   if (leftWord) seedIdx = relCursor - 1
   else if (rightWord) seedIdx = relCursor
   else return null

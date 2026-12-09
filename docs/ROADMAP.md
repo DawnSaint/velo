@@ -13,18 +13,6 @@
 
 
 
-## v0.8.1 — 斜杠功能速览
-
-- [x] **斜杠命令 / 功能速览（`/` 快捷插入）** `#slash-command` `P1` `M`
-  - **触发与交互**（参考飞书实现，借鉴 `emojiSuggest` 的状态推导与光标定位范式）：在空段落行首输入 `/` 时激活（代码块、公式块、HTML 块、Front Matter 及源码编辑 session 内不触发）；`/` 后展示浅灰行内占位提示（如 `输入关键词`），继续键入支持中文名、英文名、常用别名及 Markdown 符号（如 `h2`、`code`、`table`、`todo`、`$$`、`---`）实时过滤；支持 `↑`/`↓` 切换、`Enter` 提交、`Escape` / 退格删 `/` / 外部点击关闭，提交时清除 `/query` 并原地转换或插入对应结构
-  - **分组与快捷插入项**（覆盖飞书常用项与 Velo 原生扩展语法）：
-    - **基础**：一级～六级标题（H1–H6）、有序列表、无序列表、代码块、引用、分隔线、链接
-    - **常用 / 富内容**：任务列表、图片（进入图片源码编辑态）、表格（衔接现有 `TableSizePicker`）、数学公式块（`$$`）、Mermaid 图表（插入后自动展开源码并聚焦）、警告框 / Callout（Note）、目录（`[TOC]`）、脚注
-  - **图标方案（`@lucide/vue` + 自绘 SVG）**：浮层优先采用 PM 插件状态驱动的 Vue 组件（同 `EditorContextMenu.vue` 范式）直接复用已安装的 `@lucide/vue`（如 `ListOrdered`、`List`、`SquareCheck`、`Braces`、`Quote`、`Link2`、`Image`、`Table`、`Sigma`、`Info`、`ListTree`、`Bookmark`）；对 Lucide 缺失或视觉辨识度不足的项（如飞书风格 `H1`–`H6`、虚线分隔线、Mermaid 图表）补充统一 `viewBox` 与线宽的轻量自绘 SVG，并按类别配语义色（通过 design tokens 适配明暗双主题）
-  - **架构接入**：新增 `slashCommand` 插件并在 `plugins/order.ts` 注册到 Suggest 段（与 `codeBlockLangSuggest` / `emojiSuggest` 并列），命令执行尽量复用 `editor/shortcuts/commands/` 既有块转换与插表逻辑
-
-
-
 ## P3 — 远期方向
 
 
