@@ -43,6 +43,8 @@ export function useWorkspaceSearch(opts: {
   const workspaceSearchReplaceStatus = ref<string>('')
   // 替换 / 全部替换后触发 panel 重跑搜索的计数器
   const workspaceSearchRerunToken = ref(0)
+  // Ctrl+Shift+H 触发 panel 展开替换行并聚焦的信号计数器
+  const workspaceSearchOpenReplaceToken = ref(0)
 
   function openWorkspaceSearch() {
     if (!workspaceStore.activeRoot) return
@@ -63,6 +65,17 @@ export function useWorkspaceSearch(opts: {
     nextTick(() => {
       document.querySelector<HTMLInputElement>('[data-testid="workspace-search-input"]')?.focus()
     })
+  }
+
+  function openWorkspaceReplace() {
+    if (!workspaceStore.activeRoot) return
+    const sel = opts.currentSelectionText()
+    if (sel) workspaceSearchInitialQuery.value = sel
+    opts.quickCommandOpen.value = false
+    if (opts.leftPanelView.value !== 'sidebar' || workspaceStore.sidebarTab !== 'search') {
+      opts.showSidebarTab('search')
+    }
+    workspaceSearchOpenReplaceToken.value++
   }
 
   // FindReplace 内的 Ctrl+Shift+F / Ctrl+H 不走 App.vue 的 onKeydown(capture 阶段
@@ -215,7 +228,9 @@ export function useWorkspaceSearch(opts: {
     workspaceSearchScopeDir,
     workspaceSearchReplaceStatus,
     workspaceSearchRerunToken,
+    workspaceSearchOpenReplaceToken,
     openWorkspaceSearch,
+    openWorkspaceReplace,
     openGlobalSearchFromFind,
     openWorkspaceSearchResult,
     onSearchInFolder,

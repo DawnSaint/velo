@@ -12,7 +12,7 @@
 //    insertHr 函数保留在 blockCommands.ts,重新启用只需在这里加 1 行 registerShortcut。
 
 import { registerShortcut } from './registry'
-import { toggleMarkWithWrap } from './commands/markCommands'
+import { toggleMarkWithWrap, clearInlineFormat } from './commands/markCommands'
 import { setHeading, setParagraph, promoteHeading, demoteHeading } from './commands/blockCommands'
 import { wrapInBulletList, wrapInOrderedList, wrapInBlockquote, wrapInCodeBlock } from './commands/listCommands'
 import { cmdFormatCJKDocument } from './commands/cjkCommands'
@@ -27,7 +27,7 @@ import {
   cmdMoveColumn,
 } from './commands/tableCommands'
 import { triggerTableSizePicker } from '../tableEditor'
-import { triggerLinkEdit } from './commands/linkCommands'
+import { triggerLinkEdit, triggerImageInsert } from './commands/linkCommands'
 import { schema } from '../schema'
 
 // ============================================================
@@ -49,14 +49,14 @@ registerShortcut({
 })
 
 registerShortcut({
-  key: 'Mod-Shift-s',
+  key: 'Mod-Shift-x',
   command: toggleMarkWithWrap(schema.marks.strike_through, '~~'),
   label: '删除线',
   group: 'text',
 })
 
 registerShortcut({
-  key: 'Mod-h',
+  key: 'Mod-Alt-h',
   command: toggleMarkWithWrap(schema.marks.highlight, '=='),
   label: '高亮',
   group: 'text',
@@ -70,9 +70,23 @@ registerShortcut({
 })
 
 registerShortcut({
-  key: 'Mod-.',
+  key: 'Mod-Alt-.',
   command: toggleMarkWithWrap(schema.marks.superscript, '^'),
   label: '上标',
+  group: 'text',
+})
+
+registerShortcut({
+  key: 'Mod-Alt-,',
+  command: toggleMarkWithWrap(schema.marks.subscript, '~'),
+  label: '下标',
+  group: 'text',
+})
+
+registerShortcut({
+  key: 'Mod-\\',
+  command: clearInlineFormat,
+  label: '清除格式',
   group: 'text',
 })
 
@@ -80,6 +94,13 @@ registerShortcut({
   key: 'Mod-k',
   command: triggerLinkEdit,
   label: '链接',
+  group: 'text',
+})
+
+registerShortcut({
+  key: 'Mod-Shift-i',
+  command: triggerImageInsert,
+  label: '插入图片',
   group: 'text',
 })
 

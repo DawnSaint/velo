@@ -28,7 +28,7 @@ import {
   _resetShortcutRegistry,
   type ShortcutCommand,
 } from '../editor/shortcuts/registry'
-import { toggleMarkWithWrap, isMarkActive } from '../editor/shortcuts/commands/markCommands'
+import { toggleMarkWithWrap, isMarkActive, clearInlineFormat } from '../editor/shortcuts/commands/markCommands'
 import { setHeading, setParagraph, insertHr, promoteHeading } from '../editor/shortcuts/commands/blockCommands'
 import { fromMarkdown, toMarkdown } from '../editor/markdownIO'
 import { wrapInBulletList, wrapInBlockquote, wrapInCodeBlock } from '../editor/shortcuts/commands/listCommands'
@@ -50,7 +50,8 @@ import {
 import { buildMarkdownTable } from '@/components/editor/tableInsert'
 import { CellSelection } from 'prosemirror-tables'
 import { createTableResizeCursorPlugin } from '../plugins/tableResizeCursor'
-import { triggerLinkEdit } from '../editor/shortcuts/commands/linkCommands'
+import { triggerLinkEdit, triggerImageInsert } from '../editor/shortcuts/commands/linkCommands'
+import { createImageEditPlugin, imageEditKey } from '../image/imageEditPlugin'
 
 function mountView(blocks: ReturnType<typeof schema.node>[] = [schema.node('paragraph')], plugins: Plugin[] = [linkClickPlugin, syntaxAutoFormatPlugin]): {
   view: EditorView
@@ -128,22 +129,99 @@ describe('shortcuts: toggleMarkWithWrap', () => {
     cleanup()
   })
 
-  it('选区空 + 未在 mark 内 → 插 `****` + 光标居中 + setStoredMark', () => {
+  it('选区空 + 空白处未在 mark 内 → 插 `****` + 光标居中 + setStoredMark', () => {
     const { view, cleanup } = mountView([
-      schema.node('paragraph', null, [schema.text('hi')]),
+      schema.node('paragraph', null, [schema.text('hi ')]),
     ])
-    // selection at pos 3 (end of paragraph)
+    // selection at pos 4 (after trailing space)
     const cmd = toggleMarkWithWrap(schema.marks.strong, '**')
     cmd(view.state, view.dispatch)
-    expect(view.state.doc.textContent).toBe('hi****')
-    // 光标在 `hi****` 中间(pos 5)
-    expect(view.state.selection.from).toBe(5)
+    expect(view.state.doc.textContent).toBe('hi ****')
+    // 光标在 `hi ****` 中间(pos 6)
+    expect(view.state.selection.from).toBe(6)
     // storedMarks 包含 strong
     expect(view.state.storedMarks?.some(m => m.type.name === 'strong')).toBe(true)
     cleanup()
   })
 
-  it('选区空 + 已在 strong mark 内 → removeStoredMark', () => {
+  it('选区空 + 光标在英文单词内 → 自动对整个单词加粗(Typora 风格)', () => {
+    const { view, cleanup } = mountView([
+      schema.node('paragraph', null, [schema.text('hello world, test')]),
+    ])
+    // 光标在 'wo|rld' (pos 9)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 9)))
+    const cmd = toggleMarkWithWrap(schema.marks.strong, '**')
+    cmd(view.state, view.dispatch)
+    expect(toMarkdown(view.state.doc).trim()).toBe('hello **world**, test')
+    // 再按一次撤销加粗
+    cmd(view.state, view.dispatch)
+    expect(toMarkdown(view.state.doc).trim()).toBe('hello world, test')
+    cleanup()
+  })
+
+  it('选区空 + 中英文分界与标点边界 → 仅对光标所在短句/词应用格式', () => {
+    const { view, cleanup } = mountView([
+      schema.node('paragraph', null, [schema.text('今天学习Velo编辑器，明天休息。')]),
+    ])
+    const bold = toggleMarkWithWrap(schema.marks.strong, '**')
+    // 光标在 '今天|学习Velo...' (pos 3) → 加粗 '今天学习'
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)))
+    bold(view.state, view.dispatch)
+    expect(toMarkdown(view.state.doc).trim()).toBe('**今天学习**Velo编辑器，明天休息。')
+
+    // 光标在 '...Ve|lo...' (pos 7) → 用斜体仅标记 'Velo'(中英文分界不吞中文)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 7)))
+    toggleMarkWithWrap(schema.marks.emphasis, '*')(view.state, view.dispatch)
+    expect(toMarkdown(view.state.doc).trim()).toBe('**今天学习***Velo*编辑器，明天休息。')
+
+    // 光标在 '...，明|天休息。' (pos 14) → 用高亮标记 '明天休息'(不吞标点)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 14)))
+    toggleMarkWithWrap(schema.marks.highlight, '==')(view.state, view.dispatch)
+    expect(toMarkdown(view.state.doc).trim()).toBe('**今天学习***Velo*编辑器，==明天休息==。')
+    cleanup()
+  })
+
+  it('选区空 + 英文缩写 don\'t 保持整词、引号不吞入', () => {
+    const { view, cleanup } = mountView([
+      schema.node('paragraph', null, [schema.text('don\'t \'stop\'')]),
+    ])
+    const bold = toggleMarkWithWrap(schema.marks.strong, '**')
+    // 光标在 "do|n't" (pos 3)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)))
+    bold(view.state, view.dispatch)
+    // 光标在 "'st|op'" (pos 10)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)))
+    bold(view.state, view.dispatch)
+    expect(toMarkdown(view.state.doc).trim()).toBe('**don\'t** \'**stop**\'')
+    cleanup()
+  })
+
+  it('选区空 + 光标紧贴词左边界 hello |world 连续按两次可开可关', () => {
+    const { view, cleanup } = mountView([
+      schema.node('paragraph', null, [schema.text('hello world')]),
+    ])
+    // 光标在 'hello |world' (pos 7)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 7)))
+    const bold = toggleMarkWithWrap(schema.marks.strong, '**')
+    bold(view.state, view.dispatch)
+    expect(toMarkdown(view.state.doc).trim()).toBe('hello **world**')
+    bold(view.state, view.dispatch)
+    expect(toMarkdown(view.state.doc).trim()).toBe('hello world')
+    cleanup()
+  })
+
+  it('选区空 + 标点末尾你好，| → 插包裹符而非吞标点', () => {
+    const { view, cleanup } = mountView([
+      schema.node('paragraph', null, [schema.text('你好，')]),
+    ])
+    const bold = toggleMarkWithWrap(schema.marks.strong, '**')
+    bold(view.state, view.dispatch)
+    expect(view.state.doc.textContent).toBe('你好，****')
+    expect(view.state.selection.from).toBe(6)
+    cleanup()
+  })
+
+  it('选区空 + 已在 strong mark 内 → 剥除 strong mark 并 removeStoredMark', () => {
     const { view, cleanup } = mountView([
       schema.node('paragraph', null, [schema.text('bold', [schema.marks.strong.create()])]),
     ])
@@ -152,9 +230,23 @@ describe('shortcuts: toggleMarkWithWrap', () => {
     expect(isMarkActive(view.state, schema.marks.strong)).toBe(true)
     const cmd = toggleMarkWithWrap(schema.marks.strong, '**')
     cmd(view.state, view.dispatch)
-    // 文档未变化(removeStoredMark 不改 doc)
+    // 文本保留,但 strong mark 已被剥除
     expect(view.state.doc.textContent).toBe('bold')
+    expect(isMarkActive(view.state, schema.marks.strong)).toBe(false)
     // storedMarks 中 strong 被移除
+    expect(view.state.storedMarks?.some(m => m.type.name === 'strong') ?? false).toBe(false)
+    cleanup()
+  })
+
+  it('选区空连续按两次 Ctrl-B(空白处)→ 插入 `****` 后再干净移除', () => {
+    const { view, cleanup } = mountView([
+      schema.node('paragraph', null, [schema.text('hi ')]),
+    ])
+    const cmd = toggleMarkWithWrap(schema.marks.strong, '**')
+    cmd(view.state, view.dispatch)
+    expect(view.state.doc.textContent).toBe('hi ****')
+    cmd(view.state, view.dispatch)
+    expect(view.state.doc.textContent).toBe('hi ')
     expect(view.state.storedMarks?.some(m => m.type.name === 'strong') ?? false).toBe(false)
     cleanup()
   })
@@ -221,6 +313,48 @@ describe('shortcuts: toggleMarkWithWrap', () => {
     expect(view.state.doc.textContent).toBe('hi')
     // storedMarks 有 link
     expect(view.state.storedMarks?.some(m => m.type.name === 'link')).toBe(true)
+    cleanup()
+  })
+
+  it('clearInlineFormat(Ctrl+\\): 选区非空清除全部行内格式', () => {
+    const { view, cleanup } = mountView([
+      schema.node('paragraph', null, [
+        schema.text('styled', [schema.marks.strong.create(), schema.marks.emphasis.create()]),
+        schema.text(' plain'),
+      ]),
+    ])
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 7)))
+    expect(clearInlineFormat(view.state, view.dispatch)).toBe(true)
+    expect(toMarkdown(view.state.doc).trim()).toBe('styled plain')
+    cleanup()
+  })
+
+  it('clearInlineFormat(Ctrl+\\): 空选区落在嵌套格式内 → 剥除整段全部格式', () => {
+    const { view, cleanup } = mountView([
+      schema.node('paragraph', null, [
+        schema.text('a '),
+        schema.text('bolditalic', [schema.marks.strong.create(), schema.marks.emphasis.create()]),
+        schema.text(' b'),
+      ]),
+    ])
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 5)))
+    expect(clearInlineFormat(view.state, view.dispatch)).toBe(true)
+    expect(toMarkdown(view.state.doc).trim()).toBe('a bolditalic b')
+    cleanup()
+  })
+
+  it('triggerImageInsert(Ctrl+Shift+I): 插入图片源码并选中 url 启动 imageEdit session', () => {
+    const { view, cleanup } = mountView(
+      [schema.node('paragraph', null, [schema.text('pic')])],
+      [createImageEditPlugin({ proxyDomURL: src => src }), syntaxAutoFormatPlugin],
+    )
+    // 选中 'pic'
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, 4)))
+    expect(triggerImageInsert(view.state, view.dispatch)).toBe(true)
+    expect(view.state.doc.textContent).toBe('![pic](url)')
+    expect(imageEditKey.getState(view.state)?.session).not.toBeNull()
+    const { from, to } = view.state.selection
+    expect(view.state.doc.textBetween(from, to)).toBe('url')
     cleanup()
   })
 })

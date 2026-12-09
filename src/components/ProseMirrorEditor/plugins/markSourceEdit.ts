@@ -119,14 +119,11 @@ function inOtherEditSession(state: EditorState, pos: number): boolean {
  *  坑(inclusive 左边界):char [p,p+1] 带 mark 当且仅当 resolve(p+1).marks() 含 mark ——
  *  故向前扫判 resolve(start).marks()(char 末位置),不是 resolve(start-1)(char 首
  *  位置,左边界不含 mark 会漏第一字符)。 */
-function findMarkRange(state: EditorState, mark: Mark, pos: number): [number, number] {
+export function findMarkRange(state: EditorState, mark: Mark, pos: number): [number, number] {
   const doc = state.doc
-  const max = doc.content.size
-  // 左扫到块首内联起点为止。resolve(块首).marks() 在 nodeBefore 为空时会回退取
-  // nodeAfter 的 marks(含本 mark),若用 start>0 会误判"块首前一格仍被覆盖"→ start
-  // 越过块开 token 落到块外(pos 0),随后 delete(0, markEnd) 跨块开 token 删,结构碎裂。
-  // (行首 mark 专属 bug:行内 mark 因 nodeBefore 存在且不带 mark,会在边界处正常 break。)
-  const blockStart = doc.resolve(pos).start(doc.resolve(pos).depth)
+  const $pos = doc.resolve(pos)
+  const blockStart = $pos.start($pos.depth)
+  const blockEnd = $pos.end($pos.depth)
   let start = pos
   while (start > blockStart) {
     const m = doc.resolve(start).marks()
@@ -134,7 +131,7 @@ function findMarkRange(state: EditorState, mark: Mark, pos: number): [number, nu
     start--
   }
   let end = pos
-  while (end < max) {
+  while (end < blockEnd) {
     const m = doc.resolve(end + 1).marks()
     if (!m.some(x => x.eq(mark))) break
     end++
@@ -146,7 +143,7 @@ function findMarkRange(state: EditorState, mark: Mark, pos: number): [number, nu
  *  否则只换内层 mark 会丢外层 mark。仅判 resolve(head).marks()(内部 + inclusive
  *  右边界);左边界(head===markStart,resolve 不含 mark)不进 session ——
  *  typing 在左边界本就不继承(inclusive 左边界),无需 session。 */
-function pickOutermostTargetMark(state: EditorState, pos: number): { mark: Mark, start: number, end: number } | null {
+export function pickOutermostTargetMark(state: EditorState, pos: number): { mark: Mark, start: number, end: number } | null {
   const $pos = state.doc.resolve(pos)
   const candidates: Mark[] = []
   for (const m of $pos.marks()) {
@@ -167,7 +164,7 @@ function pickOutermostTargetMark(state: EditorState, pos: number): { mark: Mark,
 /** 把 [from, to] 范围的 inline nodes 拼成 markdown 源码,保留每个 mark 的精确分隔符
  *  (读 attrs.marker)。不走 toMarkdown —— 它把 emphasis 恒输出 `_`、strong 恒 `**`。
  *  按 OPEN_ORDER(外→内)在 mark 转换处插开分隔符,CLOSE_ORDER(内→外)插闭分隔符。 */
-function buildMarkSource(doc: PMNode, from: number, to: number): string {
+export function buildMarkSource(doc: PMNode, from: number, to: number): string {
   const nodes: PMNode[] = []
   doc.nodesBetween(from, to, (n) => {
     if (n.isInline) nodes.push(n)

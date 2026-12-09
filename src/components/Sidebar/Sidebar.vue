@@ -35,6 +35,8 @@ defineProps<{
   workspaceSearchReplaceStatus?: string
   /** 替换 / scope 变化等"需要重跑搜索"信号 —— 每次自增触发 panel scheduleSearch */
   workspaceSearchRerunToken?: number
+  /** Ctrl+Shift+H 触发 panel 展开替换行并聚焦信号 */
+  workspaceSearchOpenReplaceToken?: number
 }>()
 
 const emit = defineEmits<{
@@ -212,6 +214,7 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
         :scope-dir="workspaceSearchScopeDir"
         :replace-status="workspaceSearchReplaceStatus"
         :rerun-token="workspaceSearchRerunToken"
+        :open-replace-token="workspaceSearchOpenReplaceToken"
         @update:open="onSearchClose"
         @open-result="onSearchOpenResult"
         @clear-scope="onSearchClearScope"

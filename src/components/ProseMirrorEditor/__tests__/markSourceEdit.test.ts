@@ -227,21 +227,236 @@ describe('mark 源码编辑 session', () => {
     view.destroy()
   })
 
-  it('session 内 Ctrl-B 不插 ****(forceStoredMarkOnly)', async () => {
+  it('session 内 Ctrl-B 剥除粗体回到正常文本并关闭 session', async () => {
     const view = makeView([
       schema.text('See '),
       schema.text('bold', [schema.marks.strong.create({ marker: '*' })]),
       schema.text(' tail'),
     ])
-    await enterAt(view, 9)
-    const before = getTextContent(view.state.doc)
-    // 空选区 + session 内 → 只 setStoredMark,不插包裹符
+    // 光标落到 'bo|ld' 中间(doc pos 7 = 'See '(4) + 1 + 2)
+    await enterAt(view, 7)
+    expect(getTextContent(view.state.doc)).toBe('See **bold** tail')
     toggleMarkWithWrap(schema.marks.strong, '**', '**')(
       view.state,
       (tr) => view.dispatch(tr),
     )
-    expect(getTextContent(view.state.doc)).toBe(before) // 无 `****` 插入
-    expect(view.state.storedMarks?.some(m => m.type.name === 'strong')).toBe(true)
+    expect(getTextContent(view.state.doc)).toBe('See bold tail')
+    expect(findMarkNode(view.state.doc, 'strong')).toBeNull()
+    expect(markSourceEditKey.getState(view.state)?.session).toBeNull()
+    // 光标保持在 'bo|ld' (pos 7)
+    expect(view.state.selection.from).toBe(7)
+    view.destroy()
+  })
+
+  it('session 内斜体/删除线/高亮/下划线/上标快捷键均可剥除格式回到正常文本', async () => {
+    const cases = [
+      { mark: schema.marks.emphasis.create({ marker: '*' }), open: '*', close: '*' },
+      { mark: schema.marks.emphasis.create({ marker: '_' }), open: '*', close: '*' },
+      { mark: schema.marks.strong.create({ marker: '_' }), open: '**', close: '**' },
+      { mark: schema.marks.strike_through.create(), open: '~~', close: '~~' },
+      { mark: schema.marks.highlight.create(), open: '==', close: '==' },
+      { mark: schema.marks.underline.create(), open: '<u>', close: '</u>' },
+      { mark: schema.marks.superscript.create(), open: '^', close: '^' },
+    ]
+    for (const c of cases) {
+      const view = makeView([
+        schema.text('a '),
+        schema.text('word', [c.mark]),
+        schema.text(' b'),
+      ])
+      await enterAt(view, 5) // 'wo|rd'
+      expect(markSourceEditKey.getState(view.state)?.session).not.toBeNull()
+      toggleMarkWithWrap(c.mark.type, c.open, c.close)(
+        view.state,
+        (tr) => view.dispatch(tr),
+      )
+      expect(getTextContent(view.state.doc)).toBe('a word b')
+      expect(findMarkNode(view.state.doc, c.mark.type.name)).toBeNull()
+      expect(markSourceEditKey.getState(view.state)?.session).toBeNull()
+      expect(view.state.selection.from).toBe(5)
+      view.destroy()
+    }
+  })
+
+  it('session 内嵌套 mark: **_word_** 按 Ctrl-B 仅去粗体并保留 _word_ 与光标', async () => {
+    const view = makeView([
+      schema.text('word', [
+        schema.marks.strong.create({ marker: '*' }),
+        schema.marks.emphasis.create({ marker: '_' }),
+      ]),
+    ])
+    await enterAt(view, 3)
+    expect(getTextContent(view.state.doc)).toBe('**_word_**')
+    // 光标放在 '**_wo|rd_**' (pos 1 + 5 = 6)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 6)))
+    toggleMarkWithWrap(schema.marks.strong, '**', '**')(
+      view.state,
+      (tr) => view.dispatch(tr),
+    )
+    expect(getTextContent(view.state.doc)).toBe('_word_')
+    expect(markSourceEditKey.getState(view.state)?.session).not.toBeNull()
+    // 光标在 '_wo|rd_' (1 + 1 + 2 = 4)
+    expect(view.state.selection.from).toBe(4)
+
+    // 再按 Ctrl-I 剥除斜体 → 普通文本
+    toggleMarkWithWrap(schema.marks.emphasis, '*', '*')(
+      view.state,
+      (tr) => view.dispatch(tr),
+    )
+    expect(getTextContent(view.state.doc)).toBe('word')
+    expect(markSourceEditKey.getState(view.state)?.session).toBeNull()
+    expect(view.state.selection.from).toBe(3)
+    view.destroy()
+  })
+
+  it('session 内嵌套 **bold *italic***: 在 italic 内按 Ctrl-I 去斜体 / 按 Ctrl-B 去粗体', async () => {
+    const view = makeView([
+      schema.text('bold ', [schema.marks.strong.create({ marker: '*' })]),
+      schema.text('italic', [
+        schema.marks.strong.create({ marker: '*' }),
+        schema.marks.emphasis.create({ marker: '*' }),
+      ]),
+    ])
+    // 光标落到 'ita|lic' (1 + 5 + 3 = 9)
+    await enterAt(view, 9)
+    expect(getTextContent(view.state.doc)).toBe('**bold *italic***')
+    toggleMarkWithWrap(schema.marks.emphasis, '*', '*')(
+      view.state,
+      (tr) => view.dispatch(tr),
+    )
+    expect(getTextContent(view.state.doc)).toBe('**bold italic**')
+    expect(markSourceEditKey.getState(view.state)?.session).not.toBeNull()
+    view.destroy()
+
+    // 另一份:在 italic 内按 Ctrl-B → bold 变普通文本,italic 留在 session
+    const view2 = makeView([
+      schema.text('bold ', [schema.marks.strong.create({ marker: '*' })]),
+      schema.text('italic', [
+        schema.marks.strong.create({ marker: '*' }),
+        schema.marks.emphasis.create({ marker: '*' }),
+      ]),
+    ])
+    await enterAt(view2, 9)
+    toggleMarkWithWrap(schema.marks.strong, '**', '**')(
+      view2.state,
+      (tr) => view2.dispatch(tr),
+    )
+    expect(getTextContent(view2.state.doc)).toBe('bold *italic*')
+    const s2 = markSourceEditKey.getState(view2.state)?.session
+    expect(s2).not.toBeNull()
+    expect(view2.state.doc.textBetween(s2!.editFrom, s2!.editTo)).toBe('*italic*')
+    view2.destroy()
+  })
+
+  it('session 内叠加其它 mark: *italic* 按 Ctrl-B 变 ***italic***', async () => {
+    const view = makeView([
+      schema.text('italic', [schema.marks.emphasis.create({ marker: '*' })]),
+    ])
+    await enterAt(view, 4) // 'ita|lic'
+    expect(getTextContent(view.state.doc)).toBe('*italic*')
+    toggleMarkWithWrap(schema.marks.strong, '**', '**')(
+      view.state,
+      (tr) => view.dispatch(tr),
+    )
+    expect(getTextContent(view.state.doc)).toBe('***italic***')
+    expect(markSourceEditKey.getState(view.state)?.session).not.toBeNull()
+    // 光标在 '***ita|lic***' (1 + 3 + 3 = 7)
+    expect(view.state.selection.from).toBe(7)
+    view.destroy()
+  })
+
+  it('session 内非空选区按 Ctrl-B / Ctrl-I 正确切换 mark', async () => {
+    const view = makeView([
+      schema.text('hello world', [schema.marks.strong.create({ marker: '*' })]),
+    ])
+    await enterAt(view, 4)
+    expect(getTextContent(view.state.doc)).toBe('**hello world**')
+    // 选中 'world' (pos 1 + 2 + 6 = 9 .. 14)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 9, 14)))
+    toggleMarkWithWrap(schema.marks.emphasis, '*', '*')(
+      view.state,
+      (tr) => view.dispatch(tr),
+    )
+    expect(getTextContent(view.state.doc)).toBe('hello world')
+    expect(findMarkNode(view.state.doc, 'emphasis')?.node.text).toBe('world')
+    expect(markSourceEditKey.getState(view.state)?.session).toBeNull()
+    view.destroy()
+  })
+
+  it('inline code session 内按 Ctrl-B 命中黑名单不修改文档', async () => {
+    const view = makeView([
+      schema.text('code', [schema.marks.code.create()]),
+    ])
+    await enterAt(view, 3)
+    expect(getTextContent(view.state.doc)).toBe('`code`')
+    const ok = toggleMarkWithWrap(schema.marks.strong, '**', '**')(
+      view.state,
+      (tr) => view.dispatch(tr),
+    )
+    expect(ok).toBe(false)
+    expect(getTextContent(view.state.doc)).toBe('`code`')
+    view.destroy()
+  })
+
+  it('纯文本短句内按 Ctrl-B 展开语法壳 **word** 并进 session,移开光标后自动隐藏', async () => {
+    const view = makeView([
+      schema.text('hello world tail'),
+    ])
+    // 光标在 'hello wo|rld tail' (pos 1 + 8 = 9)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 9)))
+    toggleMarkWithWrap(schema.marks.strong, '**', '**')(
+      view.state,
+      (tr) => view.dispatch(tr),
+    )
+    expect(getTextContent(view.state.doc)).toBe('hello **world** tail')
+    expect(markSourceEditKey.getState(view.state)?.session).not.toBeNull()
+    // 光标在 'hello **wo|rld** tail' (1 + 6 + 2 + 2 = 11)
+    expect(view.state.selection.from).toBe(11)
+
+    // 光标移出 → 自动 commit 隐藏 ** 并还原为 strong mark
+    await moveCursorOut(view)
+    expect(getTextContent(view.state.doc)).toBe('hello world tail')
+    expect(markSourceEditKey.getState(view.state)?.session).toBeNull()
+    expect(findMarkNode(view.state.doc, 'strong')?.node.text).toBe('world')
+    view.destroy()
+  })
+
+  it('纯文本中文短句按 Ctrl-B 展开 **今天学习** 后再按 Ctrl-B 立即恢复', async () => {
+    const view = makeView([
+      schema.text('今天学习Velo编辑器'),
+    ])
+    // 光标在 '今天|学习Velo编辑器' (pos 3)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)))
+    const bold = toggleMarkWithWrap(schema.marks.strong, '**', '**')
+    bold(view.state, (tr) => view.dispatch(tr))
+    expect(getTextContent(view.state.doc)).toBe('**今天学习**Velo编辑器')
+    expect(markSourceEditKey.getState(view.state)?.session).not.toBeNull()
+    expect(view.state.selection.from).toBe(5) // '**今天|学习**'
+
+    // 再按一次 Ctrl-B 剥除粗体
+    bold(view.state, (tr) => view.dispatch(tr))
+    expect(getTextContent(view.state.doc)).toBe('今天学习Velo编辑器')
+    expect(markSourceEditKey.getState(view.state)?.session).toBeNull()
+    expect(view.state.selection.from).toBe(3)
+    view.destroy()
+  })
+
+  it('纯文本词左边界 hello |world 按 Ctrl-I 展开 *|world* 后再按 Ctrl-I 恢复', async () => {
+    const view = makeView([
+      schema.text('hello world'),
+    ])
+    // 光标在 'hello |world' (pos 7)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 7)))
+    const italic = toggleMarkWithWrap(schema.marks.emphasis, '*', '*')
+    italic(view.state, (tr) => view.dispatch(tr))
+    expect(getTextContent(view.state.doc)).toBe('hello *world*')
+    expect(markSourceEditKey.getState(view.state)?.session).not.toBeNull()
+    expect(view.state.selection.from).toBe(8) // 'hello *|world*'
+
+    italic(view.state, (tr) => view.dispatch(tr))
+    expect(getTextContent(view.state.doc)).toBe('hello world')
+    expect(markSourceEditKey.getState(view.state)?.session).toBeNull()
+    expect(view.state.selection.from).toBe(7)
     view.destroy()
   })
 

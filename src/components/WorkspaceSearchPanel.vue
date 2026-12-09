@@ -41,6 +41,8 @@ const props = defineProps<{
   replaceStatus?: string
   /** 替换 / scope 变化等"需要重跑搜索"信号 —— 每次自增触发 scheduleSearch */
   rerunToken?: number
+  /** Ctrl+Shift+H 触发"展开替换行并聚焦"信号 */
+  openReplaceToken?: number
 }>()
 const emit = defineEmits<{
   'update:open': [boolean]
@@ -286,6 +288,19 @@ watch(() => props.initialQuery, async (newQuery) => {
   await nextTick()
   inputRef.value?.focus()
   inputRef.value?.select()
+}, { immediate: true })
+
+watch(() => props.openReplaceToken, async (token) => {
+  if (!token) return
+  showReplace.value = true
+  await nextTick()
+  if (query.value.trim()) {
+    replacementInputRef.value?.focus()
+    replacementInputRef.value?.select()
+  }
+  else {
+    inputRef.value?.focus()
+  }
 }, { immediate: true })
 
 onBeforeUnmount(() => {

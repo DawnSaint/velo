@@ -16,6 +16,7 @@
 import { TextSelection } from 'prosemirror-state'
 import type { ShortcutCommand } from '../registry'
 import { linkClickPluginKey } from '../../../plugins/linkClick'
+import { imageEditKey } from '../../../image/imageEditPlugin'
 import { syntaxAutoFormatPlugin } from '../../../plugins/syntaxAutoFormat'
 
 export const triggerLinkEdit: ShortcutCommand = (state, dispatch) => {
@@ -52,5 +53,47 @@ export const triggerLinkEdit: ShortcutCommand = (state, dispatch) => {
   })
 
   dispatch(tr)
+  return true
+}
+
+/**
+ * 插入图片(Mod-Shift-i):
+ *   选区非空 → 把选中文本作为 alt 插入 `![alt](url)`,默认选中 `url`
+ *   选区空   → 插入 `![](url)`,默认选中 `url`
+ *   同时启动 imageEdit 源码编辑态,光标移出自动 commit 为图片节点。
+ */
+export const triggerImageInsert: ShortcutCommand = (state, dispatch) => {
+  if (!state.schema.nodes.image) return false
+  const { from, to, empty } = state.selection
+  const $from = state.doc.resolve(from)
+  if ($from.parent.type.name === 'code_block' || $from.parent.type.name === 'math_block') {
+    return false
+  }
+
+  const alt = empty ? '' : state.doc.textBetween(from, to, ' ', ' ')
+  const source = `![${alt}](url)`
+
+  if (!dispatch) return true
+
+  let tr = state.tr
+    .setMeta(syntaxAutoFormatPlugin, false)
+    .delete(from, to)
+    .insertText(source, from)
+
+  // 默认选中 `url`,方便用户直接粘贴图片地址或本地路径
+  const urlStart = from + 2 + alt.length + 2 // '![' + alt + ']('
+  const urlEnd = urlStart + 3 // 'url'
+  tr = tr.setSelection(TextSelection.create(tr.doc, urlStart, urlEnd))
+  tr = tr.setMeta(imageEditKey, {
+    type: 'start' as const,
+    session: {
+      editFrom: from,
+      editTo: from + source.length,
+      originalSource: source,
+      format: 'markdown' as const,
+    },
+  })
+
+  dispatch(tr.scrollIntoView())
   return true
 }

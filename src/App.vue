@@ -1084,7 +1084,9 @@ const {
   workspaceSearchScopeDir,
   workspaceSearchReplaceStatus,
   workspaceSearchRerunToken,
+  workspaceSearchOpenReplaceToken,
   openWorkspaceSearch,
+  openWorkspaceReplace,
   openGlobalSearchFromFind,
   openWorkspaceSearchResult,
   onSearchInFolder,
@@ -1138,6 +1140,7 @@ useGlobalKeybindings({
   openFind,
   openReplace,
   openWorkspaceSearch,
+  openWorkspaceReplace,
   openCommandPalette,
   openQuickOpen,
   showSettingsPanel,
@@ -1740,6 +1743,7 @@ watch(editorRef, (v) => {
               :workspace-search-scope-dir="workspaceSearchScopeDir"
               :workspace-search-replace-status="workspaceSearchReplaceStatus"
               :workspace-search-rerun-token="workspaceSearchRerunToken"
+              :workspace-search-open-replace-token="workspaceSearchOpenReplaceToken"
               :settings-active="settingsActive"
               @workspace-search-close="onWorkspaceSearchClose"
               @workspace-search-open-result="openWorkspaceSearchResult"

@@ -26,6 +26,7 @@ export function useGlobalKeybindings(opts: {
   openFind: () => void
   openReplace: () => void
   openWorkspaceSearch: () => void
+  openWorkspaceReplace: () => void
   openCommandPalette: () => void
   openQuickOpen: () => void
   showSettingsPanel: () => void
@@ -39,47 +40,55 @@ export function useGlobalKeybindings(opts: {
   const versionHistoryStore = useVersionHistoryStore()
   const { tauri } = opts
 
-  // 全局 Ctrl/Cmd+S / Ctrl/Cmd+F / Ctrl/Cmd+H
+  // 全局 Ctrl/Cmd+S / Ctrl/Cmd+F / Ctrl/Cmd+H 等
   //
-  // 必须 capture 阶段 + preventDefault 才能压过浏览器自己的 Ctrl+F (find in page)。
-  // 浏览器在 keydown 冒泡结束后才决定是否开内置 find,我们在 capture 阶段就
-  // preventDefault,事件到达目标元素前 default action 已被标记为取消。
-  // stopPropagation 防止冒泡到其他 window/document 上的扩展 / 第三方脚本再开一次。
+  // 必须 capture 阶段 + preventDefault 才能压过浏览器/WebView 内置快捷键
+  // (find-in-page / 下载弹窗 / 打印 / 查看源码 / 刷新 / 历史记录等)。
+  // 注意:仅需屏蔽 WebView 默认行为但要放行给编辑器的键(如 Ctrl+U 下划线、
+  // Ctrl+Shift+I 插入图片、Alt+Left/Right 表格移列)只调 preventDefault(),
+  // 不调 stopPropagation()。
   function onKeydown(e: KeyboardEvent) {
-    // F3 / Shift+F3: suppress browser find-next/prev (no Ctrl/Cmd, so
-    // must be handled before the guard below)
-    if (e.key === 'F3') {
+    // 无 Ctrl/Cmd 修饰的 WebView 浏览器热键:
+    // F1(帮助) / F3(查找下一个) / F5(刷新) / F7(Edge 光标浏览弹窗)
+    if (e.key === 'F1' || e.key === 'F3' || e.key === 'F5' || e.key === 'F7') {
       e.preventDefault()
       return
     }
-    // F5: suppress browser reload — desktop editor has no reload path
-    if (e.key === 'F5') {
+    // Alt+Left / Alt+Right: 阻止 WebView 浏览器前进/后退,但放行给表格列移动快捷键
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
       e.preventDefault()
       return
     }
     if (!(e.ctrlKey || e.metaKey)) return
     const k = e.key.toLowerCase()
-    // Ctrl+F / Ctrl+G / Ctrl+R: unconditional preventDefault —— must happen
-    // before the closest check below, otherwise focus in FindReplace would let
-    // browser find-in-page / find-next / reload slip through.
-    if ((k === 'f' && !e.shiftKey) || k === 'g' || k === 'r') e.preventDefault()
+    // 无条件 preventDefault 屏蔽所有 WebView/浏览器内置组件快捷键(必须在 data-fr-panel
+    // 检查之前,否则焦点在面板内或无工作区时会漏到 WebView2 弹下载/打印/保存网页/查看源码等)。
+    if (
+      k === 'f' || k === 'g' || k === 'r' || k === 'h'
+      || k === 'j' || k === 'p' || k === 's' || k === 'o'
+      || k === 'n' || k === 'd' || k === 'e' || k === 'l'
+      || k === 'u' || k === 'w'
+      || (e.shiftKey && (k === 'i' || k === 'b' || k === 't' || k === 'm' || k === 'delete'))
+    ) {
+      e.preventDefault()
+    }
     // —— Zoom(v0.7.12):走全局 keydown 而非 ProseMirror keymap,
     //    编辑器未 focus 时也能生效。用 e.code 判断物理键位,
     //    不受键盘布局影响(US: Shift+= → +;其他布局可能不同)。
     //    放在 data-fr-panel 检查之前 —— zoom 在任何焦点状态下都应生效。
-    if (e.shiftKey && (e.code === 'Equal' || k === '+' || k === '=')) {
+    if (e.shiftKey && !e.altKey && (e.code === 'Equal' || k === '+' || k === '=')) {
       e.preventDefault()
       e.stopPropagation()
       zoomIn()
       return
     }
-    if (e.shiftKey && (e.code === 'Minus' || k === '_' || k === '-')) {
+    if (e.shiftKey && !e.altKey && (e.code === 'Minus' || k === '_' || k === '-')) {
       e.preventDefault()
       e.stopPropagation()
       zoomOut()
       return
     }
-    if (e.shiftKey && (e.code === 'Digit0' || k === ')' || k === '0')) {
+    if (e.shiftKey && !e.altKey && (e.code === 'Digit0' || k === ')' || k === '0')) {
       e.preventDefault()
       e.stopPropagation()
       zoomReset()
@@ -91,6 +100,8 @@ export function useGlobalKeybindings(opts: {
     // 不抢 Ctrl+F / Ctrl+Shift+F 等全局快捷键 —— 焦点在搜索框内仍允许触发
     // 文档级查找、再次激活搜索等动作。
     if (target?.closest('[data-fr-panel], [data-quick-command-panel]')) return
+    // 带 Alt 的组合键(如 Ctrl+Alt+H 高亮 / Ctrl+Alt+. 上标 / Ctrl+Alt+, 下标)放行给编辑器
+    if (e.altKey) return
     if (k === 's' && e.shiftKey) {
       e.preventDefault()
       e.stopPropagation()
@@ -130,6 +141,13 @@ export function useGlobalKeybindings(opts: {
       e.stopPropagation()
       opts.openFind()
     }
+    else if (k === 'h' && e.shiftKey) {
+      // Ctrl+Shift+H 全工作区替换:无工作区静默,打开侧栏搜索 tab 并展开替换行
+      if (!workspaceStore.activeRoot) return
+      e.preventDefault()
+      e.stopPropagation()
+      opts.openWorkspaceReplace()
+    }
     else if (k === 'h') {
       e.preventDefault()
       e.stopPropagation()
@@ -140,7 +158,7 @@ export function useGlobalKeybindings(opts: {
       e.stopPropagation()
       documentStore.toggleSourceMode()
     }
-    else if (k === ',') {
+    else if (k === ',' && !e.shiftKey) {
       // Ctrl/Cmd+, 打开设置页(VSCode 风格)
       e.preventDefault()
       e.stopPropagation()
@@ -183,9 +201,9 @@ export function useGlobalKeybindings(opts: {
       // 此处 stopPropagation 防止冒泡到其他可能触发刷新的 handler)
       e.stopPropagation()
     }
-    else if (k === 'g') {
-      // Ctrl/Cmd+G / Ctrl+Shift+G: suppress browser find-next/prev (preventDefault
-      // 已在上方无条件调用,此处 stopPropagation 收尾)
+    else if (k === 'g' || k === 'j') {
+      // Ctrl/Cmd+G(find-next/prev)、Ctrl/Cmd+J(WebView 下载弹窗):
+      // preventDefault 已在上方无条件调用,此处 stopPropagation 收尾
       e.stopPropagation()
     }
   }
