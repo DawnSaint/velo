@@ -13,6 +13,7 @@ import type { Root } from 'mdast'
 import { get as emojiGet, has as emojiHas } from 'node-emoji'
 import { renderCodeBlockHtml } from '../shikiHtml'
 import type { FragmentBuild } from './fragmentBuilder'
+import { parseNativeHtmlDoc, readElementAlign, type HtmlTextAlign } from './htmlToBlocks'
 import {
   ALERT_COLORS, ALERT_COLORS_DARK, ALERT_ICONS, ALERT_LABELS,
   drainMissingGlyphs, encodeMixed, glyph, layoutGeometry,
@@ -114,6 +115,8 @@ interface Block {
   fragMode?: FragMode
   rows?: Run[][][]
   align?: (string | null)[]
+  /** 段落 / 标题水平对齐（如 <div align="center"> 内原生矢量块） */
+  textAlign?: HtmlTextAlign
   spacer?: number
 }
 
@@ -557,6 +560,12 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
           break
         }
         if (/^<\/details>$/i.test(raw)) break
+        const nativeBody = parseNativeHtmlDoc(raw)
+        if (nativeBody) {
+          const imgIds = fb.htmlImages?.get(node as object) ?? []
+          convertHtmlDomToBlocks(nativeBody, imgIds, fb, blocks)
+          break
+        }
         const id = fb.byNode.get(node as object)
         if (id) blocks.push({ kind: 'fragment', fragId: id, fragMode: 'html' })
         else {
@@ -582,6 +591,157 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
 
   for (const node of tree.children as any[]) await walkNode(node)
   return { blocks, headings }
+}
+
+const HTML_BLOCK_TAGS = new Set([
+  'div', 'center', 'section', 'header', 'footer', 'article', 'main', 'aside',
+  'figure', 'figcaption', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr',
+  'blockquote', 'ul', 'ol', 'li',
+])
+
+function trimRunsWhitespace(runs: Run[]): Run[] {
+  const out = runs.slice()
+  while (out.length && !out[0].fragId) {
+    const t = out[0].text.replace(/^\s+/, '')
+    if (!t) out.shift()
+    else { out[0] = { ...out[0], text: t }; break }
+  }
+  while (out.length && !out[out.length - 1].fragId) {
+    const last = out[out.length - 1]
+    const t = last.text.replace(/\s+$/, '')
+    if (!t) out.pop()
+    else { out[out.length - 1] = { ...last, text: t }; break }
+  }
+  return out
+}
+
+function domInlineRuns(
+  node: ChildNode,
+  style: Partial<Run>,
+  imgIds: (string | null)[],
+  imgCursor: { idx: number },
+  fb: FragmentBuild,
+): Run[] {
+  if (node.nodeType === 3) {
+    const collapsed = (node.textContent ?? '').replace(/\s+/g, ' ')
+    return collapsed ? [run(collapsed, style)] : []
+  }
+  if (node.nodeType !== 1) return []
+  const el = node as HTMLElement
+  const tag = el.tagName.toLowerCase()
+  if (tag === 'br') return [run(' ', style)]
+  if (tag === 'img') {
+    const fragId = imgIds[imgCursor.idx++] ?? null
+    const fr = fragId ? fb.fragments[fragId] : null
+    if (fr && fragId) {
+      return [run('', { ...style, fragId, fragW: fr.w, fragH: fr.h })]
+    }
+    const alt = el.getAttribute('alt')?.trim()
+    return alt ? [run(alt, { ...style, colorKey: 'muted' })] : []
+  }
+  let patch: Partial<Run> = {}
+  if (tag === 'strong' || tag === 'b') patch = { font: BOLD }
+  else if (tag === 'em' || tag === 'i') patch = { italic: true }
+  else if (tag === 'code') patch = { font: 'mono', scale: 0.9, bgKey: 'inlineBg', padX: 3 }
+  else if (tag === 'del' || tag === 's' || tag === 'strike') patch = { strike: true }
+  else if (tag === 'small') patch = { scale: 0.85 }
+  else if (tag === 'a') {
+    let url = el.getAttribute('href')?.trim() ?? ''
+    try { url = decodeURIComponent(url) } catch { /* 原样 */ }
+    patch = { colorKey: 'link' as const }
+    if (url.startsWith('#')) {
+      const frag = headingSlug(url.slice(1))
+      if (frag) patch = { ...patch, dest: `h-${frag}` }
+    } else if (url) {
+      patch = { ...patch, uri: url }
+    }
+  } else {
+    const deco = decoOf(tag, { style: el.getAttribute('style') ?? '' })
+    if (deco) patch = { deco }
+  }
+  const merged = { ...style, ...patch }
+  const out: Run[] = []
+  for (const child of Array.from(el.childNodes)) {
+    out.push(...domInlineRuns(child, merged, imgIds, imgCursor, fb))
+  }
+  return out
+}
+
+function convertHtmlDomToBlocks(
+  root: HTMLElement,
+  imgIds: (string | null)[],
+  fb: FragmentBuild,
+  blocks: Block[],
+): void {
+  const imgCursor = { idx: 0 }
+
+  const walkContainer = (container: HTMLElement, inheritedAlign?: HtmlTextAlign): void => {
+    const align = readElementAlign(container, inheritedAlign)
+    let inlineBuf: Run[] = []
+    const flushInline = () => {
+      const cleaned = trimRunsWhitespace(inlineBuf)
+      inlineBuf = []
+      if (cleaned.length) {
+        blocks.push({ kind: 'para', runs: cleaned, ...(align ? { textAlign: align } : {}) })
+      }
+    }
+
+    for (const child of Array.from(container.childNodes)) {
+      if (child.nodeType === 1) {
+        const el = child as HTMLElement
+        const tag = el.tagName.toLowerCase()
+        if (HTML_BLOCK_TAGS.has(tag)) {
+          flushInline()
+          const childAlign = readElementAlign(el, align)
+          if (/^h[1-6]$/.test(tag)) {
+            const level = Number(tag[1])
+            const baseStyle: Partial<Run> = { font: BOLD, colorKey: level <= 5 ? 'primary' : 'ink' }
+            const runs = trimRunsWhitespace(
+              Array.from(el.childNodes).flatMap(c => domInlineRuns(c, baseStyle, imgIds, imgCursor, fb)),
+            )
+            const text = runs.map(r => r.text).join('').trim()
+            const anchor = headingSlug(text) ? `h-${headingSlug(text)}` : ''
+            if (runs.length) {
+              blocks.push({ kind: 'heading', level, anchor, runs, ...(childAlign ? { textAlign: childAlign } : {}) })
+            }
+          } else if (tag === 'p') {
+            const runs = trimRunsWhitespace(
+              Array.from(el.childNodes).flatMap(c => domInlineRuns(c, {}, imgIds, imgCursor, fb)),
+            )
+            if (runs.length) {
+              blocks.push({ kind: 'para', runs, ...(childAlign ? { textAlign: childAlign } : {}) })
+            }
+          } else if (tag === 'hr') {
+            blocks.push({ kind: 'hr' })
+          } else if (tag === 'blockquote') {
+            const runs = trimRunsWhitespace(
+              Array.from(el.childNodes).flatMap(c => domInlineRuns(c, { colorKey: 'muted' }, imgIds, imgCursor, fb)),
+            )
+            if (runs.length) blocks.push({ kind: 'quote', runs })
+          } else if (tag === 'ul' || tag === 'ol') {
+            const ordered = tag === 'ol'
+            let ordinal = Number(el.getAttribute('start') ?? 1) || 1
+            for (const li of Array.from(el.children)) {
+              if (li.tagName.toLowerCase() !== 'li') continue
+              const runs = trimRunsWhitespace(
+                Array.from(li.childNodes).flatMap(c => domInlineRuns(c, {}, imgIds, imgCursor, fb)),
+              )
+              if (runs.length) {
+                blocks.push({ kind: 'listItem', depth: 0, markerDepth: 0, ordered, ordinal: ordinal++, runs })
+              }
+            }
+          } else {
+            walkContainer(el, childAlign)
+          }
+          continue
+        }
+      }
+      inlineBuf.push(...domInlineRuns(child, {}, imgIds, imgCursor, fb))
+    }
+    flushInline()
+  }
+
+  walkContainer(root, undefined)
 }
 
 // ---- 断行 / 分页 --------------------------------------------------------------
@@ -884,7 +1044,10 @@ class Painter {
       if (p.frag && p.run.fragId) {
         // 行内片段按行盒垂直居中，而不是用 basline * 0.82 硬推 ——
         // 公式的视觉盒含上下标 / 分母，按基线推算会把顶部顶出裁切区。
-        this.cur.ops.push({ op: 'fragment', id: p.run.fragId, x, y: top + (h - p.h) / 2, w: p.w, h: p.h })
+        const fy = top + (h - p.h) / 2
+        this.cur.ops.push({ op: 'fragment', id: p.run.fragId, x, y: fy, w: p.w, h: p.h })
+        if (p.run.dest) this.addLink('dest', p.run.dest, x, fy, p.w, p.h)
+        else if (p.run.uri) this.addLink('uri', p.run.uri, x, fy, p.w, p.h)
         x += p.w
         continue
       }
@@ -1087,15 +1250,25 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         p.ensure(lh)
         // 目录 / 正文锚点都指向标题行顶（PDF 会滚到该行）
         if (b.anchor) p.addDest(b.anchor, x0, p.y)
+        const hAlign = b.textAlign ?? (lvl === 1 ? 'center' : 'left')
         for (const l of wrap(b.runs ?? [], contentW, size)) {
-          p.drawLine(l, lvl === 1 ? x0 + (contentW - l.w) / 2 : x0, size, { lh })
+          const lx = hAlign === 'center' ? x0 + (contentW - l.w) / 2
+            : hAlign === 'right' ? x0 + contentW - l.w
+            : x0
+          p.drawLine(l, lx, size, { lh })
         }
         if (lvl === 2) p.rule(p.y + 3, x0, x0 + contentW, t.h2Border)
         break
       }
 
       case 'para': {
-        for (const l of wrap(b.runs ?? [], contentW, body)) p.drawLine(l, x0, body, { lh: lineH })
+        const pAlign = b.textAlign ?? 'left'
+        for (const l of wrap(b.runs ?? [], contentW, body)) {
+          const lx = pAlign === 'center' ? x0 + (contentW - l.w) / 2
+            : pAlign === 'right' ? x0 + contentW - l.w
+            : x0
+          p.drawLine(l, lx, body, { lh: Math.max(lineH, l.fragH) })
+        }
         break
       }
 
@@ -1537,6 +1710,24 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
           ? x0 + (contentW - w) / 2
           : x0
         p.cur.ops.push({ op: 'fragment', id: fr.id, x: left, y: p.y, w, h })
+        if (fr.links?.length) {
+          for (const link of fr.links) {
+            let url = link.href
+            try { url = decodeURIComponent(url) } catch { /* 原样 */ }
+            const rects = link.rects.map(r => ({
+              x: left + r.x * scale,
+              y: p.y + r.y * scale,
+              w: r.w * scale,
+              h: r.h * scale,
+            }))
+            if (url.startsWith('#')) {
+              const slug = headingSlug(url.slice(1))
+              if (slug) p.cur.ops.push({ op: 'link', dest: `h-${slug}`, rects })
+            } else if (url) {
+              p.cur.ops.push({ op: 'link', uri: url, rects })
+            }
+          }
+        }
         p.y += h
         break
       }

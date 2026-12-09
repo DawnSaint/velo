@@ -187,6 +187,12 @@ interface FormulaRect {
   color: PdfColor
 }
 
+/** 富片段内部链接热区（相对于片段左上角，单位 pt）。 */
+export interface FragmentLink {
+  href: string
+  rects: { x: number; y: number; w: number; h: number }[]
+}
+
 export interface RichFragment {
   id: string
   kind: 'katex-inline' | 'katex-block' | 'mermaid' | 'code' | 'image'
@@ -213,6 +219,8 @@ export interface RichFragment {
   image: FragmentImage | null
   /** A 档兜底：foreignObject 不可用时的惰性光栅化 */
   rasterize?: () => Promise<FragmentImage | null>
+  /** 片段内提取出的链接热区（raw-html 块内 <a> 供 PDF 输出 /Annots） */
+  links?: FragmentLink[]
   /** 降级时显示的纯文本 */
   fallbackText?: string
 }

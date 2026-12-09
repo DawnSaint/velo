@@ -496,6 +496,22 @@ describe('htmlRenderer', () => {
       expect(html).toContain('data:image/png;base64,AQID')
     })
 
+    it('merges blank-line-separated HTML container and inlines local <img> inside raw HTML', async () => {
+      vi.mocked(readFile).mockResolvedValue(new Uint8Array([1, 2, 3]))
+      const md = [
+        '<div align="center">',
+        '  <img src="assets/logo.png" width="88" />',
+        '  <h1>Velo</h1>',
+        '',
+        '  <p><a href="#intro">功能介绍</a></p>',
+        '</div>',
+      ].join('\n')
+      const { html } = await buildExportHtml(opts(md))
+      expect((html.match(/class="velo-html-block"/g) ?? []).length).toBe(1)
+      expect(html).toContain('data:image/png;base64,AQID')
+      expect(html).toContain('align="center"')
+    })
+
     it('degrades to a file path with a warning when the image cannot be read', async () => {
       vi.mocked(readFile).mockRejectedValue(new Error('ENOENT'))
       const { html, warnings } = await buildExportHtml(opts('![pic](assets/pic.png)'))

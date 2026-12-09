@@ -154,4 +154,87 @@ describe('PDF 链接注解（/Annots）', () => {
     expect(fnRef).toBeTruthy()
     expect(fnRef.y).toBeLessThan(fnDef.y - 20)
   })
+
+  it('raw-html 富片段提取的 links 在 relayout / writePdf 中产出内部锚点与外部 /URI 注解', async () => {
+    const { relayout } = await import('../layoutEngine')
+    const { writePdf } = await import('../pdfWriter')
+    const { DEFAULT_PDF_LAYOUT_OPTIONS } = await import('../types')
+    const fr = {
+      id: 'fr-html',
+      kind: 'image' as const,
+      w: 300,
+      h: 80,
+      previewEl: null,
+      pdf: null,
+      formula: null,
+      srcW: 300,
+      srcH: 80,
+      contentSize: { w: 400, h: 106 },
+      contentOffset: { x: 0, y: 0 },
+      image: null,
+      links: [
+        { href: '#功能介绍', rects: [{ x: 10, y: 50, w: 60, h: 14 }] },
+        { href: 'docs/RELEASE_NOTES.md', rects: [{ x: 80, y: 50, w: 60, h: 14 }] },
+        { href: 'https://github.com/DawnSaint/velo', rects: [{ x: 150, y: 20, w: 80, h: 20 }] },
+      ],
+    }
+    const ir = {
+      blocks: [
+        { kind: 'fragment' as const, fragId: 'fr-html', fragMode: 'html' as const },
+        { kind: 'heading' as const, level: 2, anchor: 'h-功能介绍', runs: [] },
+      ],
+      headings: [],
+    }
+    const laidOut = relayout(ir, { 'fr-html': fr }, DEFAULT_PDF_LAYOUT_OPTIONS)
+    const linkOps = laidOut.pages[0].ops.filter((o): o is import('../types').LinkOp => o.op === 'link')
+    expect(linkOps.some(l => l.dest === 'h-功能介绍')).toBe(true)
+    expect(linkOps.some(l => l.uri === 'docs/RELEASE_NOTES.md')).toBe(true)
+    expect(linkOps.some(l => l.uri === 'https://github.com/DawnSaint/velo')).toBe(true)
+
+    const bytes = await writePdf(laidOut)
+    const pdfText = new TextDecoder('latin1').decode(bytes)
+    expect(pdfText).toContain('/URI (docs/RELEASE_NOTES.md)')
+    expect(pdfText).toContain('/URI (https://github.com/DawnSaint/velo)')
+    expect(pdfText).toContain('/Dest /h-')
+  })
+
+  it('结构化 HTML 块（<div align="center">）直接产出原生矢量 TextOp + 居中 + 链接注解，不走位图', async () => {
+    const { buildPdf } = await import('../index')
+    const { writePdf } = await import('../pdfWriter')
+    const { DEFAULT_PDF_LAYOUT_OPTIONS } = await import('../types')
+    const md = [
+      '<div align="center">',
+      '  <h1>Velo</h1>',
+      '  <p><strong>轻量纯粹</strong></p>',
+      '',
+      '  <p>',
+      '    <a href="#功能介绍">功能介绍</a> ·',
+      '    <a href="docs/RELEASE_NOTES.md">更新日志</a>',
+      '  </p>',
+      '</div>',
+      '',
+      '## 功能介绍',
+    ].join('\n')
+    const built = await buildPdf({
+      content: md,
+      currentFilePath: null,
+      lightTheme: 'github-light',
+      darkTheme: 'github-dark',
+    }, DEFAULT_PDF_LAYOUT_OPTIONS)
+    const ops = built.doc.pages[0].ops
+    // 无 raw-html 位图 fragment
+    expect(ops.filter(o => o.op === 'fragment')).toHaveLength(0)
+    // 文字是原生矢量 TextOp（可选中/复制/搜索），且水平居中（x > 左边距 45pt）
+    const textOps = ops.filter((o): o is import('../types').TextOp => o.op === 'text')
+    const veloOp = textOps.find(o => o.text.includes('Velo'))
+    const subOp = textOps.find(o => o.text.includes('轻量纯粹'))
+    expect(veloOp).toBeTruthy()
+    expect(subOp).toBeTruthy()
+    expect(veloOp!.x).toBeGreaterThan(200)
+    expect(subOp!.x).toBeGreaterThan(200)
+    // 链接走原生 /Dest 与 /URI
+    const pdfText = new TextDecoder('latin1').decode(await writePdf(built.doc))
+    expect(pdfText).toContain('/URI (docs/RELEASE_NOTES.md)')
+    expect(pdfText).toContain('/Dest /h-')
+  })
 })

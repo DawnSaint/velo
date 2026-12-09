@@ -47,6 +47,7 @@ import { remarkEncodeLinkUrls } from '@/lib/markdown/plugins/remarkEncodeLinkUrl
 import { remarkHighlight } from '@/lib/markdown/plugins/remarkHighlight'
 import { remarkStrictMath } from '@/lib/markdown/plugins/strictMath'
 import { remarkEmoji } from '@/lib/markdown/plugins/remarkEmoji'
+import { remarkMergeHtmlBlocks } from '@/lib/markdown/plugins/remarkMergeHtmlBlocks'
 import remarkFrontmatter from 'remark-frontmatter'
 import {
   ensureLanguage,
@@ -168,6 +169,7 @@ export async function buildExportHtml(opts: ExportOptions): Promise<ExportResult
 .use(remarkEmoji)
     // 启用 yaml(---) 与 toml(+++) 两种 frontmatter;默认仅 yaml,不传参会丢 toml 节点。
     .use(remarkFrontmatter, ['yaml', 'toml'])
+    .use(remarkMergeHtmlBlocks)
   // 必须走 runSync —— remarkAlert / remarkHighlight / remarkEncodeLinkUrls 是
   // transformer(返回 `tree => {...}`),在 run 阶段才执行,parse 只跑 parser。
   // 只 parse 不 run 会导致 alert 节点不被改写(仍是 blockquote)、`==高亮==`
@@ -402,8 +404,10 @@ async function mdastNodeToHtml(node: RootContent | any, ctx: WalkContext): Promi
     case 'table':
       return await tableToHtml(node, ctx)
     case 'html': {
-      // mdast html 节点(块级),原 attrs.value 是 raw HTML —— 走 DOMPurify
-      return `<div class="velo-html-block">${sanitizeHtml(node.value ?? '')}</div>`
+      // mdast html 节点(块级),原 attrs.value 是 raw HTML —— 走 DOMPurify 并重写内部本地 <img> src
+      const clean = sanitizeHtml(node.value ?? '')
+      const withImgs = await resolveHtmlImgSrcs(clean, ctx)
+      return `<div class="velo-html-block">${withImgs}</div>`
     }
     case 'footnoteDefinition': {
       // 对齐编辑器 NodeView(FootnoteNodeViews.ts:createFootnoteDefinitionView)
@@ -644,8 +648,9 @@ async function inlineNodeToHtml(node: PhrasingContent | any, ctx: WalkContext): 
       return `<sup class="footnote-ref" id="velo-fnref-${slug}"><a href="#velo-fn-${slug}">${labelEsc}</a></sup>`
     }
     case 'html': {
-      // mdast html 节点(行内),DOMPurify 清洗
-      return sanitizeHtml(node.value ?? '')
+      // mdast html 节点(行内),DOMPurify 清洗并重写内部本地 <img> src
+      const clean = sanitizeHtml(node.value ?? '')
+      return await resolveHtmlImgSrcs(clean, ctx)
     }
     case 'emoji': {
       // remarkEmoji 注入的 emoji 节点 → 输出 Unicode emoji 字符(纯文本)
@@ -764,6 +769,47 @@ function renderTocItem(node: TocTreeNode): string {
     + `<a class="velo-toc-link" href="${href}">${text}</a>`
     + inner
     + `</li>`
+}
+
+/** 重写 sanitized HTML 中本地 <img src="...">（inlineAssets → data URI，否则 asset://）。 */
+async function resolveHtmlImgSrcs(html: string, ctx: WalkContext): Promise<string> {
+  if (!/<img\b/i.test(html)) return html
+  const re = /(<img\b[^>]*?\bsrc=)(["'])([^"']+)\2/gi
+  const matches = Array.from(html.matchAll(re))
+  if (matches.length === 0) return html
+
+  let out = ''
+  let lastIdx = 0
+  for (const m of matches) {
+    const start = m.index ?? 0
+    out += html.slice(lastIdx, start)
+    const prefix = m[1]
+    const quote = m[2]
+    const rawUrl = m[3]
+    const isRemote = /^(https?:|data:|asset:|tauri:|file:)/i.test(rawUrl)
+    let nextUrl = rawUrl
+    if (!isRemote) {
+      const abs = resolveImageAssetAbsPath(rawUrl, ctx.currentFilePath)
+      if (ctx.inlineAssets) {
+        try {
+          const bytes = await readFile(abs)
+          const mime = extToMime(extFromFileName(rawUrl))
+          nextUrl = `data:${mime};base64,${uint8ToBase64(bytes)}`
+        }
+        catch (e) {
+          ctx.warnings.push(`图片内嵌失败(${rawUrl}):${e instanceof Error ? e.message : String(e)}`)
+          if (ctx.currentFilePath) nextUrl = convertFileSrc(abs)
+        }
+      }
+      else if (ctx.currentFilePath) {
+        nextUrl = convertFileSrc(abs)
+      }
+    }
+    out += `${prefix}${quote}${escapeHtml(nextUrl)}${quote}`
+    lastIdx = start + m[0].length
+  }
+  out += html.slice(lastIdx)
+  return out
 }
 
 function slugify(s: string): string {

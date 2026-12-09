@@ -20,6 +20,7 @@ import { remarkEncodeLinkUrls } from '@/lib/markdown/plugins/remarkEncodeLinkUrl
 import { remarkHighlight } from '@/lib/markdown/plugins/remarkHighlight'
 import { remarkStrictMath } from '@/lib/markdown/plugins/strictMath'
 import { remarkEmoji } from '@/lib/markdown/plugins/remarkEmoji'
+import { remarkMergeHtmlBlocks } from '@/lib/markdown/plugins/remarkMergeHtmlBlocks'
 import { buildFragments } from './fragmentBuilder'
 import { buildBlocks, relayout, type BlockIR } from './layoutEngine'
 import { ensurePreviewDomStyles } from './previewRenderer'
@@ -78,6 +79,7 @@ function parse(content: string): Root {
     .use(remarkHighlight)
     .use(remarkEmoji)
     .use(remarkFrontmatter, ['yaml', 'toml'])
+    .use(remarkMergeHtmlBlocks)
   return processor.runSync(processor.parse(content) as Root) as Root
 }
 

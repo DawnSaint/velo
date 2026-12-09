@@ -22,8 +22,9 @@ import { resolveImageAssetAbsPath, extFromFileName, extToMime } from '@/utils/im
 import { readFile } from '@/tauri/fs'
 import { svgToPdf } from './svgToPdf'
 import { finalizeFormulaVector, measureKatexVector, type MeasuredFormula } from './katexVector'
+import { collectNativeHtmlImages, parseNativeHtmlDoc, type HtmlImageSpec } from './htmlToBlocks'
 import editorCss from '../exportStyles.scss?inline'
-import type { FragmentImage, PdfLayoutOptions, PdfSource, RichFragment } from './types'
+import type { FragmentImage, FragmentLink, PdfLayoutOptions, PdfSource, RichFragment } from './types'
 import { PX_TO_PT } from './types'
 import { tokensOf, type FormulaFontEntry, type Tokens } from './tokens'
 
@@ -31,12 +32,19 @@ export interface FragmentBuild {
   fragments: Record<string, RichFragment>
   /** mdast 节点对象 → fragment id（同一棵树，布局时用对象身份查表） */
   byNode: WeakMap<object, string>
+  /** 原生矢量 HTML 块 → 内部按文档序提取的图片 fragment id 列表 */
+  htmlImages: WeakMap<object, (string | null)[]>
   warnings: string[]
   /** 公式矢量用到的 KaTeX 子集族；index.ts 随文档缓存并 install 给 pdfWriter */
   formulaFonts: FormulaFontEntry[]
 }
 
-interface Found { node: any; kind: 'katex-inline' | 'katex-block' | 'mermaid' | 'image' | 'raw-html' }
+interface Found {
+  node: any
+  kind: 'katex-inline' | 'katex-block' | 'mermaid' | 'image' | 'raw-html' | 'html-img'
+  imgIndex?: number
+  imgSpec?: HtmlImageSpec
+}
 
 /** 遍历 mdast，找出需要富片段的节点。blockContext 区分块级 / 行内 html。 */
 function findNodes(nodes: any[], blockContext: boolean, out: Found[]): void {
@@ -55,7 +63,15 @@ function findNodes(nodes: any[], blockContext: boolean, out: Found[]): void {
         // <details> 块由 layoutEngine 原生矢量渲染，不走位图光栅化。
         const v = String(n.value ?? '').trim()
         if (blockContext && v && !/^<br\s*\/?>$/i.test(v) && !/^<\/?details\b/i.test(v)) {
-          out.push({ node: n, kind: 'raw-html' })
+          const nativeBody = parseNativeHtmlDoc(v)
+          if (nativeBody) {
+            const imgs = collectNativeHtmlImages(nativeBody)
+            imgs.forEach((imgSpec, imgIndex) => {
+              if (imgSpec.src) out.push({ node: n, kind: 'html-img', imgIndex, imgSpec })
+            })
+          } else {
+            out.push({ node: n, kind: 'raw-html' })
+          }
         }
         break
       }
@@ -136,6 +152,83 @@ function measureOwn(el: Element): { w: number; h: number } {
   return { w: Math.max(1, r.width), h: Math.max(1, r.height) }
 }
 
+/** 等待元素内全部 <img> 解码完成（超时兜底防断链悬挂）。 */
+function waitElementImages(root: Element): Promise<void> {
+  const imgs = Array.from(root.querySelectorAll('img'))
+  if (!imgs.length) return Promise.resolve()
+  return Promise.all(imgs.map(im => im.complete
+    ? Promise.resolve()
+    : new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 3000)
+        const done = () => { clearTimeout(timer); resolve() }
+        im.addEventListener('load', done, { once: true })
+        im.addEventListener('error', done, { once: true })
+      }))).then(() => undefined)
+}
+
+/** 把 raw-html 块内的 <img> src 全部内联为 data URI：
+ *  SVG foreignObject 不加载外部资源，本地路径和远程 URL 都必须提前转成 data URI，
+ *  否则光栅化空白或污染 canvas 导致整块退化为 fallbackText。 */
+async function inlineHtmlImages(el: Element, src: PdfSource): Promise<void> {
+  const imgs = Array.from(el.querySelectorAll<HTMLImageElement>('img[src]'))
+  await Promise.all(imgs.map(async (im) => {
+    const raw = im.getAttribute('src')?.trim()
+    if (!raw || /^data:/i.test(raw)) return
+    if (/^https?:/i.test(raw)) {
+      try {
+        const res = await fetch(raw)
+        if (!res.ok) return
+        const blob = await res.blob()
+        const dataUri = await new Promise<string>((resolve, reject) => {
+          const fr = new FileReader()
+          fr.onload = () => resolve(String(fr.result))
+          fr.onerror = () => reject(new Error('read image blob failed'))
+          fr.readAsDataURL(blob)
+        })
+        im.setAttribute('src', dataUri)
+      } catch { /* best-effort，取不到时保留原样不中断导出 */ }
+      return
+    }
+    const resolved = await imageSrcToUrl(raw, src)
+    if (resolved) im.setAttribute('src', resolved)
+  }))
+}
+
+/** 测量 raw-html 布局尺寸并提取块内全部 <a href> 相对矩形（CSS px）。 */
+async function measureHtmlWithLinks(el: Element): Promise<{
+  w: number
+  h: number
+  links: FragmentLink[]
+}> {
+  const hostEl = host()
+  const probe = el.cloneNode(true) as Element
+  hostEl.appendChild(probe)
+  try {
+    await waitElementImages(probe)
+    const box = probe.getBoundingClientRect()
+    const links: FragmentLink[] = []
+    for (const a of Array.from(probe.querySelectorAll('a[href]'))) {
+      const href = a.getAttribute('href')?.trim()
+      if (!href) continue
+      const rawRects = Array.from(a.getClientRects()).filter(r => r.width > 0 && r.height > 0)
+      const list = rawRects.length ? rawRects : [a.getBoundingClientRect()].filter(r => r.width > 0 && r.height > 0)
+      if (!list.length) continue
+      links.push({
+        href,
+        rects: list.map(r => ({
+          x: r.left - box.left,
+          y: r.top - box.top,
+          w: r.width,
+          h: r.height,
+        })),
+      })
+    }
+    return { w: Math.max(1, box.width), h: Math.max(1, box.height), links }
+  } finally {
+    hostEl.removeChild(probe)
+  }
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
@@ -161,8 +254,13 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(s)
 }
 
-async function canvasToJpeg(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) => void, bg: string): Promise<FragmentImage | null> {
-  const scale = 2
+async function canvasToJpeg(
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D) => void,
+  bg: string,
+  scale = 2,
+): Promise<FragmentImage | null> {
   const canvas = document.createElement('canvas')
   canvas.width = Math.max(1, Math.round(w * scale))
   canvas.height = Math.max(1, Math.round(h * scale))
@@ -197,7 +295,8 @@ async function rasterizeTrimmed(
   bg: string,
   ownW: number,
   ownH: number,
-): Promise<{ image: FragmentImage; cssW: number; cssH: number } | null> {
+  trimX = true,
+): Promise<{ image: FragmentImage; cssW: number; cssH: number; trimLeftCss: number; trimTopCss: number } | null> {
   try {
     const cw = Math.ceil(ownW + RASTER_BLEED * 2)
     const ch = Math.ceil(ownH + RASTER_BLEED * 2)
@@ -208,7 +307,7 @@ async function rasterizeTrimmed(
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pxW}" height="${pxH}" viewBox="0 0 ${cw} ${ch}">`
       + `<foreignObject x="0" y="0" width="${cw}" height="${ch}">`
       + `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${cw}px;height:${ch}px;overflow:visible;background:${bg};font-size:16px;color:#333;box-sizing:border-box;position:relative">`
-      + `<style>${css.replace(/]]>/g, ']]&gt;')}</style>`
+      + `<style><![CDATA[${css.replace(/]]>/g, ']]&gt;')}]]></style>`
       // 固定宽度让 .katex-display 的 text-align:center 有确定参考宽度
       + `<div style="position:absolute;left:${RASTER_BLEED}px;top:${RASTER_BLEED}px;width:${Math.ceil(ownW)}px">${xhtml}</div>`
       + `</div></foreignObject></svg>`
@@ -239,9 +338,11 @@ async function rasterizeTrimmed(
     }
     if (maxX < 0) return null
     const padPx = TRIM_PAD * RASTER_SCALE
-    const x0 = Math.max(0, minX - padPx)
+    // raw-html 保留容器全宽（trimX=false），避免 <div align="center"> / align="right"
+    // 的左右留白被裁掉后被 layoutEngine 推回左对齐。
+    const x0 = trimX ? Math.max(0, minX - padPx) : RASTER_BLEED * RASTER_SCALE
     const y0 = Math.max(0, minY - padPx)
-    const x1 = Math.min(pxW, maxX + 1 + padPx)
+    const x1 = trimX ? Math.min(pxW, maxX + 1 + padPx) : Math.min(pxW, (RASTER_BLEED + Math.ceil(ownW)) * RASTER_SCALE)
     const y1 = Math.min(pxH, maxY + 1 + padPx)
     const outW = Math.max(1, x1 - x0)
     const outH = Math.max(1, y1 - y0)
@@ -257,6 +358,8 @@ async function rasterizeTrimmed(
       image: { jpeg: dataUrlToBytes(out.toDataURL('image/jpeg', 0.94)), pxW: outW, pxH: outH },
       cssW: outW / RASTER_SCALE,
       cssH: outH / RASTER_SCALE,
+      trimLeftCss: x0 / RASTER_SCALE - RASTER_BLEED,
+      trimTopCss: y0 / RASTER_SCALE - RASTER_BLEED,
     }
   } catch {
     return null
@@ -281,7 +384,7 @@ async function rasterizeElement(
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`
       + `<foreignObject width="100%" height="100%">`
       + `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;overflow:hidden;font-size:16px;color:#333;box-sizing:border-box;position:relative">`
-      + `<style>${css.replace(/]]>/g, ']]&gt;')}</style>`
+      + `<style><![CDATA[${css.replace(/]]>/g, ']]&gt;')}]]></style>`
       // 内容按溢出量平移，保证上下标 / 分母落在画布内；固定宽度让
       // .katex-display 的 text-align:center 有确定的参考宽度。
       + `<div style="position:absolute;left:${contentOffset.x}px;top:${contentOffset.y}px;width:${contentSize.w}px">${xhtml}</div>`
@@ -332,14 +435,45 @@ async function imageSrcToUrl(url: string, src: PdfSource): Promise<string | null
   }
 }
 
-async function imageToJpeg(url: string, bg: string): Promise<{ image: FragmentImage; w: number; h: number } | null> {
+async function imageToJpeg(
+  url: string,
+  bg: string,
+  sizing?: { width?: number; height?: number },
+): Promise<{ image: FragmentImage; w: number; h: number } | null> {
   try {
     const img = await loadImage(url)
-    const w = img.naturalWidth, h = img.naturalHeight
-    if (!w || !h) return null
-    const image = await canvasToJpeg(w, h, ctx => ctx.drawImage(img, 0, 0, w, h), bg)
+    const natW = img.naturalWidth, natH = img.naturalHeight
+    if (!natW || !natH) return null
+    let w = natW, h = natH
+    if (sizing?.width && sizing?.height) {
+      w = sizing.width; h = sizing.height
+    } else if (sizing?.width) {
+      w = sizing.width; h = natH * (sizing.width / natW)
+    } else if (sizing?.height) {
+      h = sizing.height; w = natW * (sizing.height / natH)
+    }
+    // 小图标 / 徽章（如 shields.io SVG badge）用 3× 采样保锐利，避免缩放发糊
+    const scale = w <= 220 ? 3 : 2
+    const image = await canvasToJpeg(w, h, ctx => ctx.drawImage(img, 0, 0, w, h), bg, scale)
     return image ? { image, w, h } : null
   } catch { return null }
+}
+
+/** 远程图片转 data URI（绕开 CORS 污染 canvas，失败时退回原 URL）。 */
+async function fetchRemoteImageDataUri(url: string): Promise<string> {
+  try {
+    const res = await fetch(url)
+    if (!res.ok) return url
+    const blob = await res.blob()
+    return await new Promise<string>((resolve, reject) => {
+      const fr = new FileReader()
+      fr.onload = () => resolve(String(fr.result))
+      fr.onerror = () => reject(new Error('read image blob failed'))
+      fr.readAsDataURL(blob)
+    })
+  } catch {
+    return url
+  }
 }
 
 /**
@@ -354,13 +488,24 @@ async function buildBitmapFragment(
   css: string,
   bg: string,
   alt: string,
+  opts?: { trimX?: boolean; measured?: { w: number; h: number; links?: FragmentLink[] } },
 ): Promise<RichFragment> {
-  const own = measureOwn(el)
-  const got = await rasterizeTrimmed(el, css, bg, own.w, own.h)
+  const own = opts?.measured ?? measureOwn(el)
+  const trimX = opts?.trimX ?? true
+  const got = await rasterizeTrimmed(el, css, bg, own.w, own.h, trimX)
   if (got) {
     const img = document.createElement('img')
     img.setAttribute('src', `data:image/jpeg;base64,${uint8ToBase64(got.image.jpeg)}`)
     img.setAttribute('alt', alt)
+    const links = opts?.measured?.links?.map(l => ({
+      href: l.href,
+      rects: l.rects.map(r => ({
+        x: (r.x - got.trimLeftCss) * PX_TO_PT,
+        y: (r.y - got.trimTopCss) * PX_TO_PT,
+        w: r.w * PX_TO_PT,
+        h: r.h * PX_TO_PT,
+      })),
+    }))
     return {
       id, kind,
       w: got.cssW * PX_TO_PT, h: got.cssH * PX_TO_PT,
@@ -368,11 +513,21 @@ async function buildBitmapFragment(
       previewEl: img,
       pdf: null, formula: null, srcW: 0, srcH: 0,
       image: got.image,
+      links,
       fallbackText: alt,
     }
   }
   // foreignObject 不可用（少数 WebKit）时退回惰性光栅化 + 真实 DOM 预览。
   const w = own.w + 32, h = own.h + 32
+  const links = opts?.measured?.links?.map(l => ({
+    href: l.href,
+    rects: l.rects.map(r => ({
+      x: (r.x + 16) * PX_TO_PT,
+      y: (r.y + 16) * PX_TO_PT,
+      w: r.w * PX_TO_PT,
+      h: r.h * PX_TO_PT,
+    })),
+  }))
   return {
     id, kind,
     w: w * PX_TO_PT, h: h * PX_TO_PT,
@@ -381,6 +536,7 @@ async function buildBitmapFragment(
     pdf: null, formula: null, srcW: 0, srcH: 0,
     image: null,
     rasterize: () => rasterizeElement(el, css, w, h, bg, { w: own.w, h: own.h }, { x: 16, y: 16 }),
+    links,
     fallbackText: alt,
   }
 }
@@ -403,6 +559,7 @@ export async function buildFragments(
 
   const fragments: Record<string, RichFragment> = {}
   const byNode = new WeakMap<object, string>()
+  const htmlImages = new WeakMap<object, (string | null)[]>()
   /** 公式矢量先行测量，字体子集化（异步、串行）后统一落定；失败回退位图 */
   const pendingFormula: MeasuredFormula[] = []
   const formulaEls = new Map<string, Element>()
@@ -459,12 +616,50 @@ export async function buildFragments(
     } else if (item.kind === 'raw-html') {
       const clean = sanitizeHtml(String(node.value ?? ''))
       const el = elementFromHtml(`<div class="velo-editor"><div class="velo-html-block">${clean}</div></div>`)
+      await inlineHtmlImages(el, src)
+      const measured = await measureHtmlWithLinks(el)
       // 复用导出 HTML 的同一份编辑器 CSS，让 details / summary / abbr / kbd /
-      // mark 等自写标签的块级样式与 webview 一致；再重置 .velo-editor 的容器
-      // 布局（max-width / padding / margin 只属于导出文档外壳，不该进片段）。
-      const css = editorCss
+      // mark 等自写标签的块级样式与 webview 一致；先按 opts.dark 改写
+      // `@media (prefers-color-scheme: dark)`（同 htmlRenderer.forceColorScheme），
+      // 防止 OS 暗色主题把亮色 PDF 里的 h1/正文染成 #6aa3e0 / #e5e5e5；再重置
+      // .velo-editor 的容器布局（max-width / padding / margin 只属于导出文档外壳）。
+      const colorSchemeCond = opts.dark ? 'all' : 'not all'
+      const scopedEditorCss = editorCss.replace(
+        /@media\s*\(prefers-color-scheme:\s*dark\)/g,
+        `@media ${colorSchemeCond}`,
+      )
+      const css = scopedEditorCss
         + '\n.velo-editor{max-width:none!important;margin:0!important;padding:0!important;background:transparent!important;}'
-      frag = await buildBitmapFragment(id, 'image', el, css, bg, clean.replace(/<[^>]+>/g, ' ').trim())
+      frag = await buildBitmapFragment(
+        id, 'image', el, css, bg, clean.replace(/<[^>]+>/g, ' ').trim(),
+        { trimX: false, measured },
+      )
+    } else if (item.kind === 'html-img' && item.imgSpec) {
+      const spec = item.imgSpec
+      const rawUrl = /^https?:/i.test(spec.src)
+        ? await fetchRemoteImageDataUri(spec.src)
+        : await imageSrcToUrl(spec.src, src)
+      if (!rawUrl) { warnings.push(`图片无法读取: ${spec.src}`); return }
+      const got = await imageToJpeg(rawUrl, bg, { width: spec.width, height: spec.height })
+      if (!got) { warnings.push(`图片无法加载: ${spec.src}`); return }
+      const el = document.createElement('img')
+      el.setAttribute('src', rawUrl)
+      el.setAttribute('alt', spec.alt)
+      el.setAttribute('style', `width:${got.w}px;height:${got.h}px`)
+      frag = {
+        id, kind: 'image',
+        w: got.w * PX_TO_PT, h: got.h * PX_TO_PT,
+        contentSize: { w: got.w, h: got.h }, contentOffset: { x: 0, y: 0 },
+        previewEl: el,
+        pdf: null, formula: null, srcW: got.image.pxW, srcH: got.image.pxH,
+        image: got.image,
+        fallbackText: spec.alt,
+      }
+      fragments[id] = frag
+      let list = htmlImages.get(node as object)
+      if (!list) { list = []; htmlImages.set(node as object, list) }
+      list[item.imgIndex ?? 0] = id
+      return
     } else if (item.kind === 'image') {
       const url = await imageSrcToUrl(String(node.url ?? ''), src)
       if (!url) { warnings.push(`图片无法读取: ${node.url}`); return }
@@ -527,5 +722,5 @@ export async function buildFragments(
     }
   }
 
-  return { fragments, byNode, warnings, formulaFonts }
+  return { fragments, byNode, htmlImages, warnings, formulaFonts }
 }

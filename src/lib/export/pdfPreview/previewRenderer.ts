@@ -271,7 +271,7 @@ export function renderPageDom(doc: PdfDocument, index: number, scale: number): H
           break
         }
         const box = el('div',
-          `position:absolute;left:${op.x * s}px;top:${op.y * s}px;width:${op.w * s}px;height:${op.h * s}px;overflow:hidden;`)
+          `position:absolute;left:${op.x * s}px;top:${op.y * s}px;width:${op.w * s}px;height:${op.h * s}px;overflow:hidden;pointer-events:none;`)
         box.dataset.frag = op.id
         const natW = fr.w / PX_TO_PT, natH = fr.h / PX_TO_PT
         const inner = el('div', `position:absolute;left:0;top:0;width:${natW}px;height:${natH}px;transform-origin:0 0;transform:scale(${(op.w * s) / Math.max(1, natW)});`)
