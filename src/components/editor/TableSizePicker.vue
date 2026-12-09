@@ -148,8 +148,16 @@ function onKeydown(event: KeyboardEvent) {
     return
   }
 
-  // 在数字输入框内时放行左右方向键用于移动输入光标
+  // 在数字输入框内时放行左右方向键与撤销快捷键
   if (inInput) return
+
+  // 未选尺寸直接按 Ctrl/Cmd+Z 时视为取消弹窗，避免残留浮层与后续编辑冲突
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
+    event.preventDefault()
+    event.stopPropagation()
+    emit('close')
+    return
+  }
 
   switch (event.key) {
     case 'ArrowUp':

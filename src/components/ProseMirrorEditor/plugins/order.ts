@@ -13,6 +13,7 @@ export const CANONICAL_PLUGIN_ORDER: readonly string[] = [
   // ── Suggest ─────────────────────────────────────────────────────────
   'codeBlockLangSuggest', // handleKeyDown must precede Enter keymap chain
   'emojiSuggest', // handleKeyDown must precede keymap
+  'slashCommand', // handleKeyDown must precede Enter keymap chain
 
   // ── Keymap ──────────────────────────────────────────────────────────
   'keymap.backspaceDeleteSelectAll',

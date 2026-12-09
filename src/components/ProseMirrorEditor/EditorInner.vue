@@ -240,6 +240,32 @@ const editorMenuCtx = shallowRef<EditorContextTarget | null>(null)
 const showTablePicker = ref(false)
 const tablePickerX = ref(0)
 const tablePickerY = ref(0)
+const slashState = shallowRef<SlashCommandSnapshot>(INACTIVE_SLASH_SNAPSHOT)
+
+function onSlashSelect(item: SlashCommandItem) {
+  const view = getView()
+  if (!view || view.isDestroyed) return
+  commitSlashCommandItem(view, item)
+}
+
+function onSlashHover(index: number) {
+  const view = getView()
+  if (!view || view.isDestroyed) return
+  setSlashHighlightIndex(view, index)
+}
+
+const slashCommandPlugin = createSlashCommandPlugin({
+  onStateChange: (snapshot) => {
+    if (snapshot.active) {
+      showTableMenu.value = false
+      showMermaidMenu.value = false
+      showImageMenu.value = false
+      showEditorMenu.value = false
+      showTablePicker.value = false
+    }
+    slashState.value = snapshot
+  },
+})
 
 function closeAllEditorMenus() {
   showTableMenu.value = false
@@ -247,6 +273,10 @@ function closeAllEditorMenus() {
   showImageMenu.value = false
   showEditorMenu.value = false
   showTablePicker.value = false
+  if (slashState.value.active) {
+    const view = getView()
+    if (view && !view.isDestroyed) dismissSlashCommand(view)
+  }
 }
 
 function openTableSizePickerAtCursor(view: EditorView) {
@@ -337,6 +367,15 @@ import { codeBlockEnterCommand, codeBlockBackspaceCommand } from './syntax/block
 import { frontmatterBackspaceCommand } from './syntax/block/frontmatter'
 import { codeBlockLangSuggestPlugin } from './plugins/codeBlockLangSuggest'
 import { emojiSuggestPlugin } from './plugins/emojiSuggest'
+import {
+  createSlashCommandPlugin,
+  commitSlashCommandItem,
+  dismissSlashCommand,
+  setSlashHighlightIndex,
+  INACTIVE_SLASH_SNAPSHOT,
+  type SlashCommandSnapshot,
+} from './plugins/slashCommand'
+import type { SlashCommandItem } from './plugins/slashCommands'
 import { hrEnterCommand } from './syntax/block/hr'
 import { frontmatterEnterCommand } from './syntax/block/frontmatter'
 import './syntax' // 触发 syntax registry 注册副作用(block + inline 全套语法)
@@ -346,6 +385,7 @@ import TableContextMenu from './TableContextMenu.vue'
 import MermaidContextMenu from './MermaidContextMenu.vue'
 import ImageContextMenu from './ImageContextMenu.vue'
 import EditorContextMenu, { type EditorMenuAction } from './EditorContextMenu.vue'
+import SlashCommandMenu from './SlashCommandMenu.vue'
 import TableSizePicker from '../editor/TableSizePicker.vue'
 import { useDocumentStore } from '@/stores/document'
 import { useContextMenu } from '../../composables/useContextMenu'
@@ -753,6 +793,8 @@ const pluginEntries: PluginEntry[] = [
   { id: 'codeBlockLangSuggest', plugin: codeBlockLangSuggestPlugin },
   // `:short` emoji 自动补全下拉:handleKeyDown 需拦截 ArrowUp/Down/Enter/Escape。
   { id: 'emojiSuggest', plugin: emojiSuggestPlugin },
+  // 行首 `/` 功能速览下拉:handleKeyDown 需早于 Enter 链拦截导航与提交。
+  { id: 'slashCommand', plugin: slashCommandPlugin },
 
   // ── Keymap ────────────────────────────────────────────────────────
   // 自定义 Backspace / Delete:
@@ -777,7 +819,20 @@ const pluginEntries: PluginEntry[] = [
       'Mod-a': chainCommands(selectInsideCodeBlock, selectAll),
     }),
   },
-  { id: 'keymap.undoRedo', plugin: keymap({ 'Mod-z': undo, 'Mod-y': redo, 'Mod-Shift-z': redo }) },
+  {
+    id: 'keymap.undoRedo',
+    plugin: keymap({
+      'Mod-z': (state, dispatch, view) => {
+        if (showTablePicker.value) {
+          onCloseTablePicker()
+          return true
+        }
+        return undo(state, dispatch, view)
+      },
+      'Mod-y': redo,
+      'Mod-Shift-z': redo,
+    }),
+  },
   // Enter 链:
   //   0. foldEnter:光标紧贴折叠态 `...` 后 → 展开折叠 + 在折叠内容
   //      末尾后插入空段落(先于所有其他 Enter 处理)
@@ -1491,13 +1546,15 @@ const mermaidMenuRef = ref<InstanceType<typeof MermaidContextMenu> | null>(null)
 const imageMenuRef = ref<InstanceType<typeof ImageContextMenu> | null>(null)
 const editorMenuRef = ref<InstanceType<typeof EditorContextMenu> | null>(null)
 const tablePickerRef = ref<InstanceType<typeof TableSizePicker> | null>(null)
+const slashMenuRef = ref<InstanceType<typeof SlashCommandMenu> | null>(null)
 useContextMenu({
   isOpen: () =>
     showTableMenu.value
     || showMermaidMenu.value
     || showImageMenu.value
     || showEditorMenu.value
-    || showTablePicker.value,
+    || showTablePicker.value
+    || slashState.value.active,
   getMenuEl: () => [
     tableMenuRef.value?.rootEl,
     mermaidMenuRef.value?.rootEl,
@@ -1505,6 +1562,7 @@ useContextMenu({
     editorMenuRef.value?.rootEl,
     editorMenuRef.value?.submenuEl,
     tablePickerRef.value?.rootEl,
+    slashMenuRef.value?.rootEl,
   ],
   close: () => {
     const wasPicker = showTablePicker.value
@@ -1594,5 +1652,16 @@ onBeforeUnmount(() => {
     :y="tablePickerY"
     @select="onInsertTableWithSize"
     @close="onCloseTablePicker"
+  />
+  <SlashCommandMenu
+    v-if="slashState.active"
+    ref="slashMenuRef"
+    :x="slashState.x"
+    :y="slashState.y"
+    :anchor-top="slashState.anchorTop"
+    :items="slashState.items"
+    :highlight-index="slashState.highlightIndex"
+    @select="onSlashSelect"
+    @hover="onSlashHover"
   />
 </template>

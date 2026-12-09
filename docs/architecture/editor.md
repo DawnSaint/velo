@@ -45,7 +45,7 @@
 
 | 段 | 插件 |
 | --- | --- |
-| Suggest | `codeBlockLangSuggest`、`emojiSuggest` |
+| Suggest | `codeBlockLangSuggest`、`emojiSuggest`、`slashCommand` |
 | Keymap | `keymap.backspaceDeleteSelectAll`、`keymap.undoRedo`、`keymap.enter`、`keymap.base`、`tabIndent`、`dollarEnterToMathBlock`、`imageKeymap` |
 | Cursor & History | `dropCursor`、`gapCursor`、`history` |
 | Context Menus | `mermaidContextMenu`、`imageContextMenu` |
@@ -218,6 +218,6 @@ ProseMirror 的 NodeView / Decoration / Plugin 在 TS 中命令式创建 DOM 并
 | `image/imageEditPlugin.ts`、`image/imageNodeView.ts` | `velo-image-*` | `_editor-image.scss` |
 | `nodes/HrNodeView.ts` | `velo-hr` | `_editor-hr.scss` |
 | `nodes/EmojiNodeView.ts`、`plugins/emojiSourceEdit.ts`、`plugins/emojiSuggest.ts` | `velo-emoji*` | `_editor-emoji.scss` |
-| `plugins/linkClick.ts`、`plugins/markSourceEdit.ts`、`plugins/charRefSourceEdit.ts`、`plugins/escapeSourceEdit.ts`、`findreplace/findHighlight.ts`、`plugins/focusMode.ts` | `velo-*-source-edit` / `velo-char-ref-*` / `velo-escape-*` / `velo-find-*` / `velo-focus-active` | `_editor-base.scss`、`_editor-html-blocks.scss` |
+| `plugins/linkClick.ts`、`plugins/markSourceEdit.ts`、`plugins/charRefSourceEdit.ts`、`plugins/escapeSourceEdit.ts`、`plugins/slashCommand.ts`、`findreplace/findHighlight.ts`、`plugins/focusMode.ts` | `velo-*-source-edit` / `velo-char-ref-*` / `velo-escape-*` / `velo-slash-placeholder` / `velo-find-*` / `velo-focus-active` | `_editor-base.scss`、`_editor-html-blocks.scss` |
 | `plugins/tableInsertHandle.ts` | `velo-t-pick-handle` / `velo-t-insert-*` | `_editor-tables.scss` |
 | `nodes/CodeWrapPlugin.ts` | `data-velo-wrap`（属性） | `_editor-code.scss` |

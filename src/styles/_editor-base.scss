@@ -330,3 +330,11 @@ img.ProseMirror-separator {
     background: var(--surface-3);
   }
 }
+
+// 行首 `/` 斜杠命令激活且无输入关键词时的行内占位提示（Decoration.widget）
+.velo-slash-placeholder {
+  color: var(--editor-text-muted);
+  opacity: 0.65;
+  pointer-events: none;
+  user-select: none;
+}
