@@ -1,12 +1,11 @@
 <script setup lang="ts">
 // 右下悬浮状态胶囊(替代旧底部通栏 StatusBar 右侧区段):
-// 收纳未保存 Diff 入口 / 源码模式切换 / 阅读只读锁 / 字数统计浮层 / 光标行列号。
+// 收纳未保存 Diff 入口 / 源码模式切换 / 阅读只读锁 / 字数统计浮层。
 // 工作区切换已迁至 Sidebar 底栏。
 
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Code2, Eye, PenLine, PenOff, Terminal } from '@lucide/vue'
 import { computeDocumentStats } from '@/utils/documentStats'
-import type { CursorPosition } from '@/utils/editorCursor'
 
 const props = withDefaults(defineProps<{
   content: string
@@ -16,7 +15,6 @@ const props = withDefaults(defineProps<{
   sourceMode: boolean
   readOnly: boolean
   readOnlyLocked: boolean
-  cursor: CursorPosition
   settingsActive?: boolean
   diffViewActive?: boolean
   /** 'capsule' = Island 右下悬浮胶囊; 'zen-header' = Zen 顶栏右上精简状态条 */
@@ -215,15 +213,6 @@ onBeforeUnmount(() => {
     >
       {{ fmt.format(stats.words) }} 字
     </button>
-
-    <span class="capsule-sep" aria-hidden="true">·</span>
-
-    <span
-      class="shrink-0 px-0.5 tabular-nums"
-      :title="`行 ${fmt.format(cursor.line)}, 列 ${fmt.format(cursor.column)}`"
-    >
-      {{ fmt.format(cursor.line) }}:{{ fmt.format(cursor.column) }}
-    </span>
 
     <div
       v-if="statsOpen"

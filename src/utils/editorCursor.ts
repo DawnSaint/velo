@@ -3,7 +3,7 @@ export interface CursorPosition {
   column: number
 }
 
-export const DEFAULT_CURSOR_POSITION: CursorPosition = { line: 1, column: 1 }
+const DEFAULT_CURSOR_POSITION: CursorPosition = { line: 1, column: 1 }
 
 export function cursorFromTextBefore(textBeforeCursor: string): CursorPosition {
   if (!textBeforeCursor) return DEFAULT_CURSOR_POSITION

@@ -47,7 +47,6 @@ import ImagePreviewLightbox from '@/components/ImagePreviewLightbox.vue'
 import ExportPanel from '@/components/ExportPanel.vue'
 import PdfPreviewPanel from '@/components/PdfPreviewPanel.vue'
 import ZoomIndicator from '@/components/ZoomIndicator.vue'
-import { DEFAULT_CURSOR_POSITION, type CursorPosition } from '@/utils/editorCursor'
 import type { HeadingBreadcrumb } from '@/utils/breadcrumbs'
 import { useResizeSplitter } from '@/composables/useResizeSplitter'
 import { dirnameSync } from '@/utils/imagePath'
@@ -757,10 +756,6 @@ const findCaseSensitive = ref(false)
 const findWholeWord = ref(false)
 const findRegex = ref(false)
 const findShowReplace = ref(false)
-const cursorPosition = ref<CursorPosition>(DEFAULT_CURSOR_POSITION)
-function updateCursorPosition(position: CursorPosition) {
-  cursorPosition.value = position
-}
 const headingContext = ref<HeadingBreadcrumb[]>([])
 function updateHeadingContext(chain: HeadingBreadcrumb[]) {
   headingContext.value = chain
@@ -1670,7 +1665,6 @@ watch(editorRef, (v) => {
           :source-mode="documentStore.sourceMode"
           :read-only="documentStore.readOnly"
           :read-only-locked="documentStore.readOnlyLocked"
-          :cursor="cursorPosition"
           :settings-active="settingsActive"
           :diff-view-active="versionHistoryStore.diffViewActive"
           @open-quick-open="openCommandPalette()"
@@ -1828,7 +1822,6 @@ watch(editorRef, (v) => {
                   :focus-mode="focusMode"
                   :typewriter-mode="typewriterMode"
                   @update:model-value="documentStore.setContent"
-                  @cursor-position-change="updateCursorPosition"
                   @heading-context-change="updateHeadingContext"
                   @open-global-search="openGlobalSearchFromFind"
                 />
@@ -1843,7 +1836,6 @@ watch(editorRef, (v) => {
                   :focus-mode="focusMode"
                   :typewriter-mode="typewriterMode"
                   @update:model-value="documentStore.setContent"
-                  @cursor-position-change="updateCursorPosition"
                   @heading-context-change="updateHeadingContext"
                   @open-global-search="openGlobalSearchFromFind"
                 />
@@ -1872,7 +1864,6 @@ watch(editorRef, (v) => {
           :source-mode="documentStore.sourceMode"
           :read-only="documentStore.readOnly"
           :read-only-locked="documentStore.readOnlyLocked"
-          :cursor="cursorPosition"
           :settings-active="settingsActive"
           :diff-view-active="versionHistoryStore.diffViewActive"
           @toggle-source-mode="documentStore.toggleSourceMode()"

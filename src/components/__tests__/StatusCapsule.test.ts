@@ -11,7 +11,6 @@ function mountCapsule(overrides: Record<string, unknown> = {}) {
       sourceMode: false,
       readOnly: false,
       readOnlyLocked: false,
-      cursor: { line: 2, column: 3 },
       ...overrides,
     },
   })
@@ -68,8 +67,7 @@ describe('StatusCapsule', () => {
     expect(wrapper.find('[data-testid="zen-status-bar"]').exists()).toBe(true)
     expect(wrapper.text()).not.toContain('Ctrl+P')
     expect(wrapper.text()).toContain('字')
-    // Zen 精简态不展示光标行列与右下角未保存文本，且正常可编辑态不展示只读锁
-    expect(wrapper.text()).not.toContain('2:3')
+    // Zen 精简态不展示右下角未保存文本，且正常可编辑态不展示只读锁
     expect(wrapper.text()).not.toContain('未保存')
     expect(wrapper.find('[aria-label="切换到阅读模式"]').exists()).toBe(false)
 

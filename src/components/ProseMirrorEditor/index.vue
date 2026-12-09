@@ -1,9 +1,11 @@
 <script setup lang="ts">
 
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { NodeSelection, TextSelection } from 'prosemirror-state'
 import EditorInner from './EditorInner.vue'
 import FindReplace from '@/components/editor/findreplace/FindReplace.vue'
+import ScrollEdgeFade from '@/components/editor/ScrollEdgeFade.vue'
+import { useScrollEdgeFade } from '@/composables/useScrollEdgeFade'
 import { createPmBackend } from './findreplace/pmBackend'
 import type { WysiwygEditorHandle, ReorganizeAssetPayload } from '@/components/editor/types'
 import { captureAnchor as captureCrossModeAnchor, applyAnchor as applyCrossModeAnchor, type CrossModeAnchor } from '@/components/crossModeSync'
@@ -66,6 +68,14 @@ const editorStyle = computed(() => ({
 // 不会冒泡到作为子级的 <EditorInner>。所以这里把 @click 挂在最外层 card div 上,
 // 走 defineExpose 拿到的 focusEditor() 调到 inner 里的 editor。
 const innerRef = ref<InstanceType<typeof EditorInner> | null>(null)
+const scrollContainerRef = ref<HTMLElement | null>(null)
+const contentElRef = shallowRef<HTMLElement | null>(null)
+const { canScrollUp, canScrollDown } = useScrollEdgeFade(scrollContainerRef, contentElRef)
+
+onMounted(() => {
+  contentElRef.value = getEditorView()?.dom ?? null
+})
+
 function onCardClick() {
   innerRef.value?.focusEditor()
 }
@@ -268,7 +278,7 @@ defineExpose({
     class="relative flex-1 min-w-0 bg-[var(--surface-2)]"
     @click="onCardClick"
   >
-    <div v-velo-scroll class="flex justify-center-safe h-full w-full overflow-auto px-8 py-6 relative">
+    <div ref="scrollContainerRef" v-velo-scroll class="flex justify-center-safe h-full w-full overflow-auto px-8 py-6 relative">
       <div
         :class="{
           'dark': props.darkMode,
@@ -294,6 +304,7 @@ defineExpose({
         />
       </div>
     </div>
+    <ScrollEdgeFade :top="canScrollUp" :bottom="canScrollDown" />
     <!-- C3: 大文档 loading 遮罩 —— 在滚动容器外，absolute inset-0 相对外层 div.relative -->
     <div
       v-if="docLoading"

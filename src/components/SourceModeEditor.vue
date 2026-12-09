@@ -27,6 +27,8 @@ import {
   setShikiTheme,
 } from '@/components/editor/shikiCmPlugin'
 import FindReplace from '@/components/editor/findreplace/FindReplace.vue'
+import ScrollEdgeFade from '@/components/editor/ScrollEdgeFade.vue'
+import { useScrollEdgeFade } from '@/composables/useScrollEdgeFade'
 import { createCmBackend } from '@/components/editor/findreplace/cmBackend'
 import { cmFindHighlightField } from '@/components/editor/findreplace/cmFindHighlight'
 import { cmLineHighlightField, cmLineHighlightDeco } from '@/components/editor/findreplace/cmLineHighlight'
@@ -79,6 +81,9 @@ const editorStore = useEditorStore()
 
 const hostRef = ref<HTMLDivElement | null>(null)
 const viewRef = shallowRef<EditorView | null>(null)
+const scrollElRef = shallowRef<HTMLElement | null>(null)
+const contentElRef = shallowRef<HTMLElement | null>(null)
+const { canScrollUp, canScrollDown } = useScrollEdgeFade(scrollElRef, contentElRef)
 
 // ============================================================
 //  主题镜像 —— 初值取自 store(App.vue codeBlockReady 已 ensure 过 bootstrap
@@ -698,6 +703,8 @@ onMounted(async () => {
   viewRef.value = view
   prevActiveId = documentStore.activeId
   attachVeloScroll(view.scrollDOM)
+  scrollElRef.value = view.scrollDOM
+  contentElRef.value = view.contentDOM
 view.focus()
 emitCursorPosition(view)
 emitHeadingContext(view)
@@ -722,6 +729,8 @@ onBeforeUnmount(() => {
     cmRafId = null
   }
   if (viewRef.value) detachVeloScroll(viewRef.value.scrollDOM)
+  scrollElRef.value = null
+  contentElRef.value = null
   viewRef.value?.destroy()
   viewRef.value = null
 })
@@ -741,6 +750,7 @@ defineExpose({
     :style="{ '--md-font-size': props.fontSize }">
 
     <div ref="hostRef" class="velo-cm-host" />
+    <ScrollEdgeFade :top="canScrollUp" :bottom="canScrollDown" />
     <!-- 查找替换面板:与 ProseMirrorEditor 共用同一份 FindReplace.vue,
          仅后端不同(CM6)。findOpen 由 App.vue 透传;用户意图(query / 选项)经
          App.vue provide → FindReplace inject 共享,切模式时面板保持打开、query 保留。 -->
