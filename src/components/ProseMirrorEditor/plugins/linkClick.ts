@@ -36,6 +36,7 @@ import { useDocumentStore } from '@/stores/document'
 import { dirnameSync } from '@/utils/imagePath'
 import { isMarkdownPath } from '@/utils/markdownPath'
 import { fromMarkdown, toMarkdown } from '../editor/markdownIO'
+import { buildInlineSourceDecorations } from '../editor/inlineSourceDecorations'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { refreshViewport } from '../nodes/viewportPlugin'
 
@@ -119,9 +120,12 @@ export const linkClickPlugin = new Plugin<LinkEditState>({
       const pluginState = linkClickPluginKey.getState(state)
       if (!pluginState?.session) return DecorationSet.empty
       const { editFrom, editTo } = pluginState.session
-      return DecorationSet.create(state.doc, [
-        Decoration.inline(editFrom, editTo, { class: 'velo-link-source-edit' }),
-      ])
+      const source = state.doc.textBetween(editFrom, editTo, '\n', '\n')
+      const decos: Decoration[] = [
+        Decoration.inline(editFrom, editTo, { 'data-link-source-edit': '' }),
+        ...buildInlineSourceDecorations(source, editFrom, editTo, 'link'),
+      ]
+      return DecorationSet.create(state.doc, decos)
     },
   },
 
@@ -137,7 +141,7 @@ export const linkClickPlugin = new Plugin<LinkEditState>({
   },
 })
 
-/** Escape → 还原点击瞬间的源码文本,放弃编辑 */
+/** Escape → 还原点击瞬间的链接,放弃编辑 */
 export const linkEditEscapeKeymap = keymap({
   Escape: (state, dispatch) => {
     const pluginState = linkClickPluginKey.getState(state)
@@ -145,11 +149,15 @@ export const linkEditEscapeKeymap = keymap({
 
     const { editFrom, editTo, originalSource } = pluginState.session
     if (dispatch) {
-      const tr = state.tr
-        .delete(editFrom, editTo)
-        .insertText(originalSource, editFrom)
-        .setMeta(linkClickPluginKey, { type: 'cancel' } as const)
-        .setSelection(TextSelection.create(state.tr.doc, editFrom + 1))
+      let tr = state.tr.setMeta(linkClickPluginKey, { type: 'cancel' } as const)
+      const parsed = parseLinkSource(originalSource)
+      if (parsed) {
+        tr = replaceWithParsedLink(tr, editFrom, editTo, parsed, state.schema)
+      }
+      else {
+        tr = tr.delete(editFrom, editTo).insertText(originalSource, editFrom)
+        tr = tr.setSelection(TextSelection.create(tr.doc, editFrom + 1))
+      }
       dispatch(tr)
     }
     return true
@@ -201,14 +209,16 @@ function startLinkEdit(view: EditorView, event: MouseEvent): void {
     /* jsdom or other layout-less env: fall through to text-node fallback */
   }
 
-  // 2. fallback:从 anchor 的 text 子节点找位置 —— posAtDOM 在 text node 上
-  //    比 posAtDOM 在 element 上更准确,jsdom 无布局时也走这条
+  // 2. fallback:从 anchor 子树找 text 节点 —— 支持 `<a><code>...</code></a>` 等嵌套结构,
+  //    jsdom 无布局或点击落在 padding 边界时走这条
   if (pos == null) {
     const anchorEl = findAnchor(view, event.target)
     if (anchorEl) {
-      for (const child of Array.from(anchorEl.childNodes)) {
-        if (child.nodeType !== Node.TEXT_NODE || !child.textContent) continue
-        const textPos = view.posAtDOM(child, 0)
+      const walker = document.createTreeWalker(anchorEl, NodeFilter.SHOW_TEXT)
+      let textNode: Node | null
+      while ((textNode = walker.nextNode())) {
+        if (!textNode.textContent) continue
+        const textPos = view.posAtDOM(textNode, Math.min(1, textNode.textContent.length))
         if (textPos == null) continue
         const $p = view.state.doc.resolve(textPos)
         if (linkMark.isInSet($p.marks())) {
@@ -251,6 +261,43 @@ function startLinkEdit(view: EditorView, event: MouseEvent): void {
   view.dispatch(tr)
 }
 
+function replaceWithParsedLink(
+  tr: Transaction,
+  editFrom: number,
+  editTo: number,
+  parsed: { text: string, href: string, title: string },
+  schema: EditorView['state']['schema'],
+): Transaction {
+  // 用 markdownIO 解析内层文本,得到含 marks 的 inline nodes
+  const innerDoc = fromMarkdown(parsed.text, schema)
+  const paragraph = innerDoc.firstChild
+  const inlineNodes: PMNode[] = []
+  paragraph?.forEach(child => inlineNodes.push(child))
+
+  tr = tr.delete(editFrom, editTo)
+
+  if (inlineNodes.length === 0) {
+    // 空链接,只插 link mark 不带文本(罕见)
+    return tr.setSelection(TextSelection.create(tr.doc, editFrom))
+  }
+
+  // 计算 inline nodes 的总大小,以便正确贴 link mark
+  // PM 中 inline node 的位置:节点自身的 pos..pos+nodeSize
+  let cursor = editFrom
+  // 有 title 才设(schema default null),避免无 title 链接被写成 title='' 影响 toMarkdown
+  const linkMark = schema.marks.link.create(
+    parsed.title ? { href: parsed.href, title: parsed.title } : { href: parsed.href },
+  )
+  for (const node of inlineNodes) {
+    tr = tr.insert(cursor, node)
+    if (node.isText) {
+      tr = tr.addMark(cursor, cursor + node.nodeSize, linkMark)
+    }
+    cursor += node.nodeSize
+  }
+  return tr.setSelection(TextSelection.create(tr.doc, editFrom + 1))
+}
+
 /** 把 [editFrom, editTo] 范围解析回链接或纯文本。供 view.update 在 apply 检测到光标离开后调用。 */
 function commitLinkEdit(view: EditorView): void {
   const pluginState = linkClickPluginKey.getState(view.state)
@@ -269,36 +316,7 @@ function commitLinkEdit(view: EditorView): void {
     return
   }
 
-  // 用 markdownIO 解析内层文本,得到含 marks 的 inline nodes
-  const innerDoc = fromMarkdown(parsed.text, view.state.schema)
-  const paragraph = innerDoc.firstChild
-  const inlineNodes: PMNode[] = []
-  paragraph?.forEach(child => inlineNodes.push(child))
-
-  tr = tr.delete(editFrom, editTo)
-
-  if (inlineNodes.length === 0) {
-    // 空链接,只插 link mark 不带文本(罕见)
-    tr = tr.setSelection(TextSelection.create(tr.doc, editFrom))
-    view.dispatch(tr)
-    return
-  }
-
-  // 计算 inline nodes 的总大小,以便正确贴 link mark
-  // PM 中 inline node 的位置:节点自身的 pos..pos+nodeSize
-  let cursor = editFrom
-  // 有 title 才设(schema default null),避免无 title 链接被写成 title='' 影响 toMarkdown
-  const linkMark = view.state.schema.marks.link.create(
-    parsed.title ? { href: parsed.href, title: parsed.title } : { href: parsed.href },
-  )
-  for (const node of inlineNodes) {
-    tr = tr.insert(cursor, node)
-    if (node.isText) {
-      tr = tr.addMark(cursor, cursor + node.nodeSize, linkMark)
-    }
-    cursor += node.nodeSize
-  }
-  tr = tr.setSelection(TextSelection.create(tr.doc, editFrom + 1))
+  tr = replaceWithParsedLink(tr, editFrom, editTo, parsed, view.state.schema)
   view.dispatch(tr)
 }
 

@@ -29,7 +29,8 @@
     border-color: var(--surface-border);
   }
 
-  mark {
+  mark,
+  .velo-md-highlight {
     background: #5d4d00;
     color: #f0d96f;
   }
@@ -62,7 +63,8 @@
   }
 
   // 暗色模式链接颜色:亮模式的 #576b95 在暗色画布上对比度低,改用淡蓝
-  a {
+  a,
+  .velo-md-link {
     color: #7aa6d8;
   }
   a:hover {

@@ -57,23 +57,8 @@
   }
 }
 
-// inline source edit 视觉指示
-// linkClickPlugin 等编辑态的源码文本加上 .velo-link-source-edit,提示用户
-// "这是在编辑 markdown 源码"——等宽字体 + 浅灰底,与正文区分开
-.velo-link-source-edit {
-  font-family: var(--font-mono);
-  background-color: var(--surface-hover);
-  border-radius: 3px;
-  padding: 0 3px;
-  color: #666;
-}
-
-:is(.dark .velo-editor, .velo-editor.dark) .velo-link-source-edit {
-  color: var(--editor-text-muted);
-}
-
 // html 源码编辑态视觉指示(htmlSourceEditPlugin)
-// 复用 link source edit 同款等宽字体 + 浅灰底
+// 等宽字体 + 浅灰底,与正文区分开
 .velo-html-source-edit {
   font-family: var(--font-mono);
   background-color: var(--surface-hover);

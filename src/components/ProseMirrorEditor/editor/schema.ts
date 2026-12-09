@@ -602,7 +602,9 @@ const marks: Record<string, MarkSpec> = {
     code: true,
     parseDOM: [{ tag: 'code' }],
     toDOM: () => ['code'],
-    excludes: '_',
+    // 仅同类互斥，不排斥外层容器 mark（CommonMark 允许 ``[`code`](url)`` / ``**`code`**``；
+    // 反引号内部的语法转换与快捷键由 syntaxAutoFormat / markCommands 显式拦截）
+    excludes: 'code',
   },
 
   emphasis: {

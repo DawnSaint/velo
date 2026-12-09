@@ -91,7 +91,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 
 ### 源码编辑 session 七件套
 
-`imageEdit` / `linkClick` / `markSourceEdit` / `htmlSourceEdit` / `emojiSourceEdit` / `charRefSourceEdit` / `escapeSourceEdit` 共享同一状态机：进入 = 把渲染节点临时替换成源码纯文本；用户键入 = 普通事务（state 随位置平移）；移出 / Escape = commit 或还原。共用辅助在 `editor/sourceEditSession.ts`（`getSourceEditRanges` 供 `toMarkdown` 用占位符绕开转义）；瞬时视图切换事务挂 `editor/transactionMeta.ts` 的 `SKIP_CONTENT_EMIT`。
+`imageEdit` / `linkClick` / `markSourceEdit` / `htmlSourceEdit` / `emojiSourceEdit` / `charRefSourceEdit` / `escapeSourceEdit` 共享同一状态机：进入 = 把渲染节点临时替换成源码纯文本；用户键入 = 普通事务（state 随位置平移）；移出 / Escape = commit 或还原。共用辅助在 `editor/sourceEditSession.ts`（`getSourceEditRanges` 供 `toMarkdown` 用占位符绕开转义）；瞬时视图切换事务挂 `editor/transactionMeta.ts` 的 `SKIP_CONTENT_EMIT`。其中 `markSourceEdit` / `linkClick` 展开态通过 `editor/inlineSourceDecorations.ts` 在 `props.decorations` 实时叠加 Typora / Obsidian 风格装饰（定界符与链接 URL 挂浅灰 `.velo-md-syntax` / `.velo-md-link-url`，内容区复用 `.velo-md-*` 保持原排版样式，语法改坏时装饰实时撤回），不改动底层纯文本 session 状态机。
 
 ## 关键取舍
 
@@ -100,6 +100,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **块级增量序列化与原文切片保真**：无原文基线时（`toMarkdownIncremental`），用 PM 结构共享判净，只重序列化脏块及邻块再 `\n\n` 拼回，字节级等于全量 `toMarkdown`（测试守护），文档级后处理复用 `markdownIO.finalizeMarkdown`。有文档基线时（`parseMarkdownForDoc` + `serializeDocIncremental`），按 `preprocessSourceWithMap` 逆映射记录每个顶层块与块间空行的磁盘原始切片（`RawDocBaseline`）：净块（引用相等或 `PMNode.eq` 还原）与槽位未变的空行间隙逐字节复用原文切片，仅脏块单独走 `toMarkdown`；含被丢弃块节点（如未支持的 `definition`）时自动退回常规序列化避免半边残留；源码编辑占位符期间走 `serializeDocTransient` 保住原文切片基线且不污染缓存。
 - **空文档 canonical 必须是 `''`**：尾部空行补偿会命中"整篇只有 schema 强制占位 paragraph"的空文档，产出 `'\n\n\n'` —— 源码模式渲染成 4 行、WYSIWYG 只有 1 行。补偿前判 `k === doc.childCount` 直接返回 `''`；`documentStore` 只认 `''` 为空文档基线。
 - **行内 mark 按「连续共享外层 mark」建容器树**：`pmInlineToMdast` → `processSpans` → `buildMarkTree`，分隔符只在整段两端各出现一次；underline / highlight / sup / sub 无 GFM 原生容器，用 html 边界节点输出。
+- **`code` mark 不得设 `excludes: '_'`**：CommonMark 允许外层容器（`link` / `strong` / `emphasis` 等）包裹行内代码（如 ``[`foo`](url)``）；`fromMarkdown` 走 `schema.text` 不校验 `excludes`，若 schema 保留 `excludes: '_'`，则在 `linkClick` commit（`tr.addMark`）、`inlineCodeSyntax` 或富文本粘贴（`DOMParser`）时会静默丢弃外层 mark。`code` 仅自互斥（`excludes: 'code'`），反引号内部语法转换与快捷键由 `syntaxAutoFormat` / `markCommands` 显式拦截。
 - **marker 保真**：自定义 strong / emphasis handler 读 `mark.attrs.marker`；`buildMarkSource` 自己按 marker 拼源码（`toMarkdown` 恒输出 `_` / `**`，会丢原始分隔符）。
 - **字符实体靠 `char_ref` mark 保真，普通空格不编码成实体**：`remark-parse` 把 `&#x20;` / `&nbsp;` 解码进 mdast，实体字面量不进 PM doc —— 这就是"搜得到、定位不到"的根因。`editor/charRef.ts` 在 parse 阶段用 mdast position 回查，把"哪几个解码字符来自哪个实体"记进 mark 的 `segments`；`toMarkdown` 经 `charRef` handler 原样写回，查找后端在解码字符上搜字面量。同时自定义 `text` handler 剔除 `mdast-util-to-markdown` 对 phrasing 首尾空格 / Tab 的 unsafe 规则，使用户在空行或行首输入的普通空格序列化为字面空格而非 `&#x20;` / `&#x9;`。
 - **反斜杠转义靠 `escape` mark 保真**：`src/lib/markdown/plugins/remarkTrackEscapes.ts` 通过 `fromMarkdownExtensions` 在 micromark `characterEscapeValue` 阶段将转义字符下标记入 `text._escapes`（并顺带标注 `strong._marker`），下游 remark 插件据此跳过被转义界定符；`markdownIO` 转为 `escape` mark（`inclusive:false`）并还原为 `\<char>`；`syntax/inline/escape.ts` 排在所有 inline 语法最前，`syntaxAutoFormat` 用 `\uE000` 掩码已转义字符防止后续语法误吞；`plugins/escapeSourceEdit.ts` 在光标落入时展开浅灰 `\`（移开还原）；`markSourceEdit` 在 `editFrom` 前键入 `\` 时扩入 session，避免转义开分隔符被留在 session 外。
@@ -218,6 +219,7 @@ ProseMirror 的 NodeView / Decoration / Plugin 在 TS 中命令式创建 DOM 并
 | `image/imageEditPlugin.ts`、`image/imageNodeView.ts` | `velo-image-*` | `_editor-image.scss` |
 | `nodes/HrNodeView.ts` | `velo-hr` | `_editor-hr.scss` |
 | `nodes/EmojiNodeView.ts`、`plugins/emojiSourceEdit.ts`、`plugins/emojiSuggest.ts` | `velo-emoji*` | `_editor-emoji.scss` |
-| `plugins/linkClick.ts`、`plugins/markSourceEdit.ts`、`plugins/charRefSourceEdit.ts`、`plugins/escapeSourceEdit.ts`、`plugins/slashCommand.ts`、`findreplace/findHighlight.ts`、`plugins/focusMode.ts` | `velo-*-source-edit` / `velo-char-ref-*` / `velo-escape-*` / `velo-slash-placeholder` / `velo-find-*` / `velo-focus-active` | `_editor-base.scss`、`_editor-html-blocks.scss` |
+| `editor/inlineSourceDecorations.ts`、`plugins/linkClick.ts`、`plugins/markSourceEdit.ts` | `velo-md-*`（`syntax` / `strong` / `em` / `strike` / `highlight` / `underline` / `sup` / `sub` / `code` / `link` / `link-url`） | `_editor-typography.scss`、`_editor-code.scss`、`_editor-dark.scss` |
+| `plugins/charRefSourceEdit.ts`、`plugins/escapeSourceEdit.ts`、`plugins/slashCommand.ts`、`findreplace/findHighlight.ts`、`plugins/focusMode.ts` | `velo-char-ref-*` / `velo-escape-*` / `velo-slash-placeholder` / `velo-find-*` / `velo-focus-active` | `_editor-base.scss` |
 | `plugins/tableInsertHandle.ts` | `velo-t-pick-handle` / `velo-t-insert-*` | `_editor-tables.scss` |
 | `nodes/CodeWrapPlugin.ts` | `data-velo-wrap`（属性） | `_editor-code.scss` |

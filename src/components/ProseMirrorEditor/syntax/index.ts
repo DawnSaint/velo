@@ -79,8 +79,8 @@ registerInlineSyntax(highlightSyntax)
 registerInlineSyntax(underlineSyntax)
 // sup 必须在 htmlTag 之前,原因同 underline:防被抢转成 html_inline atom
 registerInlineSyntax(supSyntax)
-// inline code(`` `code` ``):backtick 围栏。独占 mark(excludes:'_'),不与上面 mark
-// 抢匹配;放 htmlTag 之前 —— backtick 与 `<...>` 无交集,顺序非关键但保持靠后
+// inline code(`` `code` ``):backtick 围栏。仅自互斥(excludes:'code'),可嵌套在 link / strong 等外层 mark 内;
+// 放 htmlTag 之前 —— backtick 与 `<...>` 无交集,顺序非关键但保持靠后
 registerInlineSyntax(inlineCodeSyntax)
 // emoji 短码(`:smile:`):放在 htmlTag 之前,优先转换为 emoji node。
 // `:` 不是 HTML 标签字符,不与 htmlTag 冲突。

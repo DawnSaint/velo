@@ -36,6 +36,7 @@ import type { Mark, Node as PMNode } from 'prosemirror-model'
 import { fromMarkdown } from '../editor/markdownIO'
 import { getCharRefSegments, expandCharRefText } from '../editor/charRef'
 import { expandEscapedText, hasEscapeMark, isEscapableChar } from '../editor/escape'
+import { buildInlineSourceDecorations } from '../editor/inlineSourceDecorations'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { linkClickPluginKey } from './linkClick'
 import { imageEditKey } from '../image/imageEditPlugin'
@@ -54,7 +55,7 @@ const TARGET_MARKS = new Set(['strong', 'emphasis', 'highlight', 'underline', 's
 // 标记嵌套顺序(开:外→内;闭:内→外)。与 markdownIO 的容器 mark 栈各自独立
 // (PM marks 无序,不保证与写盘源码的嵌套同序);闭序为开序的反转。highlight
 // 无 marker attr,单独处理。
-// code 排最末(最内)—— 它 excludes:'_' 独占,实际不会与其他 mark 并存,位置无副作用。
+// code 排最末(最内)—— 对应 CommonMark 中外层容器包裹 inlineCode（如 ``**`code`**``）的嵌套顺序。
 const OPEN_ORDER = ['strong', 'emphasis', 'strike_through', 'highlight', 'underline', 'superscript', 'subscript', 'code'] as const
 const CLOSE_ORDER = [...OPEN_ORDER].reverse() as readonly string[]
 
@@ -62,11 +63,6 @@ interface MarkSourceEditSession {
   editFrom: number
   editTo: number
   originalSource: string
-  /** session 对应的 mark 类型名,decorations 据此决定视觉样式:
-   *  underline 展开态是 HTML 源码(`<u>text</u>`),复用 .velo-html-source-edit
-   *  底色 + 等宽字体;其余 mark(`**`/`==`/`~~` 等)展开态是 markdown 标点,
-   *  不加底色(Obsidian Live Preview 范式)。 */
-  markName: string
 }
 
 interface MarkSourceEditState {
@@ -338,16 +334,13 @@ export const markSourceEditPlugin = new Plugin<MarkSourceEditState>({
     decorations(state) {
       const pluginState = markSourceEditKey.getState(state)
       if (!pluginState?.session) return DecorationSet.empty
-      const { editFrom, editTo, markName } = pluginState.session
-      // underline 展开态是 HTML 源码(`<u>text</u>`),视觉上与 htmlSourceEdit
-      // 点击展开的 `<kbd>text</kbd>` 一致 —— 复用 .velo-html-source-edit 底色 +
-      // 等宽字体,避免同为 HTML 标签却视觉不一致。其余 mark(`**`/`==`/`~~`/`^`/`~`)
-      // 展开态是 markdown 标点,不加底色(Obsidian Live Preview 范式)。
-      const attrs: Record<string, string> = { 'data-mark-source-edit': '' }
-      if (markName === 'underline') attrs.class = 'velo-html-source-edit'
-      return DecorationSet.create(state.doc, [
-        Decoration.inline(editFrom, editTo, attrs),
-      ])
+      const { editFrom, editTo } = pluginState.session
+      const source = state.doc.textBetween(editFrom, editTo, '\n', '\n')
+      const decos: Decoration[] = [
+        Decoration.inline(editFrom, editTo, { 'data-mark-source-edit': '' }),
+        ...buildInlineSourceDecorations(source, editFrom, editTo, 'mark'),
+      ]
+      return DecorationSet.create(state.doc, decos)
     },
   },
 
@@ -403,7 +396,6 @@ export const markSourceEditPlugin = new Plugin<MarkSourceEditState>({
         editFrom: markStart,
         editTo: markStart + source.length,
         originalSource: source,
-        markName: mark.type.name,
       },
     })
     return tr

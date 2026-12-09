@@ -64,23 +64,49 @@
     color: #666;
   }
 
-  // 行内强调 / 链接 / 分割线
-  strong {
+  // 行内强调 / 链接 / 分割线（.velo-md-* 供 markSourceEdit / linkClick 展开态复用同等样式）
+  strong,
+  .velo-md-strong {
     font-weight: bold;
     color: var(--md-doc-primary-color, inherit);
   }
 
-  em {
+  em,
+  .velo-md-em {
     font-style: italic;
   }
 
-  a {
+  .velo-md-strike {
+    text-decoration: line-through;
+  }
+
+  .velo-md-underline {
+    text-decoration: underline;
+  }
+
+  a,
+  .velo-md-link {
     color: #576b95;
+  }
+  a {
     text-decoration: none;
     cursor: pointer;
   }
   a:hover {
     text-decoration: underline;
+  }
+
+  // 行内源码展开态的语法定界符（`**`/`*`/`~~`/`==`/`<u>`/`^`/`~`/`` ` ``/`[`/`](`/`)`）
+  // 与链接目标 URL：浅灰弱化且重置粗体/斜体，避免受外层格式或标题影响。
+  .velo-md-syntax {
+    color: var(--editor-text-muted);
+    font-weight: 400;
+    font-style: normal;
+    text-decoration: none;
+  }
+  .velo-md-link-url {
+    color: var(--editor-text-muted);
+    font-size: 0.92em;
   }
 
   hr {
@@ -106,7 +132,8 @@
     vertical-align: middle;
   }
 
-  mark {
+  mark,
+  .velo-md-highlight {
     background: #fff3a3;
     color: inherit;
     padding: 0 0.2em;
@@ -114,14 +141,18 @@
   }
 
   sub,
-  sup {
+  sup,
+  .velo-md-sub,
+  .velo-md-sup {
     font-size: 0.75em;
     line-height: 0;
     position: relative;
     vertical-align: baseline;
   }
-  sub { bottom: -0.25em; }
-  sup { top: -0.5em; }
+  sub,
+  .velo-md-sub { bottom: -0.25em; }
+  sup,
+  .velo-md-sup { top: -0.5em; }
 
   abbr[title] {
     text-decoration: underline dotted;
@@ -149,7 +180,7 @@
   .cjk-spacing {
     letter-spacing: var(--cjk-letter-spacing, 0.1em);
   }
-  pre, code {
+  pre, code, .velo-md-code {
     .cjk-spacing {
       letter-spacing: 0;
     }

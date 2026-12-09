@@ -9,7 +9,13 @@ import { EditorState, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import { Schema } from 'prosemirror-model'
 import { createPinia, setActivePinia } from 'pinia'
-import { linkClickPlugin, linkClickPluginKey, resolveRelativeLinkPath } from '../linkClick'
+import { linkClickPlugin, linkClickPluginKey, linkEditEscapeKeymap, resolveRelativeLinkPath } from '../linkClick'
+import { schema as prodSchema } from '../../editor/schema'
+import { fromMarkdown, toMarkdown } from '../../editor/markdownIO'
+import { syntaxAutoFormatPlugin } from '../syntaxAutoFormat'
+import { registerInlineSyntax, _resetSyntaxRegistry } from '../../editor/syntaxRegistry'
+import { linkSyntax } from '../../syntax/inline/link'
+import { inlineCodeSyntax } from '../../syntax/inline/code'
 import { SKIP_CONTENT_EMIT } from '../../editor/transactionMeta'
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { useDocumentStore } from '@/stores/document'
@@ -324,5 +330,89 @@ describe('linkClickPlugin', () => {
     expect(revealItemInDir).toHaveBeenCalledWith('/repo/LICENSE')
     expect(openUrl).not.toHaveBeenCalled()
     cleanup()
+  })
+
+  it('click and leave on [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) preserves both link and code marks', () => {
+    const doc = fromMarkdown('[`RELEASE_NOTES.md`](./RELEASE_NOTES.md)', prodSchema)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const state = EditorState.create({
+      doc,
+      schema: prodSchema,
+      plugins: [linkClickPlugin, linkEditEscapeKeymap],
+    })
+    const view = new EditorView(host, { state })
+
+    const a = view.dom.querySelector('a') as HTMLAnchorElement
+    expect(a).not.toBeNull()
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(view.dom.textContent).toBe('[`RELEASE_NOTES.md`](./RELEASE_NOTES.md)')
+
+    // 光标离开 edit 范围 → commit
+    const endPos = view.state.doc.content.size
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, endPos)))
+
+    const child = view.state.doc.firstChild!.firstChild!
+    expect(child.text).toBe('RELEASE_NOTES.md')
+    expect(child.marks.some(m => m.type.name === 'code')).toBe(true)
+    expect(child.marks.find(m => m.type.name === 'link')?.attrs.href).toBe('./RELEASE_NOTES.md')
+    expect(toMarkdown(view.state.doc).trim()).toBe('[`RELEASE_NOTES.md`](./RELEASE_NOTES.md)')
+
+    view.destroy()
+    host.remove()
+  })
+
+  it('Escape during inline-code link source edit restores both link and code marks', () => {
+    const doc = fromMarkdown('[`RELEASE_NOTES.md`](./RELEASE_NOTES.md)', prodSchema)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const state = EditorState.create({
+      doc,
+      schema: prodSchema,
+      plugins: [linkClickPlugin, linkEditEscapeKeymap],
+    })
+    const view = new EditorView(host, { state })
+
+    const a = view.dom.querySelector('a') as HTMLAnchorElement
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(linkClickPluginKey.getState(view.state)?.session).not.toBeNull()
+
+    // 模拟 Escape 放弃编辑
+    const esc = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    view.dom.dispatchEvent(esc)
+
+    expect(linkClickPluginKey.getState(view.state)?.session).toBeNull()
+    const child = view.state.doc.firstChild!.firstChild!
+    expect(child.text).toBe('RELEASE_NOTES.md')
+    expect(child.marks.some(m => m.type.name === 'code')).toBe(true)
+    expect(child.marks.find(m => m.type.name === 'link')?.attrs.href).toBe('./RELEASE_NOTES.md')
+
+    view.destroy()
+    host.remove()
+  })
+
+  it('syntaxAutoFormat on [`RELEASE_NOTES.md`](./RELEASE_NOTES.md) keeps both link and code marks', () => {
+    _resetSyntaxRegistry()
+    registerInlineSyntax(linkSyntax)
+    registerInlineSyntax(inlineCodeSyntax)
+
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const doc = prodSchema.node('doc', null, [prodSchema.node('paragraph')])
+    const state = EditorState.create({
+      doc,
+      schema: prodSchema,
+      plugins: [linkClickPlugin, syntaxAutoFormatPlugin],
+    })
+    const view = new EditorView(host, { state })
+
+    view.dispatch(view.state.tr.insertText('[`RELEASE_NOTES.md`](./RELEASE_NOTES.md)', 1))
+    const child = view.state.doc.firstChild!.firstChild!
+    expect(child.text).toBe('RELEASE_NOTES.md')
+    expect(child.marks.some(m => m.type.name === 'code')).toBe(true)
+    expect(child.marks.find(m => m.type.name === 'link')?.attrs.href).toBe('./RELEASE_NOTES.md')
+
+    view.destroy()
+    host.remove()
   })
 })
