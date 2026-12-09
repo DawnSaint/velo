@@ -31,7 +31,7 @@ import { ref, readonly } from 'vue'
 import { check as checkUpdate, type DownloadEvent } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { isTauri } from '@tauri-apps/api/core'
-import { useNotifyStore } from '@/stores/notify'
+import { useNotifyStore, type ToastSegment } from '@/stores/notify'
 import { useSystemStore } from '@/stores/system'
 
 type UpdateStatus = 'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'up-to-date' | 'error'
@@ -326,16 +326,37 @@ export function useUpdater() {
   /** 启动时自动更新(仅一次)。App.vue onMounted 调用。
    *  受「设置 > 系统 > 自动更新」开关控制:关闭时跳过整条链路(检查也不做)。
    *  开启时:静默检查 → 有新版后台静默下载 → Toast 提示去设置页安装(不自动安装重启)。 */
-  async function autoCheck(): Promise<void> {
+  async function autoCheck(onOpenSystemSettings?: () => void): Promise<void> {
     if (autoChecked) return
     autoChecked = true
     if (!systemStore.autoUpdateEnabled) return
     await checkForUpdate(true)
     if (status.value !== 'available' || !updateInfo.value) return
-    notify.info(`发现新版本 v${updateInfo.value.version}，正在后台下载…`, 8000)
+    if (onOpenSystemSettings) {
+      notify.info(
+        [
+          `发现新版本 v${updateInfo.value.version}，正在后台下载… `,
+          { label: '查看进度', onClick: onOpenSystemSettings },
+        ],
+        8000,
+      )
+    } else {
+      notify.info(`发现新版本 v${updateInfo.value.version}，正在后台下载…`, 8000)
+    }
     const downloaded = await startDownload(true)
     if (downloaded && updateInfo.value) {
-      notify.success(`新版本 v${updateInfo.value.version} 已下载完成，可在「设置 > 系统」中立即安装`, 8000)
+      const settingsLink: ToastSegment = onOpenSystemSettings
+        ? { label: '设置 > 系统', onClick: onOpenSystemSettings }
+        : '设置 > 系统'
+      notify.success(
+        [
+          `新版本 v${updateInfo.value.version} 已下载完成，可在「`,
+          settingsLink,
+          '」中',
+          { label: '立即安装', onClick: () => { void installNow() } },
+        ],
+        8000,
+      )
     }
   }
 

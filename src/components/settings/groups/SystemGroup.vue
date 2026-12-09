@@ -2,9 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
+import { relaunch } from '@tauri-apps/plugin-process'
 import SettingsItem from '../SettingsItem.vue'
 import { useUpdater } from '@/composables/useUpdater'
 import { useSystemStore } from '@/stores/system'
+import { useDocumentStore } from '@/stores/document'
 import { useNotifyStore } from '@/stores/notify'
 import { renderMarkdown } from '@/lib/renderMarkdown'
 
@@ -77,10 +79,26 @@ async function refreshGpuAccelState() {
   }
 }
 
+async function relaunchApp() {
+  try {
+    const documentStore = useDocumentStore()
+    if (documentStore.tabs.some(t => t.dirty)) {
+      await documentStore.saveAllDrafts().catch(() => {})
+    }
+    await relaunch()
+  } catch (e) {
+    notify.error(`重启失败: ${e}`)
+  }
+}
+
 async function toggleGpuAccel() {
   try {
     await invoke('set_gpu_accel', { enabled: gpuAccelOn.value })
-    notify.info('GPU 加速设置已更改，重启应用后生效')
+    notify.info([
+      'GPU 加速设置已更改，',
+      { label: '立即重启', onClick: () => { void relaunchApp() } },
+      '后生效',
+    ], 8000)
   } catch (e) {
     console.warn('[settings] 切换 GPU 加速失败', e)
   }

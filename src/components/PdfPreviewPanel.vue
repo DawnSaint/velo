@@ -13,6 +13,7 @@ import { useExportStore } from '@/stores/export'
 import { useNotifyStore } from '@/stores/notify'
 import { save as saveDialog } from '@/tauri/dialog'
 import { writeFile } from '@/tauri/fs'
+import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { formatError } from '@/utils/formatError'
 import VeloSelect from '@/components/settings/VeloSelect.vue'
 // 纸张表是纯常量，直接从 types 子模块取 —— 避免把整个 PDF 引擎拉进主包
@@ -384,7 +385,10 @@ async function doExport() {
   try {
     const bytes = await mod.serializePdf(d)
     await writeFile(target, bytes)
-    notify.success(`已导出:${target}`)
+    notify.success(`已导出:${target}`, undefined, {
+      label: '在文件夹中显示',
+      onClick: () => { void revealItemInDir(target).catch(() => {}) },
+    })
     // 成功即关(与导出面板「成功才关」语义一致);失败保持打开可改参数重试。
     exportStore.closePdfPreview()
   } catch (e) {

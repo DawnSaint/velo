@@ -176,4 +176,45 @@ describe('useUpdater', () => {
     expect(updater.status.value).toBe('error')
     expect(notify.toasts).toHaveLength(0)
   })
+
+  it('autoCheck 后台下载完成后弹出带可点击「设置 > 系统」与「立即安装」的 Toast', async () => {
+    const fakeUpdate = makeFakeUpdate({ version: '0.8.1' })
+    vi.mocked(check).mockResolvedValue(fakeUpdate)
+    const onOpenSystemSettings = vi.fn()
+    const updater = useUpdater()
+    const notify = useNotifyStore()
+
+    await updater.autoCheck(onOpenSystemSettings)
+
+    const downloadingToast = notify.toasts.find(t => t.type === 'info')
+    expect(downloadingToast?.message).toBe('发现新版本 v0.8.1，正在后台下载… 查看进度')
+    const progressSeg = downloadingToast?.segments?.find(s => typeof s !== 'string' && s.label === '查看进度')
+    expect(progressSeg).toBeDefined()
+    if (progressSeg && typeof progressSeg !== 'string') {
+      progressSeg.onClick()
+    }
+    expect(onOpenSystemSettings).toHaveBeenCalledTimes(1)
+
+    const doneToast = notify.toasts.find(t => t.type === 'success')
+    expect(doneToast).toBeDefined()
+    expect(doneToast?.message).toBe('新版本 v0.8.1 已下载完成，可在「设置 > 系统」中立即安装')
+    const segments = doneToast?.segments ?? []
+    const settingsSeg = segments.find(s => typeof s !== 'string' && s.label === '设置 > 系统')
+    const installSeg = segments.find(s => typeof s !== 'string' && s.label === '立即安装')
+    expect(settingsSeg).toBeDefined()
+    expect(installSeg).toBeDefined()
+
+    if (settingsSeg && typeof settingsSeg !== 'string') {
+      settingsSeg.onClick()
+    }
+    expect(onOpenSystemSettings).toHaveBeenCalledTimes(2)
+
+    if (installSeg && typeof installSeg !== 'string') {
+      installSeg.onClick()
+    }
+    await vi.waitFor(() => {
+      expect(fakeUpdate.install).toHaveBeenCalledTimes(1)
+      expect(relaunch).toHaveBeenCalledTimes(1)
+    })
+  })
 })

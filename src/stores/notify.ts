@@ -23,6 +23,9 @@ export interface ToastAction {
   onClick: () => void
 }
 
+/** Toast 正文片段:纯文本或内联可点击操作。 */
+export type ToastSegment = string | ToastAction
+
 export interface Toast {
   id: number
   type: ToastType
@@ -30,6 +33,10 @@ export interface Toast {
   /** 自动消失延时(ms)；0 = 不自动消失。默认值按 type 给（error 久一点）。 */
   duration: number
   action?: ToastAction
+  /** 底部可点击操作列表(传单个 action 时同步写入 action 与 actions)。 */
+  actions?: ToastAction[]
+  /** 可选内联片段:支持在正文内嵌多个可点击链接(如「设置 > 系统」「立即安装」)。 */
+  segments?: ToastSegment[]
 }
 
 let toastIdSeq = 0
@@ -48,10 +55,23 @@ const MAX_TOASTS = 5
 export const useNotifyStore = defineStore('notify', () => {
   const toasts = ref<Toast[]>([])
 
-  function push(type: ToastType, message: string, duration?: number, action?: ToastAction): number {
+  function push(
+    type: ToastType,
+    message: string | ToastSegment[],
+    duration?: number,
+    action?: ToastAction | ToastAction[],
+  ): number {
     const id = ++toastIdSeq
     const d = duration ?? DEFAULT_DURATION[type]
-    toasts.value.push({ id, type, message, duration: d, action })
+    const isRich = Array.isArray(message)
+    const text = isRich
+      ? message.map(seg => (typeof seg === 'string' ? seg : seg.label)).join('')
+      : message
+    const segments = isRich ? message : undefined
+    const actions = Array.isArray(action)
+      ? (action.length > 0 ? action : undefined)
+      : (action ? [action] : undefined)
+    toasts.value.push({ id, type, message: text, duration: d, action: actions?.[0], actions, segments })
     // 超出上限：移除最早的（数组头部）
     if (toasts.value.length > MAX_TOASTS) {
       toasts.value.splice(0, toasts.value.length - MAX_TOASTS)
@@ -70,10 +90,10 @@ export const useNotifyStore = defineStore('notify', () => {
 
   return {
     toasts,
-    success: (msg: string, duration?: number, action?: ToastAction) => push('success', msg, duration, action),
-    info: (msg: string, duration?: number, action?: ToastAction) => push('info', msg, duration, action),
-    warning: (msg: string, duration?: number, action?: ToastAction) => push('warning', msg, duration, action),
-    error: (msg: string, duration?: number, action?: ToastAction) => push('error', msg, duration, action),
+    success: (msg: string | ToastSegment[], duration?: number, action?: ToastAction | ToastAction[]) => push('success', msg, duration, action),
+    info: (msg: string | ToastSegment[], duration?: number, action?: ToastAction | ToastAction[]) => push('info', msg, duration, action),
+    warning: (msg: string | ToastSegment[], duration?: number, action?: ToastAction | ToastAction[]) => push('warning', msg, duration, action),
+    error: (msg: string | ToastSegment[], duration?: number, action?: ToastAction | ToastAction[]) => push('error', msg, duration, action),
     dismiss,
   }
 })

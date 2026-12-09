@@ -56,14 +56,39 @@ describe('useNotifyStore', () => {
     expect(store.toasts[0].duration).toBe(1000)
   })
 
-  it('可携带可选 action(如「打开预览」),随 toast 存储', () => {
+  it('可携带单个或多个 action，随 toast 存储', () => {
     const store = useNotifyStore()
-    const onClick = vi.fn()
-    store.success('已导出:/tmp/a.png', undefined, { label: '打开预览', onClick })
-    expect(store.toasts[0].action).toEqual({ label: '打开预览', onClick })
+    const onPreview = vi.fn()
+    const onReveal = vi.fn()
+    store.success('已导出:/tmp/a.png', undefined, { label: '打开预览', onClick: onPreview })
+    expect(store.toasts[0].action).toEqual({ label: '打开预览', onClick: onPreview })
+    expect(store.toasts[0].actions).toEqual([{ label: '打开预览', onClick: onPreview }])
+    store.success('已导出:/tmp/b.png', undefined, [
+      { label: '打开预览', onClick: onPreview },
+      { label: '在文件夹中显示', onClick: onReveal },
+    ])
+    expect(store.toasts[1].action?.label).toBe('打开预览')
+    expect(store.toasts[1].actions).toHaveLength(2)
     // 不带 action 的 toast 该字段为 undefined
     store.info('plain')
-    expect(store.toasts[1].action).toBeUndefined()
+    expect(store.toasts[2].action).toBeUndefined()
+    expect(store.toasts[2].actions).toBeUndefined()
+  })
+
+  it('支持传入 segments 富文本片段，自动拼接纯文本 message 并保留可点击片段', () => {
+    const store = useNotifyStore()
+    const openSettings = vi.fn()
+    const installNow = vi.fn()
+    store.success([
+      '新版本已下载完成，可在「',
+      { label: '设置 > 系统', onClick: openSettings },
+      '」中',
+      { label: '立即安装', onClick: installNow },
+    ])
+    expect(store.toasts[0].message).toBe('新版本已下载完成，可在「设置 > 系统」中立即安装')
+    expect(store.toasts[0].segments).toHaveLength(4)
+    expect(store.toasts[0].segments?.[1]).toEqual({ label: '设置 > 系统', onClick: openSettings })
+    expect(store.toasts[0].segments?.[3]).toEqual({ label: '立即安装', onClick: installNow })
   })
 
   it('duration=0 表示不自动消失', () => {

@@ -894,7 +894,11 @@ function showSidebarTab(tab: SidebarTab) {
 }
 
 // 侧栏底栏设置按钮 / 命令面板「打开设置」:只打开或激活,不负责关闭。
-function showSettingsPanel() {
+// 可选传入 groupId(如 'system')直接定位到指定分组。
+function showSettingsPanel(groupId?: string) {
+  if (groupId) {
+    settingsActiveGroupId.value = groupId
+  }
   settingsOpen.value = true
   settingsActive.value = true
   clearZenPeekTimers()
@@ -1461,7 +1465,7 @@ onMounted(async () => {
 
   // 6) 启动后静默检查更新(10s 延迟避开首屏 busy 链路)。fire-and-forget,不阻塞。
   if (tauri) {
-    setTimeout(() => { void autoCheckUpdate() }, 10_000)
+    setTimeout(() => { void autoCheckUpdate(() => showSettingsPanel('system')) }, 10_000)
   }
 })
 

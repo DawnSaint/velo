@@ -468,11 +468,20 @@ export const useDocumentStore = defineStore('document', () => {
     })
   }
 
+  /** 只读提示:提供快捷「另存为」入口 */
+  function notifyReadOnly(d: DocState) {
+    useNotifyStore().warning([
+      '示例文档为只读，请使用"',
+      { label: '另存为', onClick: () => { void saveAsDoc(d) } },
+      '"保存到工作区后再编辑。',
+    ])
+  }
+
   /** 只读模式下禁止写入磁盘 */
   function guardReadOnly(): boolean {
     const d = activeDoc()
     if (d && (d.userReadOnly || d.readOnlyLocked)) {
-      useNotifyStore().warning('示例文档为只读，请使用"另存为"保存到工作区后再编辑。')
+      notifyReadOnly(d)
       return true
     }
     return false
@@ -1232,7 +1241,7 @@ export const useDocumentStore = defineStore('document', () => {
     const d = documents.value.get(id)
     if (!d) return false
     if (d.userReadOnly || d.readOnlyLocked) {
-      useNotifyStore().warning('示例文档为只读，请使用"另存为"保存到工作区后再编辑。')
+      notifyReadOnly(d)
       return false
     }
     if (!d.currentFilePath) return saveAsDoc(d)

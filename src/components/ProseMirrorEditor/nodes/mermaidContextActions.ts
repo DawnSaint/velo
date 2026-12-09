@@ -11,6 +11,7 @@
 import type { EditorView } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
 import { isTauri } from '@tauri-apps/api/core'
+import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { save as saveDialog } from '@/tauri/dialog'
 import { writeFile, writeTextFile } from '@/tauri/fs'
 import { writeClipboardText } from '@/utils/clipboard'
@@ -140,7 +141,10 @@ async function saveMermaidFile(
     } else {
       await writeFile(path, new Uint8Array(await payload.blob.arrayBuffer()))
     }
-    notify.success(`已保存:${path}`)
+    notify.success(`已保存:${path}`, undefined, {
+      label: '在文件夹中显示',
+      onClick: () => { void revealItemInDir(path).catch(() => {}) },
+    })
     return
   }
 

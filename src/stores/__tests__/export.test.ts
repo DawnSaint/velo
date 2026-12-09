@@ -131,8 +131,9 @@ describe('useExportStore.exportDocument', () => {
     const [path, bytes] = vi.mocked(writeFile).mock.calls[0]
     expect(path).toBe('/tmp/foo.png')
     expect(bytes).toBeInstanceOf(Uint8Array)
-    // 图片成功提示带「打开预览」动作(复用 lightbox)
+    // 图片成功提示带「打开预览」与「在文件夹中显示」动作
     expect(useNotifyStore().toasts.at(-1)?.action?.label).toBe('打开预览')
+    expect(useNotifyStore().toasts.at(-1)?.actions?.map(a => a.label)).toEqual(['打开预览', '在文件夹中显示'])
   })
 
   it('image export dispatches jpeg when target ends with .jpg', async () => {

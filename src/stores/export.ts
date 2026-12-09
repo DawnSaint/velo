@@ -23,6 +23,7 @@ import { ref } from 'vue'
 import { save as saveDialog } from '@/tauri/dialog'
 import { writeTextFile, writeFile } from '@/tauri/fs'
 import { isTauri, convertFileSrc } from '@tauri-apps/api/core'
+import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { formatError } from '@/utils/formatError'
 import { basenameOfPath } from '@/utils/statusPath'
 import { useDocumentStore } from './document'
@@ -178,12 +179,15 @@ export const useExportStore = defineStore('export', () => {
     }
     // 成功才弹成功提示 —— 放在 catch 之外,免得 toast 本身抛错被当成"导出失败"。
     if (succeeded) {
-      // 图片导出多一个「打开预览」动作:复用 lightbox(文件树 / 资产面板同一套),
-      // 直接看刚落盘的长图。其它类型维持纯告知。
-      const action = type === 'image'
-        ? { label: '打开预览', onClick: () => previewExportedImage(target) }
-        : undefined
-      notify.success(`已导出:${target}`, undefined, action)
+      const revealAction = {
+        label: '在文件夹中显示',
+        onClick: () => { void revealItemInDir(target).catch(() => {}) },
+      }
+      // 图片导出同时提供「打开预览」与「在文件夹中显示」;其它类型提供「在文件夹中显示」。
+      const actions = type === 'image'
+        ? [{ label: '打开预览', onClick: () => previewExportedImage(target) }, revealAction]
+        : [revealAction]
+      notify.success(`已导出:${target}`, undefined, actions)
       return true
     }
     return false

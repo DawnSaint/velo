@@ -14,6 +14,7 @@
 import type { EditorView } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
 import { isTauri } from '@tauri-apps/api/core'
+import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { save as saveDialog } from '@/tauri/dialog'
 import { remove, copyFile } from '@/tauri/fs'
 import { writeClipboardText, writeClipboardImage } from '@/utils/clipboard'
@@ -133,7 +134,10 @@ async function saveImageAs(ctx: ImageContextTarget): Promise<void> {
     })
     if (!target) return
     await copyFile(ctx.absPath, target)
-    notify.success(`已保存:${target}`)
+    notify.success(`已保存:${target}`, undefined, {
+      label: '在文件夹中显示',
+      onClick: () => { void revealItemInDir(target).catch(() => {}) },
+    })
     return
   }
 
