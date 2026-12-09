@@ -115,7 +115,7 @@
 
 - **`velo-icon-btn`**（`_editor-base.scss`）：编辑器内纯图标按钮基类，已含 flex 居中、1.75em 尺寸、透明底、`svg { width/height: 1em }`、统一 transition。变体 `--danger`（hover 红）、`--hidden`（`opacity:0` + `visibility:hidden`，由父 hover / `.selected` 显现）。暗色 hover 浅灰底与 danger 暗色红都在公共类里，新增按钮**只写差异**（定位 / 尺寸 override / 显现机制）。
 - **`velo-kbd`**（`_context-menu.scss`）：快捷键提示，继承 UI 正文字体（非等宽）、`0.75rem` / 无底色 / `--chrome-text-secondary`，默认 `margin-left: 1.25rem`（配合 `flex:1` 的 label 右对齐），需要防压缩时加 `shrink-0`。用于 `TableContextMenu` / `FileMenuButton` / `QuickCommandPanel`。
-- **`.velo-scroll` 浮动滚动条**（`index.scss` layer 外 + `src/directives/veloScroll.ts`）：原生滚动条 `width:0` 隐藏，JS 创建 `position:fixed` 的 `.velo-scroll-thumb` 浮在内容右侧。相比 `::-webkit-scrollbar` 的两个优势：不占布局空间（整行高亮可紧贴右边框）、淡入淡出可靠（自己的 DOM transition）。用法：模板用 `v-velo-scroll` 指令（不要手写 class）；命令式 DOM（CM6 `.cm-scroller`）用 `attachVeloScroll` / `detachVeloScroll`。适用于工作区常驻滚动容器（编辑器 / 文件树 / 大纲 / 搜索 / 资产 / 设置 / 源码模式），弹出式容器继续用全局 `::-webkit-scrollbar`。**包含块约束**：滚动容器及任意祖先严禁残留非 `none` 的 `transform` 或 `backdrop-filter`，否则 Chromium 会将其变成 `position:fixed` 滑块的包含块导致坐标偏移（毛玻璃背景必须放到独立兄弟层）。
+- **`.velo-scroll` 浮动滚动条**（`index.scss` layer 外 + `src/directives/veloScroll.ts`）：原生滚动条 `width:0` 隐藏，JS 创建 `position:fixed` 的 `.velo-scroll-thumb` 浮在内容右侧。相比 `::-webkit-scrollbar` 的两个优势：不占布局空间（整行高亮可紧贴右边框）、淡入淡出可靠（自己的 DOM transition）。用法：模板用 `v-velo-scroll` 指令（不要手写 class）；命令式 DOM（CM6 `.cm-scroller`）用 `attachVeloScroll` / `detachVeloScroll`。适用于工作区常驻滚动容器（编辑器 / 文件树 / 大纲 / 搜索 / 资产 / 设置 / 源码模式 / PDF 预览）与各类弹出式滚动列表（斜杠命令 / emoji / 代码块语言 / 下拉选择 / 历史工作区 / 设置搜索）；Diff 视图因右侧独立 `DiffOverviewRuler` 标尺接管滚动，保持 `.velo-hide-scrollbar` 不叠加浮动滑块。**包含块约束**：滚动容器及任意祖先严禁残留非 `none` 的 `transform` 或 `backdrop-filter`，否则 Chromium 会将其变成 `position:fixed` 滑块的包含块导致坐标偏移（毛玻璃背景必须放到独立兄弟层）。
 
 ### 颜色门禁
 

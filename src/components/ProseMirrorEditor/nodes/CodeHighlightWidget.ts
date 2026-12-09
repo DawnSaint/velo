@@ -37,6 +37,7 @@
 // 折叠切换时 ProseMirror 会复用同 key 的 widget DOM 导致内容不更新。
 
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state'
+import { attachVeloScroll, detachVeloScroll } from '@/directives/veloScroll'
 import type { EditorState, Transaction } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
@@ -262,7 +263,7 @@ function makeHeaderDom(
       return
     }
     dropdown.style.display = ''
-    dropdown.innerHTML = ''
+    dropdown.querySelectorAll('.velo-lang-dropdown-item').forEach((n) => n.remove())
 
     for (let i = 0; i < filtered.length; i++) {
       const l = filtered[i]
@@ -295,6 +296,7 @@ function makeHeaderDom(
     dropdown = document.createElement('div')
     dropdown.className = 'velo-lang-dropdown'
     document.body.appendChild(dropdown)
+    attachVeloScroll(dropdown)
     updateDropdownPosition()
     renderDropdownItems()
     window.addEventListener('scroll', updateDropdownPosition, { capture: true, passive: true })
@@ -303,6 +305,7 @@ function makeHeaderDom(
 
   function hideDropdown(): void {
     if (!dropdown) return
+    detachVeloScroll(dropdown)
     dropdown.remove()
     dropdown = null
     highlightIndex = -1

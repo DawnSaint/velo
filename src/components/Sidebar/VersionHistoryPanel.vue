@@ -399,6 +399,7 @@ onBeforeUnmount(cancelRefreshTimer)
         <!-- message body(如果有) -->
         <div
           v-if="hoveredGitEntry.git.message !== hoveredGitEntry.git.subject"
+          v-velo-scroll
           class="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words border-t border-[var(--surface-border)] pt-2 text-[11px] text-gray-600 dark:text-gray-300"
         >
           {{ hoveredGitEntry.git.message }}

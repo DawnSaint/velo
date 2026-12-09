@@ -173,6 +173,7 @@ onBeforeUnmount(() => {
     <!-- 下拉结果列表 -->
     <div
       v-if="open && rows.length > 0"
+      v-velo-scroll
       class="absolute right-0 top-full z-20 mt-1 max-h-80 w-72 overflow-y-auto rounded-lg border border-[var(--surface-border)] bg-[var(--surface-3)] py-1 shadow-[var(--shadow-popover)]"
     >
       <button

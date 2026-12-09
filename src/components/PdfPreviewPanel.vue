@@ -476,7 +476,7 @@ async function doExport() {
 
           <div class="flex min-h-0 flex-1">
             <!-- 参数侧栏 -->
-            <aside class="w-[268px] shrink-0 overflow-y-auto border-r border-[var(--surface-border)] px-4 py-4">
+            <aside v-velo-scroll class="w-[268px] shrink-0 overflow-y-auto border-r border-[var(--surface-border)] px-4 py-4">
               <div class="mb-2 flex items-center justify-between">
                 <span class="text-xs font-semibold text-[var(--chrome-text-primary)]">页面参数</span>
                 <button type="button" class="text-xs text-[var(--chrome-accent-blue)] hover:underline" @click="resetOpts">重置</button>
@@ -623,7 +623,7 @@ async function doExport() {
             </aside>
 
             <!-- 分页画布 -->
-            <main ref="canvasRef" class="min-w-0 flex-1 overflow-auto bg-[var(--surface-2)] p-6">
+            <main ref="canvasRef" v-velo-scroll class="min-w-0 flex-1 overflow-auto bg-[var(--surface-2)] p-6">
               <div class="mx-auto" :style="stageSizerStyle">
                 <div ref="pagesRef" class="flex w-max flex-col items-center" :style="pagesStyle" />
               </div>

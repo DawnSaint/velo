@@ -106,4 +106,29 @@ describe('veloScroll', () => {
     expect(el.querySelector('.velo-scroll-thumb')).toBeNull()
     expect(() => aside.dispatchEvent(makeTransitionEvent('transitionend', 'left'))).not.toThrow()
   })
+
+  it('insets thumb vertically inside rounded borders so it never clips over curved corners', () => {
+    const { el } = setupScrollableDom(248)
+    el.style.borderTopRightRadius = '12px'
+    el.style.borderBottomRightRadius = '12px'
+    el.style.border = '1px solid #ccc'
+    attachVeloScroll(el)
+    vi.advanceTimersToNextFrame()
+
+    const thumb = el.querySelector<HTMLDivElement>('.velo-scroll-thumb')!
+    // borderTop(1) + ceil(12 * 0.65 = 8) = 9px inset from rect.top(100)
+    expect(thumb.style.top).toBe('109px')
+    // borderRight(1) + THUMB_WIDTH(6) + THUMB_GAP(2) = 9px inset from rect.right(248)
+    expect(thumb.style.left).toBe('239px')
+
+    // 滚到底部时底部也留出同样 9px 退让（rect.bottom = 500 → thumb bottom = 491）
+    el.scrollTop = 600
+    el.dispatchEvent(new Event('scroll'))
+    vi.advanceTimersToNextFrame()
+    const top = Number.parseFloat(thumb.style.top)
+    const height = Number.parseFloat(thumb.style.height)
+    expect(Math.round(top + height)).toBe(491)
+
+    detachVeloScroll(el)
+  })
 })

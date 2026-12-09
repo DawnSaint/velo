@@ -213,6 +213,7 @@ onBeforeUnmount(() => {
       <div
         v-if="open"
         ref="panelRef"
+        v-velo-scroll
         class="velo-select-panel"
         role="listbox"
         :style="{

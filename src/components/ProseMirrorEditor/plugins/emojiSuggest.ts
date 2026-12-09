@@ -25,6 +25,7 @@ import { Plugin, PluginKey } from 'prosemirror-state'
 import type { EditorState } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { search as emojiSearch } from 'node-emoji'
+import { attachVeloScroll, detachVeloScroll } from '@/directives/veloScroll'
 import { markSourceEditKey } from './markSourceEdit'
 import { htmlSourceEditKey } from './htmlSourceEdit'
 import { emojiSourceEditKey } from './emojiSourceEdit'
@@ -278,7 +279,7 @@ export const emojiSuggestPlugin = new Plugin<EmojiSuggestState>({
         return
       }
       dropdown.style.display = ''
-      dropdown.innerHTML = ''
+      dropdown.querySelectorAll('.velo-emoji-dropdown-item').forEach((n) => n.remove())
       for (let i = 0; i < filtered.length; i++) {
         const { name, emoji } = filtered[i]
         const item = document.createElement('div')
@@ -303,6 +304,7 @@ export const emojiSuggestPlugin = new Plugin<EmojiSuggestState>({
         dropdown = document.createElement('div')
         dropdown.className = 'velo-emoji-dropdown'
         document.body.appendChild(dropdown)
+        attachVeloScroll(dropdown)
         window.addEventListener('scroll', updateDropdownPosition, { capture: true, passive: true })
         window.addEventListener('resize', updateDropdownPosition)
       }
@@ -312,6 +314,7 @@ export const emojiSuggestPlugin = new Plugin<EmojiSuggestState>({
 
     function hideDropdown(): void {
       if (!dropdown) return
+      detachVeloScroll(dropdown)
       dropdown.remove()
       dropdown = null
       window.removeEventListener('scroll', updateDropdownPosition, { capture: true } as EventListenerOptions)

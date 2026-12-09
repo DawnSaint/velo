@@ -17,6 +17,7 @@
 //   不改变文档结构,无竞态。提交时一次性转 code_block。
 
 import { Plugin, PluginKey } from 'prosemirror-state'
+import { attachVeloScroll, detachVeloScroll } from '@/directives/veloScroll'
 import type { EditorState } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { LANG_OPTIONS } from '@/lib/codeHighlight/codeBlockLangs'
@@ -231,7 +232,7 @@ export const codeBlockLangSuggestPlugin = new Plugin<SuggestState>({
         return
       }
       dropdown.style.display = ''
-      dropdown.innerHTML = ''
+      dropdown.querySelectorAll('.velo-lang-dropdown-item').forEach((n) => n.remove())
       for (let i = 0; i < filtered.length; i++) {
         const l = filtered[i]
         const item = document.createElement('div')
@@ -255,6 +256,7 @@ export const codeBlockLangSuggestPlugin = new Plugin<SuggestState>({
         dropdown = document.createElement('div')
         dropdown.className = 'velo-lang-dropdown'
         document.body.appendChild(dropdown)
+        attachVeloScroll(dropdown)
         window.addEventListener('scroll', updateDropdownPosition, { capture: true, passive: true })
         window.addEventListener('resize', updateDropdownPosition)
       }
@@ -264,6 +266,7 @@ export const codeBlockLangSuggestPlugin = new Plugin<SuggestState>({
 
     function hideDropdown(): void {
       if (!dropdown) return
+      detachVeloScroll(dropdown)
       dropdown.remove()
       dropdown = null
       window.removeEventListener('scroll', updateDropdownPosition, { capture: true } as EventListenerOptions)

@@ -57,6 +57,39 @@ interface ScrollState {
 
 const states = new WeakMap<HTMLElement, ScrollState>()
 
+function parsePx(raw: string): number {
+  const n = Number.parseFloat(raw)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
+/** 根据容器右侧圆角半径计算滚动条纵向退让（避免滑块顶出弧形边框） */
+function verticalInsetForRadius(radius: number): number {
+  if (radius <= 0) return 0
+  return Math.max(4, Math.ceil(radius * 0.65))
+}
+
+function parseBorderWidth(widthRaw: string, styleRaw: string): number {
+  if (!styleRaw || styleRaw === 'none' || styleRaw === 'hidden') return 0
+  return parsePx(widthRaw)
+}
+
+function getTrackInsets(el: HTMLElement): { top: number; bottom: number; right: number } {
+  if (typeof getComputedStyle === 'undefined') {
+    return { top: 0, bottom: 0, right: 0 }
+  }
+  const style = getComputedStyle(el)
+  const borderTop = parseBorderWidth(style.borderTopWidth, style.borderTopStyle)
+  const borderBottom = parseBorderWidth(style.borderBottomWidth, style.borderBottomStyle)
+  const borderRight = parseBorderWidth(style.borderRightWidth, style.borderRightStyle)
+  const topRadius = parsePx(style.borderTopRightRadius)
+  const bottomRadius = parsePx(style.borderBottomRightRadius)
+  return {
+    top: borderTop + verticalInsetForRadius(topRadius),
+    bottom: borderBottom + verticalInsetForRadius(bottomRadius),
+    right: borderRight,
+  }
+}
+
 function updateThumb(el: HTMLElement, thumb: HTMLDivElement): void {
   const { scrollTop, scrollHeight, clientHeight } = el
   // 内容不足:隐藏 thumb(display 而非 opacity,避免占位/可交互)
@@ -66,17 +99,20 @@ function updateThumb(el: HTMLElement, thumb: HTMLDivElement): void {
   }
   thumb.style.display = ''
 
-  const ratio = clientHeight / scrollHeight
-  const thumbH = Math.max(ratio * clientHeight, THUMB_MIN_HEIGHT)
-  const maxScroll = scrollHeight - clientHeight
-  const topRatio = maxScroll > 0 ? scrollTop / maxScroll : 0
-  const maxTop = clientHeight - thumbH
-
   // position:fixed 相对 viewport,需读容器的视口坐标算 thumb 屏幕位置
   const rect = el.getBoundingClientRect()
+  const insets = getTrackInsets(el)
+  const trackSpace = Math.max(0, rect.height - insets.top - insets.bottom)
+
+  const ratio = clientHeight / scrollHeight
+  const thumbH = Math.min(trackSpace, Math.max(ratio * trackSpace, Math.min(THUMB_MIN_HEIGHT, trackSpace)))
+  const maxScroll = scrollHeight - clientHeight
+  const topRatio = maxScroll > 0 ? scrollTop / maxScroll : 0
+  const maxTop = Math.max(0, trackSpace - thumbH)
+
   thumb.style.height = `${thumbH}px`
-  thumb.style.top = `${rect.top + topRatio * maxTop}px`
-  thumb.style.left = `${rect.right - THUMB_WIDTH - THUMB_GAP}px`
+  thumb.style.top = `${rect.top + insets.top + topRatio * maxTop}px`
+  thumb.style.left = `${rect.right - insets.right - THUMB_WIDTH - THUMB_GAP}px`
 }
 
 function attachVeloScroll(el: HTMLElement): void {
@@ -142,9 +178,12 @@ function attachVeloScroll(el: HTMLElement): void {
     e.preventDefault()
     e.stopPropagation()
     const { scrollHeight, clientHeight } = el
+    const rect = el.getBoundingClientRect()
+    const insets = getTrackInsets(el)
+    const trackSpace = Math.max(0, rect.height - insets.top - insets.bottom)
     const ratio = clientHeight / scrollHeight
-    const thumbH = Math.max(ratio * clientHeight, THUMB_MIN_HEIGHT)
-    const trackHeight = clientHeight - thumbH
+    const thumbH = Math.min(trackSpace, Math.max(ratio * trackSpace, Math.min(THUMB_MIN_HEIGHT, trackSpace)))
+    const trackHeight = Math.max(0, trackSpace - thumbH)
     const s = states.get(el)
     if (s) s.drag = { startY: e.clientY, startScrollTop: el.scrollTop, trackHeight }
     thumb.classList.add('velo-scroll-thumb-dragging')

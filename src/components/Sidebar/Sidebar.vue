@@ -259,7 +259,7 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
         class="absolute bottom-10 left-2.5 right-2.5 z-30 min-w-[210px] overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] py-1 text-xs text-[var(--chrome-text-primary)] shadow-[var(--shadow-popover)]"
         role="menu"
       >
-        <div v-if="workspace.knownRoots.length" class="max-h-56 overflow-auto py-0.5">
+        <div v-if="workspace.knownRoots.length" v-velo-scroll class="max-h-56 overflow-auto py-0.5">
           <button
             v-for="root in workspace.knownRoots"
             :key="root"
