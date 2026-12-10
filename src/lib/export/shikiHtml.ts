@@ -16,7 +16,10 @@
 // <pre class="velo-code-block"><code>原 code</code></pre>(无高亮)。
 
 import {
+  DEFAULT_DARK_THEME,
+  DEFAULT_LIGHT_THEME,
   ensureLanguage,
+  ensureTheme,
   getHighlighter,
   getHighlighterSync,
 } from '@/lib/codeHighlight/codeBlockLangs'
@@ -56,17 +59,23 @@ function escapeHtml(text: string): string {
 export async function renderCodeBlockHtml(opts: ShikiRenderOptions): Promise<ShikiRenderResult> {
   const { code, lang, lightTheme, darkTheme } = opts
   if (!code) return { html: null }
+  if (!lightTheme && !darkTheme) return { html: null }
 
-  // 1) 确保 highlighter + lang 都装好
+  // 1) 确保 highlighter + lang + 实际用到的主题都装好
   //    getHighlighter 内部走 singleton,可能由 editor / App.vue 启动期已 resolve;
   //    await 是为了未 resolve 场景(如单元测试单独跑 export 路径)也能跑通。
-  await getHighlighter(undefined, lightTheme, darkTheme)
+  await getHighlighter(undefined, lightTheme || DEFAULT_LIGHT_THEME, darkTheme || DEFAULT_DARK_THEME)
+  if (lightTheme) await ensureTheme(lightTheme)
+  if (darkTheme) await ensureTheme(darkTheme)
   if (lang) await ensureLanguage(lang)
 
   const hl = getHighlighterSync()
   if (!hl) return { html: null }
 
-  // 2) 走 getTokensSync(同步,实时拿 token);lang 未装返回 null → 降级
+  // 2) 走 codeToTokensWithThemes;单侧为「无主题」时只传非空侧,避免连坐另一侧
+  const themes: Record<string, string> = {}
+  if (lightTheme) themes.light = lightTheme
+  if (darkTheme) themes.dark = darkTheme
   const result = (() => {
     // 同步分支:CodeBlockLangs 内部已经做了 lang 是否注册 / 是否 in-flight 的判别,
     // miss 时静默 return null,我们外层 catch-all 走降级
@@ -74,7 +83,7 @@ export async function renderCodeBlockHtml(opts: ShikiRenderOptions): Promise<Shi
       // 同 CodeHighlightWidget.ts:493,直接调内部 API
       return (hl as any).codeToTokensWithThemes(code, {
         lang: lang || 'text',
-        themes: { light: lightTheme, dark: darkTheme },
+        themes,
       })
     }
     catch {

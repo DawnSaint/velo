@@ -322,10 +322,16 @@ function makeHeaderDom(
   function commitLang(value: string): void {
     if (committed) return
     committed = true
+    langInput.value = value
+    updateIcon(value)
     hideDropdown()
-    setLang(value)
-    // setLang → setNodeAttribute → widget key 变 → PM 销毁旧 DOM 建新 DOM,
-    // 旧 input 的 blur 会被 committed flag 拦住,不会二次提交。
+    if (value !== lang) {
+      setLang(value)
+    }
+    // value 变化时 setLang → setNodeAttribute → widget key 变 → PM 销毁旧 DOM 建新 DOM,
+    // 旧 input 的 blur 会被 committed flag 拦住,不会二次提交;
+    // value 与原 lang 相同时 widget DOM 会被复用,已同步恢复 input 值与图标,
+    // 下次 focus / input 时重置 committed 以便继续编辑。
   }
 
   // mousedown + click 都 stopPropagation(不 preventDefault),让 input 可获得焦点。
@@ -339,21 +345,26 @@ function makeHeaderDom(
     e.stopPropagation()
   })
   langInput.addEventListener('input', () => {
+    committed = false
     updateIcon(langInput.value)
     highlightIndex = -1
     if (dropdown) {
       renderDropdownItems()
       updateDropdownPosition()
+    } else {
+      showDropdown()
     }
   })
   langInput.addEventListener('focus', () => {
+    committed = false
     showDropdown()
   })
-  // blur 延迟 150ms,让候选项 click 先触发(commitLang 会置 committed=true 拦住本次)
+  // blur 延迟 150ms,让候选项 click 先触发(commitLang 会置 committed=true 拦住本次提交)
   langInput.addEventListener('blur', () => {
     setTimeout(() => {
-      if (committed) return
+      if (document.activeElement === langInput) return
       hideDropdown()
+      if (committed) return
       // 值没变就不提交(避免无谓 widget 重建)
       if (langInput.value.trim() === lang) return
       commitInputValue()
@@ -573,12 +584,12 @@ function getMermaidColors(
   lightTheme: string,
   darkTheme: string,
 ): Partial<Record<string, { light: string, dark: string }>> | null {
-  if (!hl) return null
+  if (!hl || (!lightTheme && !darkTheme)) return null
   let lightSettings: any[] | undefined
   let darkSettings: any[] | undefined
   try {
-    lightSettings = hl.getTheme(lightTheme as any)?.settings
-    darkSettings = hl.getTheme(darkTheme as any)?.settings
+    lightSettings = lightTheme ? hl.getTheme(lightTheme as any)?.settings : undefined
+    darkSettings = darkTheme ? hl.getTheme(darkTheme as any)?.settings : undefined
   }
   catch { return null }
   if (!lightSettings && !darkSettings) return null
@@ -589,13 +600,17 @@ function getMermaidColors(
     let dark = extractScopeColor(darkSettings, scope)
     // edge 的 keyword.operator 在很多主题里就是默认色(不可区分箭头),
     // fallback 到 keyword 让它至少有强调色
-    if (type === 'edge' && (!light || light === extractScopeColor(lightSettings, 'keyword'))) {
-      // operator 跟 keyword 同色或没找到 → 直接用 keyword 色(已是强调色)
-      light = light || extractScopeColor(lightSettings, 'keyword')
-      dark = dark || extractScopeColor(darkSettings, 'keyword')
+    if (type === 'edge') {
+      if (lightSettings && (!light || light === extractScopeColor(lightSettings, 'keyword'))) {
+        light = light || extractScopeColor(lightSettings, 'keyword')
+      }
+      if (darkSettings && (!dark || dark === extractScopeColor(darkSettings, 'keyword'))) {
+        dark = dark || extractScopeColor(darkSettings, 'keyword')
+      }
     }
     if (light || dark) {
-      result[type] = { light: light || dark || '', dark: dark || light || '' }
+      // 某侧显式选「无主题」时不把另一侧颜色 fallback 过来,保持纯文本默认色
+      result[type] = { light: light || '', dark: dark || '' }
     }
   }
   return result
@@ -656,31 +671,42 @@ function buildDecosForCodeBlock(
     decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'velo-code-has-header' }))
     const key = `${CODE_HEADER_KEY_PREFIX}${pos}:${lang}:${hashCode(code)}:${isWrapped}:${hasLineNumbers}`
     decos.push(
-      Decoration.widget(pos, (view, _getPos) => {
+      Decoration.widget(pos, (view, getPos) => {
+        const resolvePos = () => {
+          const live = getPos()
+          return typeof live === 'number' ? live : pos
+        }
         return makeHeaderDom(
-          pos, lang, () => code, isFolded,
+          pos, lang,
+          () => {
+            const livePos = resolvePos()
+            const liveNode = view && !view.isDestroyed ? view.state.doc.nodeAt(livePos) : null
+            if (liveNode && liveNode.type.name === 'code_block') return liveNode.textContent
+            return code
+          },
+          isFolded,
           () => {
             if (!view || view.isDestroyed) return
-            view.dispatch(view.state.tr.setMeta(foldKey, { toggle: blockStart }))
+            view.dispatch(view.state.tr.setMeta(foldKey, { toggle: resolvePos() + 1 }))
           },
           isWrapped,
           () => {
             if (!view || view.isDestroyed) return
-            view.dispatch(view.state.tr.setMeta(codeWrapKey, { toggle: pos }))
+            view.dispatch(view.state.tr.setMeta(codeWrapKey, { toggle: resolvePos() }))
           },
           hasLineNumbers,
           () => {
             if (!view || view.isDestroyed) return
-            view.dispatch(view.state.tr.setMeta(lineNumbersKey, { toggle: pos }))
+            view.dispatch(view.state.tr.setMeta(lineNumbersKey, { toggle: resolvePos() }))
           },
           (newLang: string) => {
             if (!view || view.isDestroyed) return
-            setCodeBlockLanguage(view.state, pos, newLang, (tr) => { view.dispatch(tr) })
+            setCodeBlockLanguage(view.state, resolvePos(), newLang, (tr) => { view.dispatch(tr) })
           },
           () => {
             if (!view || view.isDestroyed) return
             view.focus()
-            const $pos = view.state.doc.resolve(blockStart)
+            const $pos = view.state.doc.resolve(resolvePos() + 1)
             view.dispatch(view.state.tr.setSelection(TextSelection.near($pos)))
           },
           mermaidExpanded,
@@ -932,11 +958,22 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
       newSet = pruneOrphanCodeHeaders(newSet, tr.doc)
 
       // 从 tr.steps 提取 dirty ranges(新 doc 坐标)
+      // 注意:setNodeAttribute(含 undo/redo)生成 AttrStep,其 getMap() 返回 StepMap.empty,
+      // 不会进入 forEach;需显式取 AttrStep.pos 并映射至新 doc 坐标,否则切语言后
+      // dirtyRanges 为空,header widget 与 token 高亮不会重建。
       const dirtyRanges: Array<{ from: number; to: number }> = []
-      for (const step of tr.steps) {
+      for (let i = 0; i < tr.steps.length; i++) {
+        const step = tr.steps[i]
+        const mapAfter = tr.mapping.slice(i + 1)
+        let hasMapRange = false
         step.getMap().forEach((_os, _oe, ns, ne) => {
-          dirtyRanges.push({ from: ns, to: ne })
+          hasMapRange = true
+          dirtyRanges.push({ from: mapAfter.map(ns, -1), to: mapAfter.map(ne, 1) })
         })
+        if (!hasMapRange && 'pos' in step && typeof (step as { pos?: unknown }).pos === 'number') {
+          const mappedPos = mapAfter.map((step as { pos: number }).pos, -1)
+          dirtyRanges.push({ from: mappedPos, to: mappedPos })
+        }
       }
       if (dirtyRanges.length === 0) {
         return { ...prev, seenSet, decoSet: newSet }

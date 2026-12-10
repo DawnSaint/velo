@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import { useEditorStore } from '@/stores/editor'
-import { BUNDLED_THEMES, NO_THEME } from '@/lib/codeHighlight/codeBlockLangs'
+import {
+  BUNDLED_THEMES,
+  CODE_THEME_PAIRS,
+  NO_THEME,
+  findCodeThemePair,
+} from '@/lib/codeHighlight/codeBlockLangs'
 import { THEME_PALETTES } from '@/lib/codeHighlight/themePalettes'
 import { fontStacks } from '@/utils/fontStacks'
 import { isMacOS } from '@/utils/platform'
@@ -107,6 +112,77 @@ function themeSwatches(id: string): string[] {
 }
 
 const NO_THEME_OPTION: VeloSelectOption = { value: NO_THEME, label: '无主题' }
+const CUSTOM_PAIR_VALUE = '__custom__'
+
+const isCustomCodeTheme = computed(() => {
+  if (store.codeLightTheme === NO_THEME && store.codeDarkTheme === NO_THEME) return false
+  return !findCodeThemePair(store.codeLightTheme, store.codeDarkTheme)
+})
+
+// 若当前持久化配置为非成对自定义组合（如老用户独立配置），默认进入自定义态
+const customCodeThemeOpen = ref(isCustomCodeTheme.value)
+const codeThemeSectionRef = ref<HTMLElement | null>(null)
+
+const codeThemePairValue = computed<string>({
+  get() {
+    if (customCodeThemeOpen.value || isCustomCodeTheme.value) return CUSTOM_PAIR_VALUE
+    if (store.codeLightTheme === NO_THEME && store.codeDarkTheme === NO_THEME) return NO_THEME
+    const pair = findCodeThemePair(store.codeLightTheme, store.codeDarkTheme)
+    return pair ? pair.id : CUSTOM_PAIR_VALUE
+  },
+  set(val) {
+    if (val === CUSTOM_PAIR_VALUE) {
+      const wasOpen = customCodeThemeOpen.value || isCustomCodeTheme.value
+      customCodeThemeOpen.value = true
+      if (!wasOpen) {
+        void nextTick(() => {
+          const el = codeThemeSectionRef.value
+          if (!el) return
+          let scroller: HTMLElement | null = el.parentElement
+          while (scroller) {
+            const { overflowY } = getComputedStyle(scroller)
+            if ((overflowY === 'auto' || overflowY === 'scroll') && scroller.scrollHeight > scroller.clientHeight) {
+              scroller.scrollTo({ top: scroller.scrollHeight, behavior: 'smooth' })
+              return
+            }
+            scroller = scroller.parentElement
+          }
+          el.scrollIntoView({ behavior: 'smooth', block: 'end' })
+        })
+      }
+      return
+    }
+    customCodeThemeOpen.value = false
+    if (val === NO_THEME) {
+      store.codeLightTheme = NO_THEME
+      store.codeDarkTheme = NO_THEME
+      return
+    }
+    const pair = CODE_THEME_PAIRS.find(p => p.id === val)
+    if (!pair) return
+    store.codeLightTheme = pair.light
+    store.codeDarkTheme = pair.dark
+  },
+})
+
+const pairThemeOptions = computed<VeloSelectOption[]>(() => {
+  const isDark = store.darkMode
+  return [
+    NO_THEME_OPTION,
+    ...CODE_THEME_PAIRS.map(p => ({
+      value: p.id,
+      label: p.label,
+      swatches: themeSwatches(isDark ? p.dark : p.light),
+    })),
+    {
+      value: CUSTOM_PAIR_VALUE,
+      label: '自定义',
+      swatches: isCustomCodeTheme.value
+        ? themeSwatches(isDark ? store.codeDarkTheme : store.codeLightTheme)
+        : undefined,
+    },
+  ]
+})
 
 const lightThemeOptions = computed<VeloSelectOption[]>(() => [
   NO_THEME_OPTION,
@@ -291,31 +367,47 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
     </SettingsSection>
 
     <!-- 代码块主题 -->
-    <SettingsSection title="代码块主题">
-      <SettingsItem
-        label="浅色代码主题"
-        hint="浅色外观下代码块的语法高亮配色方案"
-        :keywords="['code', 'theme', 'light', 'shiki', '代码', '主题', '浅色']"
-      >
-        <VeloSelect
-          v-model="store.codeLightTheme"
-          :options="lightThemeOptions"
-          aria-label="代码块浅色主题"
-        />
-      </SettingsItem>
+    <div ref="codeThemeSectionRef">
+      <SettingsSection title="代码块主题">
+        <SettingsItem
+          label="代码主题"
+          hint="代码块的语法高亮配色，自动适配浅色与深色外观"
+          :keywords="['code', 'theme', 'light', 'dark', 'shiki', 'custom', '代码', '主题', '高亮', '配色', '自定义']"
+        >
+          <VeloSelect
+            v-model="codeThemePairValue"
+            :options="pairThemeOptions"
+            aria-label="代码主题"
+          />
+        </SettingsItem>
 
-      <SettingsItem
-        label="深色代码主题"
-        hint="暗色外观下代码块的语法高亮配色方案"
-        :keywords="['code', 'theme', 'dark', 'shiki', '代码', '主题', '深色']"
-      >
-        <VeloSelect
-          v-model="store.codeDarkTheme"
-          :options="darkThemeOptions"
-          aria-label="代码块深色主题"
-        />
-      </SettingsItem>
-    </SettingsSection>
+        <template v-if="customCodeThemeOpen || isCustomCodeTheme">
+          <SettingsItem
+            label="浅色代码主题"
+            hint="浅色外观下代码块的语法高亮配色方案"
+            :keywords="['code', 'theme', 'light', 'shiki', '代码', '主题', '浅色']"
+          >
+            <VeloSelect
+              v-model="store.codeLightTheme"
+              :options="lightThemeOptions"
+              aria-label="代码块浅色主题"
+            />
+          </SettingsItem>
+
+          <SettingsItem
+            label="深色代码主题"
+            hint="暗色外观下代码块的语法高亮配色方案"
+            :keywords="['code', 'theme', 'dark', 'shiki', '代码', '主题', '深色']"
+          >
+            <VeloSelect
+              v-model="store.codeDarkTheme"
+              :options="darkThemeOptions"
+              aria-label="代码块深色主题"
+            />
+          </SettingsItem>
+        </template>
+      </SettingsSection>
+    </div>
   </div>
 </template>
 

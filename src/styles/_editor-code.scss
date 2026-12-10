@@ -588,19 +588,84 @@ html.dark .velo-lang-dropdown-item .velo-lang-match {
     &.cm-focused { outline: none; }
   }
 
-  // CM6 baseTheme 给 .cm-scroller 硬设 font-family: monospace(系统等宽),选择器
-  // .ͼN .cm-scroller 特异性 0,2,0 压住从 .cm-editor 的继承 → 源码文本走系统等宽
-  // 而非 JetBrains Mono。用 .velo-cm-source .cm-editor .cm-scroller(0,3,0) 显式
-  // 覆盖;.cm-content / .cm-line 继承它,行号 gutter 继承 .velo-cm-source 的 mono。
+  // CM6 baseTheme 给 .cm-scroller 硬设 font-family: monospace 与 line-height: 1.4,
+  // 选择器 .ͼN .cm-scroller 特异性 0,2,0 压住从 .cm-editor 的继承 → 源码文本走系统等宽
+  // 且折行中文偏挤。用 .velo-cm-source .cm-editor .cm-scroller(0,3,0) 显式覆盖;
+  // .cm-content / .cm-line / 行号 gutter 同步继承该行高与字体。
   .cm-editor .cm-scroller {
     font-family: var(--font-mono, 'JetBrains Mono', Menlo, Consolas, monospace);
+    line-height: 1.7;
   }
 
   // 行内容兜底色(无 token 包裹的空白走 :root --shiki-light)
   .cm-line {
     color: var(--shiki-light, #24292e);
     caret-color: #24292e;
-    padding-left: 0.75em;
+    padding-left: 1.2em;
+    padding-right: 0.75em;
+    border-radius: 4px;
+  }
+
+  // 当前行微弱底色(覆盖 CM6 baseTheme 默认淡蓝 .cm-activeLine);
+  // 走 --surface-hover 中性微冷叠加,亮暗模式自动跟随;拖选非空选区时隐藏,避免与选区叠在一起显乱
+  .cm-line.cm-activeLine {
+    background-color: var(--surface-hover);
+  }
+  .cm-editor.velo-cm-selecting .cm-line.cm-activeLine {
+    background-color: transparent;
+  }
+
+  // 围栏代码块与 Frontmatter 整行淡底色(与正文拉开层次,首尾行圆角形成卡片感)
+  .cm-line.velo-cm-code-line {
+    background-color: rgba(15, 23, 42, 0.035);
+    border-radius: 0;
+    &.cm-activeLine { background-color: rgba(15, 23, 42, 0.065); }
+  }
+  .cm-editor.velo-cm-selecting .cm-line.velo-cm-code-line.cm-activeLine {
+    background-color: rgba(15, 23, 42, 0.035);
+  }
+  .cm-line.velo-cm-fm-line {
+    background-color: rgba(15, 23, 42, 0.028);
+    border-radius: 0;
+    &.cm-activeLine { background-color: rgba(15, 23, 42, 0.058); }
+  }
+  .cm-editor.velo-cm-selecting .cm-line.velo-cm-fm-line.cm-activeLine {
+    background-color: rgba(15, 23, 42, 0.028);
+  }
+  .cm-line.velo-cm-block-start {
+    border-radius: 6px 6px 0 0;
+  }
+  .cm-line.velo-cm-block-end {
+    border-radius: 0 0 6px 6px;
+  }
+  .cm-line.velo-cm-block-start.velo-cm-block-end {
+    border-radius: 6px;
+  }
+
+  // ATX 标题保底加粗 + shiki token fontStyle 还原
+  .cm-line.velo-cm-heading-line,
+  .velo-cm-bold {
+    font-weight: 700;
+  }
+  .velo-cm-italic {
+    font-style: italic;
+  }
+  .velo-cm-underline {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .velo-cm-strike {
+    text-decoration: line-through;
+  }
+  .velo-cm-underline.velo-cm-strike {
+    text-decoration: underline line-through;
+  }
+
+  // 行内代码胶囊浅底
+  .velo-cm-inline-code {
+    background-color: rgba(15, 23, 42, 0.06);
+    border-radius: 4px;
+    padding: 0.05em 0.25em;
   }
 
   // : 行号模式跳行预览的高亮行(金色行底 + 左侧条,与 velo-find-match 同族;深浅主题都可见)
@@ -648,7 +713,69 @@ html.dark .velo-lang-dropdown-item .velo-lang-match {
   }
   .cm-lineNumbers .cm-gutterElement {
     color: var(--shiki-light, #24292e);
-    opacity: 0.5;
+    opacity: 0.32;
+  }
+  .cm-lineNumbers .cm-gutterElement.cm-activeLineGutter {
+    background: transparent;
+    opacity: 0.9;
+    font-weight: 500;
+  }
+
+  // 折叠 gutter:展开态默认隐藏、hover 行号区才淡入,折叠态常驻并旋转 -90deg
+  .velo-cm-fold-gutter {
+    width: 1.25em;
+    .cm-gutterElement {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      background: transparent;
+    }
+  }
+  .velo-cm-fold-marker {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.15em;
+    height: 1.15em;
+    border-radius: 3px;
+    cursor: pointer;
+    color: var(--shiki-light, #24292e);
+    opacity: 0;
+    transition: opacity 0.12s ease, transform 0.15s ease, background-color 0.12s ease;
+
+    &:hover {
+      opacity: 0.95 !important;
+      background-color: var(--surface-hover);
+    }
+    &.is-collapsed {
+      opacity: 0.65;
+      transform: rotate(-90deg);
+    }
+  }
+  .cm-gutters:hover .velo-cm-fold-marker:not(.is-collapsed) {
+    opacity: 0.45;
+  }
+
+  // 折叠占位胶囊(点击展开)
+  .velo-cm-fold-placeholder {
+    display: inline-block;
+    margin-left: 0.5em;
+    padding: 0 0.45em;
+    font-size: 0.8em;
+    line-height: 1.45;
+    border-radius: 4px;
+    color: var(--chrome-text-secondary);
+    background-color: rgba(15, 23, 42, 0.06);
+    cursor: pointer;
+    user-select: none;
+    vertical-align: middle;
+    transition: background-color 0.12s ease, color 0.12s ease;
+
+    &:hover {
+      background-color: rgba(15, 23, 42, 0.11);
+      color: var(--chrome-text-active);
+    }
   }
 
   // 光标
@@ -669,6 +796,32 @@ html.dark .velo-cm-source,
   }
   .cm-line span {
     color: var(--shiki-dark, #c9d1d9);
+  }
+  .cm-line.velo-cm-code-line {
+    background-color: rgba(255, 255, 255, 0.04);
+    &.cm-activeLine { background-color: rgba(255, 255, 255, 0.075); }
+  }
+  .cm-editor.velo-cm-selecting .cm-line.velo-cm-code-line.cm-activeLine {
+    background-color: rgba(255, 255, 255, 0.04);
+  }
+  .cm-line.velo-cm-fm-line {
+    background-color: rgba(255, 255, 255, 0.032);
+    &.cm-activeLine { background-color: rgba(255, 255, 255, 0.068); }
+  }
+  .cm-editor.velo-cm-selecting .cm-line.velo-cm-fm-line.cm-activeLine {
+    background-color: rgba(255, 255, 255, 0.032);
+  }
+  .velo-cm-inline-code {
+    background-color: rgba(255, 255, 255, 0.09);
+  }
+  .velo-cm-fold-marker {
+    color: var(--shiki-dark, #c9d1d9);
+  }
+  .velo-cm-fold-placeholder {
+    background-color: rgba(255, 255, 255, 0.09);
+    &:hover {
+      background-color: rgba(255, 255, 255, 0.16);
+    }
   }
   .cm-selectionBackground,
   .cm-content ::selection {

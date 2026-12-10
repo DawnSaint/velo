@@ -44,14 +44,6 @@
 | **macOS** (Intel)         | `Velo_x.x.x_x64.dmg`       | macOS 11+       |
 | **Linux** (x64)           | `velo_x.x.x_amd64.deb`     | Ubuntu 22.04+ 等 |
 
-<details>
-<summary>首次安装系统安全提示处理</summary>
-
-- **macOS**：若首次打开提示「无法验证开发者」，请前往 **系统设置 → 隐私与安全性**，点击 **「仍要打开」**。
-- **Windows**：若首次运行触发 SmartScreen 提示，点击 **「更多信息」 → 「仍要运行」** 即可。
-
-</details>
-
 ---
 
 

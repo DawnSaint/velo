@@ -41,12 +41,22 @@ const pendingEnsure: Array<{ themeId: string, resolve: () => void }> = []
 
 /** 记录每次 tokenize 的输入串,供输入延迟回归断言(输入路径不跑 shiki / 视口化)。 */
 const tokenizeCalls: string[] = []
+/** 记录每次 getTokensSync 收到的 grammarContextCode。 */
+const tokenizeContexts: Array<string | undefined> = []
 
 /** 假 hl:loadedThemes 记录 ensureTheme resolve 进来的主题 id 集合。 */
 const fakeHl = {
   loadedThemes: new Set<string>(),
   loadedLanguages: new Set<string>(['markdown']),
+  themeFg: new Map<string, string>(),
+  getTheme(name: string) {
+    const fg = this.themeFg.get(name)
+    return fg ? { fg } : undefined
+  },
 }
+
+/** 可选的每行 fontStyle 覆盖(供 fontStyle 映射测试用)。 */
+let fakeTokenFontStyle = 0
 
 /** mock shiki 的 tokenize 输出。theme 未登记 → '#not-loaded';已登记 → '#loaded-{theme}'。
  *  offset 按行累加(对齐真实 shiki 的全局偏移语义),避免多行 decoration 全落在同一点。 */
@@ -59,8 +69,14 @@ function fakeTokenize(code: string, lightTheme: string, _darkTheme: string) {
       content: line,
       offset,
       variants: {
-        light: { color: lightLoaded ? `#loaded-${lightTheme}` : '#not-loaded-light' },
-        dark: { color: '#not-loaded-dark-stub' },
+        light: {
+          color: lightLoaded ? `#loaded-${lightTheme}` : '#not-loaded-light',
+          ...(fakeTokenFontStyle ? { fontStyle: fakeTokenFontStyle } : {}),
+        },
+        dark: {
+          color: '#not-loaded-dark-stub',
+          ...(fakeTokenFontStyle ? { fontStyle: fakeTokenFontStyle } : {}),
+        },
       },
     }]
     offset += line.length + 1
@@ -80,10 +96,12 @@ vi.mock('@/lib/codeHighlight/codeBlockLangs', async (importOriginal) => {
       lang: string,
       lightTheme: string,
       darkTheme: string,
+      grammarContextCode?: string,
     ) => {
       // 尊重 loadedLanguages:lang 未装 → 返回 null(模拟生产 lang-miss 路径,
       // 对应 BASELINE_LANGS 不含 markdown 时源码模式首帧空 decoration)
       if (!fakeHl.loadedLanguages.has(lang.toLowerCase())) return null
+      tokenizeContexts.push(grammarContextCode)
       return fakeTokenize(code, lightTheme, darkTheme)
     },
     // 手动可控的 ensureTheme:resolve 时把 theme id 写进 fakeHl.loadedThemes,
@@ -116,6 +134,8 @@ vi.mock('@/lib/codeHighlight/codeBlockLangs', async (importOriginal) => {
 
 import SourceModeEditor from '../SourceModeEditor.vue'
 import { buildShikiDecorationsForRange } from '@/components/editor/shikiCmPlugin'
+import { getMarkdownFoldMap, foldRangeEffect, unfoldRangeEffect, getFoldedRangeAtLine } from '@/components/editor/cmMarkdownFold'
+import { toggleInlineWrap, insertMarkdownLink, continueMarkdownList } from '@/components/editor/cmMarkdownCommands'
 
 // ============================================================
 //  工具
@@ -162,6 +182,7 @@ describe('SourceModeEditor 代码块主题切换 (CM6)', () => {
     setActivePinia(createPinia())
     pendingEnsure.length = 0
     tokenizeCalls.length = 0
+    tokenizeContexts.length = 0
     fakeHl.loadedThemes.clear()
     // 默认主题('one-light' / 'one-dark-pro')在 production 是 bootstrap 期
     // App.vue codeBlockReady 已 ensure 过。测试里也预装,模拟"初始挂载时主题已可用"。
@@ -177,8 +198,11 @@ describe('SourceModeEditor 代码块主题切换 (CM6)', () => {
     wrapper = null
     pendingEnsure.length = 0
     tokenizeCalls.length = 0
+    tokenizeContexts.length = 0
     fakeHl.loadedThemes.clear()
     fakeHl.loadedLanguages.clear()
+    fakeHl.themeFg.clear()
+    fakeTokenFontStyle = 0
   })
 
   it('初始挂载:默认主题已 loaded,CM6 decoration 用 loaded hex 渲染', async () => {
@@ -376,5 +400,239 @@ describe('SourceModeEditor 代码块主题切换 (CM6)', () => {
 
     expect(tokenizeCalls).toHaveLength(1)
     expect(tokenizeCalls[0].length).toBeLessThan(fullLength / 20)
+  })
+
+  it('Markdown 结构装饰:frontmatter / 围栏代码块 / 标题 / 行内代码正确着色且不互相误判', () => {
+    const md = [
+      '---',
+      'title: Demo',
+      '---',
+      '# Real Heading',
+      'Use `#` and ``a ` b`` and \\`not code\\`',
+      '```markdown',
+      '# Heading Inside Fence',
+      '```',
+    ].join('\n')
+    const doc = Text.of(md.split('\n'))
+    const decos = buildShikiDecorationsForRange(
+      doc,
+      { lightTheme: '', darkTheme: '' },
+      { from: 0, to: doc.length },
+    )
+
+    const items: Array<{ from: number, to: number, cls: string }> = []
+    const iter = decos.iter()
+    while (iter.value) {
+      items.push({
+        from: iter.from,
+        to: iter.to,
+        cls: (iter.value.spec.class as string) ?? '',
+      })
+      iter.next()
+    }
+
+    // Frontmatter 第 1-3 行
+    expect(items.find(i => i.from === doc.line(1).from && i.cls.includes('velo-cm-fm-line'))?.cls)
+      .toContain('velo-cm-block-start')
+    expect(items.find(i => i.from === doc.line(2).from && i.cls.includes('velo-cm-fm-line'))?.cls)
+      .toBe('velo-cm-fm-line')
+    expect(items.find(i => i.from === doc.line(3).from && i.cls.includes('velo-cm-fm-line'))?.cls)
+      .toContain('velo-cm-block-end')
+
+    // 真标题有 heading-line,围栏内的 # 只有 code-line 没有 heading-line
+    expect(items.some(i => i.from === doc.line(4).from && i.cls === 'velo-cm-heading-line')).toBe(true)
+    expect(items.some(i => i.from === doc.line(7).from && i.cls.includes('velo-cm-heading-line'))).toBe(false)
+    expect(items.some(i => i.from === doc.line(6).from && i.cls.includes('velo-cm-code-line') && i.cls.includes('velo-cm-block-start'))).toBe(true)
+    expect(items.some(i => i.from === doc.line(8).from && i.cls.includes('velo-cm-code-line') && i.cls.includes('velo-cm-block-end'))).toBe(true)
+
+    // 行内代码:匹配 `#` 与 ``a ` b``,跳过转义的 \`not code\`
+    const inlineMarks = items
+      .filter(i => i.cls === 'velo-cm-inline-code')
+      .map(i => doc.sliceString(i.from, i.to))
+    expect(inlineMarks).toEqual(['`#`', '``a ` b``'])
+  })
+
+  it('fontStyle 映射为样式 class,且等于主题默认 fg 的正文 token 不覆盖局部色', () => {
+    fakeHl.themeFg.set('one-light', '#loaded-one-light')
+    fakeTokenFontStyle = 1 | 2 // Italic + Bold
+
+    const doc = Text.of(['plain paragraph'])
+    const decos = buildShikiDecorationsForRange(
+      doc,
+      { lightTheme: 'one-light', darkTheme: 'one-dark-pro' },
+      { from: 0, to: doc.length },
+    )
+
+    const iter = decos.iter()
+    expect(iter.value).not.toBeNull()
+    const cls = (iter.value!.spec.class as string) ?? ''
+    const style = (iter.value!.spec.attributes as Record<string, string> | undefined)?.style ?? ''
+    expect(cls).toContain('velo-cm-bold')
+    expect(cls).toContain('velo-cm-italic')
+    // light 色命中主题默认 fg 被跳过(回落编辑器正文色),dark 色保留
+    expect(style).not.toContain('--shiki-light')
+    expect(style).toContain('--shiki-dark:#not-loaded-dark-stub')
+  })
+
+  it('grammarContext 回归:视口落在已闭合代码块之后传空上下文,落在未闭合代码块内才传开启围栏', () => {
+    const lines = [
+      '```js',
+      'const a = 1',
+      '```',
+      ...Array.from({ length: 60 }, (_, i) => `paragraph ${i}`),
+      '```python',
+      ...Array.from({ length: 60 }, (_, i) => `x = ${i}`),
+      '```',
+    ]
+    const doc = Text.of(lines)
+
+    // 视口落在已闭合 js 代码块 50 行之后(buffer=40 后 startLine 仍在关闭 ``` 之后)
+    tokenizeContexts.length = 0
+    const afterClosed = doc.line(55)
+    buildShikiDecorationsForRange(
+      doc,
+      { lightTheme: 'one-light', darkTheme: 'one-dark-pro' },
+      { from: afterClosed.from, to: afterClosed.to },
+    )
+    expect(tokenizeContexts[0]).toBe('')
+
+    // 视口落在未闭合 python 代码块深处(buffer=40 后 startLine 仍在 ```python 内部)
+    tokenizeContexts.length = 0
+    const insideOpen = doc.line(115)
+    buildShikiDecorationsForRange(
+      doc,
+      { lightTheme: 'one-light', darkTheme: 'one-dark-pro' },
+      { from: insideOpen.from, to: insideOpen.to },
+    )
+    expect(tokenizeContexts[0]?.startsWith('```python\n')).toBe(true)
+  })
+
+  it('非空选区给 .cm-editor 挂 .velo-cm-selecting(隐藏当前行底色),折叠回光标时移除', async () => {
+    wrapper = mount(SourceModeEditor, { props: { modelValue: 'line1\nline2\nline3' } })
+    await flushAll()
+    const view = (wrapper.vm as unknown as { view: import('@codemirror/view').EditorView }).view
+    const editorEl = wrapper.find('.cm-editor')
+
+    expect(editorEl.classes()).not.toContain('velo-cm-selecting')
+    view.dispatch({ selection: { anchor: 0, head: 10 } })
+    await flushAll()
+    expect(editorEl.classes()).toContain('velo-cm-selecting')
+
+    view.dispatch({ selection: { anchor: 3 } })
+    await flushAll()
+    expect(editorEl.classes()).not.toContain('velo-cm-selecting')
+  })
+
+  it('Markdown 折叠范围:frontmatter / 围栏代码块 / 标题章节(跳过围栏内 # 并裁剪尾部空行)', async () => {
+    const md = [
+      '---',
+      'title: Demo',
+      '---',
+      '# Section 1',
+      'intro',
+      '```md',
+      '# Fake Heading In Fence',
+      '```',
+      '',
+      '# Section 2',
+      'body 2',
+    ].join('\n')
+    const doc = Text.of(md.split('\n'))
+    const map = getMarkdownFoldMap(doc)
+
+    // Frontmatter: 第 1 行 → 第 3 行 (2 行)
+    expect(map.get(doc.line(1).from)).toEqual({
+      from: doc.line(1).to,
+      to: doc.line(3).to,
+      lineCount: 2,
+    })
+    // Section 1: 第 4 行 → 第 8 行(裁剪第 9 行空行,跳过围栏内第 7 行 #)
+    expect(map.get(doc.line(4).from)).toEqual({
+      from: doc.line(4).to,
+      to: doc.line(8).to,
+      lineCount: 4,
+    })
+    // 围栏代码块:第 6 行 → 第 8 行 (2 行)
+    expect(map.get(doc.line(6).from)).toEqual({
+      from: doc.line(6).to,
+      to: doc.line(8).to,
+      lineCount: 2,
+    })
+    // 围栏内的假标题不可折叠
+    expect(map.has(doc.line(7).from)).toBe(false)
+
+    // 挂载验证 foldRangeEffect / unfoldRangeEffect 切换
+    wrapper = mount(SourceModeEditor, { props: { modelValue: md } })
+    await flushAll()
+    const view = (wrapper.vm as unknown as { view: import('@codemirror/view').EditorView }).view
+    const sec1 = map.get(doc.line(4).from)!
+    view.dispatch({ effects: foldRangeEffect.of(sec1) })
+    expect(getFoldedRangeAtLine(view, doc.line(4).to)).toEqual({ from: sec1.from, to: sec1.to })
+    view.dispatch({ effects: unfoldRangeEffect.of({ from: sec1.from, to: sec1.to }) })
+    expect(getFoldedRangeAtLine(view, doc.line(4).to)).toBeNull()
+  })
+
+  it('格式化快捷键:Mod-b / Mod-i 包裹与智能解包,Mod-k 插入链接,列表回车续接与退出', async () => {
+    wrapper = mount(SourceModeEditor, { props: { modelValue: 'hello world' } })
+    await flushAll()
+    const view = (wrapper.vm as unknown as { view: import('@codemirror/view').EditorView }).view
+
+    // 选中 hello → 加粗 → 再斜体(成 ***hello***) → 解斜体(回 **hello**) → 解粗体(回 hello)
+    view.dispatch({ selection: { anchor: 0, head: 5 } })
+    toggleInlineWrap(view, '**')
+    expect(view.state.doc.toString()).toBe('**hello** world')
+    toggleInlineWrap(view, '*')
+    expect(view.state.doc.toString()).toBe('***hello*** world')
+    toggleInlineWrap(view, '*')
+    expect(view.state.doc.toString()).toBe('**hello** world')
+    toggleInlineWrap(view, '**')
+    expect(view.state.doc.toString()).toBe('hello world')
+
+    // Mod-k: 选文本 → [text](), 选 URL → [](url)
+    view.dispatch({ selection: { anchor: 0, head: 5 } })
+    insertMarkdownLink(view)
+    expect(view.state.doc.toString()).toBe('[hello]() world')
+
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: 'https://example.com' }, selection: { anchor: 0, head: 19 } })
+    insertMarkdownLink(view)
+    expect(view.state.doc.toString()).toBe('[](https://example.com)')
+    expect(view.state.selection.main.head).toBe(1)
+
+    // 列表回车:有序列表自增 + 任务列表重置 [ ] + 空项退出 + 代码块内不续接
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '1. first' }, selection: { anchor: 8 } })
+    expect(continueMarkdownList(view)).toBe(true)
+    expect(view.state.doc.toString()).toBe('1. first\n2. ')
+    // 空项再按回车 → 清除前缀退出列表
+    expect(continueMarkdownList(view)).toBe(true)
+    expect(view.state.doc.toString()).toBe('1. first\n')
+
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '- [x] done' }, selection: { anchor: 10 } })
+    expect(continueMarkdownList(view)).toBe(true)
+    expect(view.state.doc.toString()).toBe('- [x] done\n- [ ] ')
+
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: '```md\n- item' }, selection: { anchor: 12 } })
+    expect(continueMarkdownList(view)).toBe(false)
+  })
+
+  it('脚注定义行喂给 shiki 前等长屏蔽冒号(防被 TextMate 误判成引用链接 URL),代码块内不误改', () => {
+    const md = [
+      '[^reuse]: 同一个脚注被多次引用，编号保持不变。',
+      '```md',
+      '[^code]: keep-colon',
+      '```',
+    ].join('\n')
+    const doc = Text.of(md.split('\n'))
+    tokenizeCalls.length = 0
+
+    buildShikiDecorationsForRange(
+      doc,
+      { lightTheme: 'one-light', darkTheme: 'one-dark-pro' },
+      { from: 0, to: doc.length },
+    )
+
+    expect(tokenizeCalls).toHaveLength(1)
+    expect(tokenizeCalls[0].length).toBe(md.length)
+    expect(tokenizeCalls[0].split('\n')[0]).toBe('[^reuse]  同一个脚注被多次引用，编号保持不变。')
+    expect(tokenizeCalls[0].split('\n')[2]).toBe('[^code]: keep-colon')
   })
 })

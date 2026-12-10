@@ -1,6 +1,6 @@
 // One-off script: extract representative color palette from each shiki bundled theme.
 // Run: node scripts/extract-theme-palettes.cjs
-// Outputs: src/components/ProseMirrorEditor/nodes/themePalettes.ts
+// Outputs: src/lib/codeHighlight/themePalettes.ts
 const fs = require('fs')
 const path = require('path')
 
@@ -87,6 +87,6 @@ export interface ThemePalette {
 export const THEME_PALETTES: Readonly<Record<string, ThemePalette>> = ${JSON.stringify(palettes, null, 2)}
 `
 
-const outPath = path.join(process.cwd(), 'src/components/ProseMirrorEditor/nodes/themePalettes.ts')
+const outPath = path.join(process.cwd(), 'src/lib/codeHighlight/themePalettes.ts')
 fs.writeFileSync(outPath, ts)
 console.log(`Written ${Object.keys(palettes).length} theme palettes to ${outPath}`)

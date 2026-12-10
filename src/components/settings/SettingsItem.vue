@@ -63,8 +63,8 @@ onBeforeUnmount(() => {
     :is="clickable ? 'label' : 'div'"
     v-if="variant === 'row'"
     :data-settings-item="itemId"
-    class="velo-setting-row flex min-h-[54px] items-center justify-between gap-6 px-4 py-3 transition-colors"
-    :class="{ 'cursor-pointer hover:bg-[var(--surface-hover)]': clickable }"
+    class="velo-setting-row flex min-h-[54px] items-center justify-between gap-6 px-4 py-3"
+    :class="{ 'cursor-pointer transition-[background-color] hover:bg-[var(--surface-hover)]': clickable }"
   >
     <div class="flex min-w-0 flex-1 flex-col justify-center">
       <span class="velo-setting-label">{{ label }}</span>

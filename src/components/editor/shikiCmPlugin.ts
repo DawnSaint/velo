@@ -27,11 +27,18 @@
 
 import { EditorView, Decoration, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view'
 import { StateEffect, StateField, type Extension, type Range, type Text } from '@codemirror/state'
+import type { Highlighter } from 'shiki'
 import { measureSync } from '@/utils/perf'
 import {
   getHighlighterSync,
   getTokensSync,
 } from '@/lib/codeHighlight/codeBlockLangs'
+
+// Shiki / vscode-textmate FontStyle 位掩码常量
+const FONT_STYLE_ITALIC = 1
+const FONT_STYLE_BOLD = 2
+const FONT_STYLE_UNDERLINE = 4
+const FONT_STYLE_STRIKETHROUGH = 8
 
 // ============================================================
 //  主题名镜像 —— StateField 持当前 [light, dark] 主题名
@@ -80,41 +87,32 @@ const BUFFER_LINES = 40
 const MAX_CODE_CHARS = 64_000
 /** grammar 上下文回溯上限。 */
 const CONTEXT_MAX_CHARS = 16_000
-const CONTEXT_SCAN_LINES = 400
 
 interface ViewSlice {
   /** 实际 tokenize 的 doc 区间起点(绝对 pos)。 */
   from: number
   /** 实际 tokenize 的 doc 区间终点(绝对 pos)。 */
   to: number
-  /** 视口之前的文本,交给 shiki 作 grammarContextCode,不进输出。 */
-  context: string
+  startLine: number
+  endLine: number
 }
 
 /**
- * 找视口起点之前最近的围栏行,把「该行 → 视口起点」作为 grammar 上下文。
+ * 仅当视口起点真正落在未闭合的围栏代码块(或 frontmatter)内部时,
+ * 才向 shiki 传「起始行 → 视口起点」作为 grammarContextCode。
  *
- * markdown 的跨行状态主要在 fenced code block:视口恰好落在 ``` 内部时,
- * 不传上下文 shiki 会把代码当正文解析(实测 `**bold**` 在 fence 内会被误判
- * 成强调)。传上最近一个围栏行后,shiki 自己重新推断出正确状态 —— 那行是
- * 开启还是闭合都由 grammar 判定,无需我们配对,也不需要扫全文档。
+ * 不能简单向前找最近一条 ``` 行:若那条 ``` 是上一个代码块的闭合行,
+ * 单独截给 shiki 会被当成"新代码块开启",导致整片后续正文全变灰。
  */
-function grammarContext(doc: Text, startLine: number, codeFrom: number): string {
-  if (startLine <= 1) return ''
-  let fenceLine = -1
-  const minLine = Math.max(1, startLine - CONTEXT_SCAN_LINES)
-  for (let n = startLine - 1; n >= minLine; n--) {
-    if (/^\s*(`{3,}|~{3,})/.test(doc.line(n).text)) {
-      fenceLine = n
-      break
-    }
+function buildGrammarContext(doc: Text, contextStartLine: number, codeFrom: number): string {
+  if (contextStartLine <= 0) return ''
+  const openLine = doc.line(contextStartLine)
+  if (openLine.from >= codeFrom) return ''
+  if (codeFrom - openLine.from <= CONTEXT_MAX_CHARS) {
+    return doc.sliceString(openLine.from, codeFrom)
   }
-  if (fenceLine < 0) return ''
-  let from = doc.line(fenceLine).from
-  if (codeFrom - from > CONTEXT_MAX_CHARS) {
-    from = doc.lineAt(codeFrom - CONTEXT_MAX_CHARS).from
-  }
-  return doc.sliceString(from, codeFrom)
+  const tailFrom = doc.lineAt(codeFrom - CONTEXT_MAX_CHARS).from
+  return `${openLine.text}\n${doc.sliceString(Math.max(openLine.to + 1, tailFrom), codeFrom)}`
 }
 
 /** 当前可见范围。jsdom / 无布局时 visibleRanges 为空,退化成整篇
@@ -132,7 +130,7 @@ function visibleRange(view: EditorView): { from: number, to: number } {
   return { from, to }
 }
 
-/** 可见范围 → 整行对齐 + 上下 buffer + 长度上限 + grammar 上下文。 */
+/** 可见范围 → 整行对齐 + 上下 buffer + 长度上限。 */
 function expandSlice(doc: Text, range: { from: number, to: number }): ViewSlice {
   const firstLine = doc.lineAt(Math.max(0, Math.min(range.from, doc.length))).number
   const lastLine = doc.lineAt(Math.max(0, Math.min(range.to, doc.length))).number
@@ -143,12 +141,212 @@ function expandSlice(doc: Text, range: { from: number, to: number }): ViewSlice 
   return {
     from: codeFrom,
     to: codeTo,
-    context: grammarContext(doc, startLine, codeFrom),
+    startLine,
+    endLine: doc.lineAt(codeTo).number,
   }
 }
 
+/** 读取已加载主题的默认前景色(小写 hex),用于识别"无语义作用域的普通正文 token"。
+ *  部分 shiki 浅色主题的 fg 偏灰淡(针对自带底色与短代码调校),在纯白画布上排大段中文
+ *  发灰;命中主题默认 fg 时跳过写局部 --shiki-*,让正文回落到编辑器扎实的前景色。 */
+function getThemeFg(hl: Highlighter, themeName: string): string | null {
+  if (!themeName || typeof hl.getTheme !== 'function') return null
+  try {
+    const fg = hl.getTheme(themeName)?.fg
+    return typeof fg === 'string' ? fg.toLowerCase() : null
+  }
+  catch {
+    return null
+  }
+}
+
+/** 把 shiki token 的 fontStyle 位掩码转成 CSS class 列表。 */
+function fontStyleClasses(style: number | undefined): string[] {
+  if (!style || style <= 0) return []
+  const classes: string[] = []
+  if (style & FONT_STYLE_BOLD) classes.push('velo-cm-bold')
+  if (style & FONT_STYLE_ITALIC) classes.push('velo-cm-italic')
+  if (style & FONT_STYLE_UNDERLINE) classes.push('velo-cm-underline')
+  if (style & FONT_STYLE_STRIKETHROUGH) classes.push('velo-cm-strike')
+  return classes
+}
+
+const FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+const ATX_HEADING_RE = /^ {0,3}#{1,6}(?:\s|$)/
+const FOOTNOTE_DEF_RE = /^( {0,3}\[\^[^\]\s]+\]):/
+
+/** 检测文档头部 YAML(`---`) / TOML(`+++`) frontmatter 的闭合行号;无则返回 0。 */
+function findFrontmatterEndLine(doc: Text): number {
+  if (doc.lines < 2) return 0
+  const first = doc.line(1).text.trimEnd()
+  if (first !== '---' && first !== '+++') return 0
+  const limit = Math.min(doc.lines, 200)
+  for (let n = 2; n <= limit; n++) {
+    const t = doc.line(n).text.trimEnd()
+    if (t === first || (first === '---' && t === '...')) return n
+  }
+  return 0
+}
+
+/** 扫描单行普通 Markdown 中的行内代码(支持多反引号 `` `code` `` / `` ``a ` b`` ``)。 */
+function collectInlineCodeDecos(lineText: string, lineFrom: number, decos: Range<Decoration>[]): void {
+  const len = lineText.length
+  let i = 0
+  while (i < len) {
+    if (lineText.charCodeAt(i) !== 96 /* ` */) {
+      i++
+      continue
+    }
+    // 偶数个反斜杠才算未转义
+    let bs = 0
+    for (let k = i - 1; k >= 0 && lineText.charCodeAt(k) === 92 /* \ */; k--) bs++
+    if (bs % 2 === 1) {
+      i++
+      continue
+    }
+    const openStart = i
+    while (i < len && lineText.charCodeAt(i) === 96) i++
+    const tickCount = i - openStart
+
+    // 寻找同行中长度严格相等的闭合反引号序列
+    let j = i
+    let closeEnd = -1
+    while (j < len) {
+      if (lineText.charCodeAt(j) !== 96) {
+        j++
+        continue
+      }
+      const runStart = j
+      while (j < len && lineText.charCodeAt(j) === 96) j++
+      if (j - runStart === tickCount) {
+        closeEnd = j
+        break
+      }
+    }
+    if (closeEnd > openStart) {
+      decos.push(
+        Decoration.mark({ class: 'velo-cm-inline-code' }).range(lineFrom + openStart, lineFrom + closeEnd),
+      )
+      i = closeEnd
+    }
+  }
+}
+
+interface StructureScanResult {
+  contextStartLine: number
+  /** 切片内脚注定义行 `[^id]:` 的冒号绝对 pos(仅普通 Markdown 行,排除代码块/frontmatter)。 */
+  footnoteColonPos: number[]
+}
+
 /**
- * 构建指定范围内的 shiki decoration。抽成「只依赖 Text」的纯函数,
+ * 扫描可见切片的 Markdown 结构装饰(与 shiki 主题解耦,无主题时也生效):
+ * - Frontmatter(--- / +++)与围栏代码块(``` / ~~~):行级淡底色 + 首尾圆角
+ * - ATX 标题(# .. ######):保底加粗(防止极简 shiki 主题不设 bold)
+ * - 行内代码(`...`):胶囊浅底
+ */
+function collectStructureDecos(
+  doc: Text,
+  startLine: number,
+  endLine: number,
+  decos: Range<Decoration>[],
+): StructureScanResult {
+  const fmEnd = findFrontmatterEndLine(doc)
+  let fenceChar = ''
+  let fenceLen = 0
+  let fenceStartLine = 0
+  let contextStartLine = 0
+  const footnoteColonPos: number[] = []
+
+  for (let n = 1; n <= endLine; n++) {
+    if (n === startLine) {
+      if (fmEnd > 0 && startLine > 1 && startLine <= fmEnd) {
+        contextStartLine = 1
+      }
+      else if (fenceChar && fenceStartLine > 0 && fenceStartLine < startLine) {
+        contextStartLine = fenceStartLine
+      }
+    }
+    const line = doc.line(n)
+    const text = line.text
+
+    if (fmEnd > 0 && n <= fmEnd) {
+      if (n >= startLine) {
+        let cls = 'velo-cm-fm-line'
+        if (n === 1) cls += ' velo-cm-block-start'
+        if (n === fmEnd) cls += ' velo-cm-block-end'
+        decos.push(Decoration.line({ class: cls }).range(line.from))
+      }
+      continue
+    }
+
+    if (!fenceChar) {
+      const m = FENCE_OPEN_RE.exec(text)
+      if (m) {
+        const marker = m[1]
+        const info = m[2]
+        // CommonMark: 反引号围栏的 info string 不能包含反引号
+        if (marker[0] !== '`' || !info.includes('`')) {
+          fenceChar = marker[0]
+          fenceLen = marker.length
+          fenceStartLine = n
+          if (n >= startLine) {
+            decos.push(Decoration.line({ class: 'velo-cm-code-line velo-cm-block-start' }).range(line.from))
+          }
+          continue
+        }
+      }
+      if (n >= startLine) {
+        if (ATX_HEADING_RE.test(text)) {
+          decos.push(Decoration.line({ class: 'velo-cm-heading-line' }).range(line.from))
+        }
+        else {
+          const fnMatch = FOOTNOTE_DEF_RE.exec(text)
+          if (fnMatch) footnoteColonPos.push(line.from + fnMatch[1].length)
+        }
+        if (text.includes('`')) {
+          collectInlineCodeDecos(text, line.from, decos)
+        }
+      }
+    }
+    else {
+      const trimmed = text.trimEnd()
+      const m = FENCE_OPEN_RE.exec(trimmed)
+      const isClose = Boolean(
+        m && m[1][0] === fenceChar && m[1].length >= fenceLen && m[2].trim() === '',
+      )
+      if (n >= startLine) {
+        let cls = 'velo-cm-code-line'
+        if (n === fenceStartLine) cls += ' velo-cm-block-start'
+        if (isClose) cls += ' velo-cm-block-end'
+        decos.push(Decoration.line({ class: cls }).range(line.from))
+      }
+      if (isClose) {
+        fenceChar = ''
+        fenceLen = 0
+        fenceStartLine = 0
+      }
+    }
+  }
+  return { contextStartLine, footnoteColonPos }
+}
+
+/**
+ * TextMate 的 markdown grammar 没有 GFM 脚注定义规则,会把「冒号后不含空格的 `[^id]: 正文`」
+ * 误判成引用链接定义 `[id]: url` 并把整句中文标红加下划线。喂给 shiki 前等长把该处 `:`
+ * 置为空格(零偏移漂移),让所有脚注定义行统一按普通正文 + 行内 Markdown 分词。
+ */
+function maskFootnoteDefColons(code: string, sliceFrom: number, colonPositions: number[]): string {
+  if (colonPositions.length === 0) return code
+  const chars = code.split('')
+  for (const pos of colonPositions) {
+    const idx = pos - sliceFrom
+    if (idx >= 0 && idx < chars.length) chars[idx] = ' '
+  }
+  return chars.join('')
+}
+
+/**
+ * 构建指定范围内的 shiki + Markdown 结构 decoration。抽成「只依赖 Text」的纯函数,
  * bench 不需要挂载 EditorView 就能量化生产路径。
  */
 export function buildShikiDecorationsForRange(
@@ -156,34 +354,59 @@ export function buildShikiDecorationsForRange(
   themeState: ShikiThemeState,
   range: { from: number, to: number },
 ): DecorationSet {
-  const hl = getHighlighterSync()
-  if (!hl) return Decoration.none
-  // 「无主题」哨兵:light 或 dark 任一为空 → 跳过 shiki 渲染
-  if (!themeState.lightTheme || !themeState.darkTheme) return Decoration.none
-
   const slice = expandSlice(doc, range)
-  const code = doc.sliceString(slice.from, slice.to)
-  const result = getTokensSync(
-    hl, code, 'markdown', themeState.lightTheme, themeState.darkTheme, slice.context,
-  )
-  if (!result || result.tokens.length === 0) return Decoration.none
-
   const decos: Range<Decoration>[] = []
-  for (const line of result.tokens) {
-    for (const token of line) {
-      const from = slice.from + token.offset
-      const to = from + token.content.length
-      if (from >= to || to > slice.to) continue
-      const light = token.variants?.light?.color
-      const dark = token.variants?.dark?.color
-      if (!light && !dark) continue
-      const parts: string[] = []
-      if (light) parts.push(`--shiki-light:${light}`)
-      if (dark) parts.push(`--shiki-dark:${dark}`)
-      decos.push(Decoration.mark({ attributes: { style: parts.join(';') } }).range(from, to))
+
+  // Markdown 结构装饰(代码块/Frontmatter 底色、标题加粗、行内代码胶囊)独立于 shiki 主题,
+  // 同时精确得出视口起点是否处于未闭合围栏/frontmatter 内
+  const { contextStartLine, footnoteColonPos } = collectStructureDecos(
+    doc, slice.startLine, slice.endLine, decos,
+  )
+
+  const hl = getHighlighterSync()
+  // 「无主题」哨兵:light 与 dark 均为空时跳过 shiki 着色(仅保留结构装饰)
+  if (hl && (themeState.lightTheme || themeState.darkTheme)) {
+    const code = maskFootnoteDefColons(
+      doc.sliceString(slice.from, slice.to),
+      slice.from,
+      footnoteColonPos,
+    )
+    const context = buildGrammarContext(doc, contextStartLine, slice.from)
+    const result = getTokensSync(
+      hl, code, 'markdown', themeState.lightTheme, themeState.darkTheme, context,
+    )
+    if (result && result.tokens.length > 0) {
+      const lightFg = getThemeFg(hl, themeState.lightTheme)
+      const darkFg = getThemeFg(hl, themeState.darkTheme)
+
+      for (const line of result.tokens) {
+        for (const token of line) {
+          const from = slice.from + token.offset
+          const to = from + token.content.length
+          if (from >= to || to > slice.to) continue
+          const rawLight = token.variants?.light?.color
+          const rawDark = token.variants?.dark?.color
+          // 普通正文(等于主题默认 fg)不覆写局部色变量,回落到编辑器扎实正文色
+          const light = rawLight && rawLight.toLowerCase() !== lightFg ? rawLight : undefined
+          const dark = rawDark && rawDark.toLowerCase() !== darkFg ? rawDark : undefined
+          const fs = token.variants?.light?.fontStyle || token.variants?.dark?.fontStyle
+          const classes = fontStyleClasses(fs)
+          if (!light && !dark && classes.length === 0) continue
+
+          const spec: { class?: string, attributes?: Record<string, string> } = {}
+          if (classes.length > 0) spec.class = classes.join(' ')
+          if (light || dark) {
+            const parts: string[] = []
+            if (light) parts.push(`--shiki-light:${light}`)
+            if (dark) parts.push(`--shiki-dark:${dark}`)
+            spec.attributes = { style: parts.join(';') }
+          }
+          decos.push(Decoration.mark(spec).range(from, to))
+        }
+      }
     }
   }
-  return Decoration.set(decos, true)
+  return decos.length > 0 ? Decoration.set(decos, true) : Decoration.none
 }
 
 /** ViewPlugin 入口:按 view.visibleRanges 构建。`rangeOverride` 供测试 / bench

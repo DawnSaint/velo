@@ -29,7 +29,14 @@ import {
   codeHighlightKey,
 } from '../nodes/CodeHighlightWidget'
 import {
+  BUNDLED_THEMES,
+  CODE_THEME_PAIRS,
+  DEFAULT_DARK_THEME,
+  DEFAULT_LIGHT_THEME,
+  NO_THEME,
+  findCodeThemePair,
   getHighlighter,
+  getTokensSync,
   ensureLanguage,
   __resetHighlighterForTest,
 } from '@/lib/codeHighlight/codeBlockLangs'
@@ -878,5 +885,128 @@ describe('粘贴/剪切代码块后 undo:不留孤儿 code header', () => {
     view.dispatch(view.state.tr.replaceWith(0, node.nodeSize, schema.nodes.paragraph.create()))
     expect(headerCount(view)).toBe(0)
     view.destroy()
+  })
+})
+
+describe('增量 decoSet 下切换语言(AttrStep)与语言输入框二次交互', () => {
+  afterEach(() => {
+    document.querySelectorAll('.velo-lang-dropdown').forEach(el => el.remove())
+  })
+
+  it('decoSet 已落盘后通过输入框 ArrowDown + Enter 切换语言,header 立即更新且可再次切换与关闭下拉', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const state = EditorState.create({
+      schema,
+      doc: fromMarkdown('上方段落\n\n```python\ndocker run\n```', schema),
+      plugins: [history(), codeHighlightPlugin],
+    })
+    const view = new EditorView(container, { state })
+    await flushHighlighter()
+
+    // 触发一次普通编辑让 decoSet 落盘(进入增量更新路径),同时平移 code_block 坐标
+    view.dispatch(view.state.tr.insertText('前缀', 1))
+    expect(codeHighlightKey.getState(view.state)?.decoSet).not.toBeNull()
+
+    const input1 = view.dom.querySelector('.velo-code-lang-input') as HTMLInputElement
+    expect(input1).not.toBeNull()
+    expect(input1.value).toBe('python')
+
+    // 聚焦 → 输入 she → ArrowDown 选中 shell → Enter 提交
+    input1.focus()
+    input1.value = 'she'
+    input1.dispatchEvent(new Event('input', { bubbles: true }))
+    input1.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    input1.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+
+    const pos = findCodeBlockPos(view)
+    expect(view.state.doc.nodeAt(pos)?.attrs.language).toBe('shell')
+    // header widget 必须已重建,输入框显示 shell 而非停留在 she
+    const input2 = view.dom.querySelector('.velo-code-lang-input') as HTMLInputElement
+    expect(input2.value).toBe('shell')
+    expect(document.querySelector('.velo-lang-dropdown')).toBeNull()
+
+    // 再次点击/聚焦语言输入框:下拉出现,点击候选项有效
+    input2.focus()
+    const dropdown = document.querySelector('.velo-lang-dropdown')
+    expect(dropdown).not.toBeNull()
+    input2.value = 'rust'
+    input2.dispatchEvent(new Event('input', { bubbles: true }))
+    const rustItem = document.querySelector('.velo-lang-dropdown-item') as HTMLElement | null
+    expect(rustItem).not.toBeNull()
+    rustItem!.click()
+    expect(view.state.doc.nodeAt(pos)?.attrs.language).toBe('rust')
+    expect((view.dom.querySelector('.velo-code-lang-input') as HTMLInputElement).value).toBe('rust')
+    expect(document.querySelector('.velo-lang-dropdown')).toBeNull()
+
+    // Ctrl+Z 撤回(AttrStep invert)→ header 也同步回退为 shell
+    undo(view.state, tr => view.dispatch(tr))
+    expect(view.state.doc.nodeAt(pos)?.attrs.language).toBe('shell')
+    expect((view.dom.querySelector('.velo-code-lang-input') as HTMLInputElement).value).toBe('shell')
+
+    view.destroy()
+  })
+
+  it('输入框提交与当前相同语言(DOM 复用)后恢复显示值,再次聚焦点击候选项与 blur 仍正常', async () => {
+    vi.useFakeTimers()
+    try {
+      const view = makeView('```shell\necho hi\n```')
+      const input = view.dom.querySelector('.velo-code-lang-input') as HTMLInputElement
+      expect(input.value).toBe('shell')
+
+      // 修改为 she 后 ArrowDown + Enter 选中相同语言 shell
+      input.focus()
+      input.value = 'she'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+
+      // 即使 widget DOM 复用,input 显示值也必须恢复为 shell,下拉已关闭
+      expect(input.value).toBe('shell')
+      expect(document.querySelector('.velo-lang-dropdown')).toBeNull()
+
+      // 再次聚焦打开下拉,然后 blur → 下拉必须关闭(不被旧 committed flag 拦住)
+      input.focus()
+      expect(document.querySelector('.velo-lang-dropdown')).not.toBeNull()
+      input.blur()
+      vi.advanceTimersByTime(200)
+      expect(document.querySelector('.velo-lang-dropdown')).toBeNull()
+
+      view.destroy()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('CODE_THEME_PAIRS 均为合法明暗配对且 findCodeThemePair 准确匹配', () => {
+    const byId = new Map(BUNDLED_THEMES.map(t => [t.id, t]))
+    for (const pair of CODE_THEME_PAIRS) {
+      expect(byId.get(pair.light)?.type).toBe('light')
+      expect(byId.get(pair.dark)?.type).toBe('dark')
+      expect(findCodeThemePair(pair.light, pair.dark)?.id).toBe(pair.id)
+    }
+    expect(findCodeThemePair('one-light', 'dracula')).toBeUndefined()
+  })
+
+  it('单侧「无主题」仅关闭对应侧高亮,不连坐另一侧', async () => {
+    const hl = await getHighlighter(['javascript'], DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME)
+
+    // 两侧均为空 → 返回 null
+    expect(getTokensSync(hl, 'const x = 1', 'javascript', NO_THEME, NO_THEME)).toBeNull()
+
+    // 仅浅色为空 → 深色变体仍有颜色,浅色变体为 undefined
+    const darkOnly = getTokensSync(hl, 'const x = 1', 'javascript', NO_THEME, DEFAULT_DARK_THEME)
+    expect(darkOnly).not.toBeNull()
+    const darkTokens = darkOnly!.tokens.flat()
+    expect(darkTokens.some(t => Boolean(t.variants?.dark?.color))).toBe(true)
+    expect(darkTokens.every(t => t.variants?.light === undefined)).toBe(true)
+
+    // 仅深色为空 → 浅色变体仍有颜色,深色变体为 undefined
+    const lightOnly = getTokensSync(hl, 'const x = 1', 'javascript', DEFAULT_LIGHT_THEME, NO_THEME)
+    expect(lightOnly).not.toBeNull()
+    const lightTokens = lightOnly!.tokens.flat()
+    expect(lightTokens.some(t => Boolean(t.variants?.light?.color))).toBe(true)
+    expect(lightTokens.every(t => t.variants?.dark === undefined)).toBe(true)
   })
 })

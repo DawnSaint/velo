@@ -101,6 +101,37 @@ export const BASELINE_LANGS: readonly string[] = [
 //  主题清单(给设置面板下拉用,按 displayName 字母排序)
 // ============================================================
 
+/** 精选明暗配对代码主题（方案 B）：用户单选一次，浅色/深色外观自动成对切换。 */
+export interface CodeThemePair {
+  id: string
+  label: string
+  light: BundledTheme
+  dark: BundledTheme
+}
+
+export const CODE_THEME_PAIRS: readonly CodeThemePair[] = [
+  { id: 'one', label: 'One', light: 'one-light', dark: 'one-dark-pro' },
+  { id: 'github', label: 'GitHub', light: 'github-light-default', dark: 'github-dark-default' },
+  { id: 'catppuccin', label: 'Catppuccin', light: 'catppuccin-latte', dark: 'catppuccin-mocha' },
+  { id: 'vitesse', label: 'Vitesse', light: 'vitesse-light', dark: 'vitesse-dark' },
+  { id: 'ayu', label: 'Ayu', light: 'ayu-light', dark: 'ayu-dark' },
+  { id: 'everforest', label: 'Everforest', light: 'everforest-light', dark: 'everforest-dark' },
+  { id: 'gruvbox', label: 'Gruvbox', light: 'gruvbox-light-medium', dark: 'gruvbox-dark-medium' },
+  { id: 'horizon', label: 'Horizon', light: 'horizon-bright', dark: 'horizon' },
+  { id: 'kanagawa', label: 'Kanagawa', light: 'kanagawa-lotus', dark: 'kanagawa-wave' },
+  { id: 'material', label: 'Material', light: 'material-theme-lighter', dark: 'material-theme-palenight' },
+  { id: 'min', label: 'Min', light: 'min-light', dark: 'min-dark' },
+  { id: 'night-owl', label: 'Night Owl', light: 'night-owl-light', dark: 'night-owl' },
+  { id: 'rose-pine', label: 'Rosé Pine', light: 'rose-pine-dawn', dark: 'rose-pine' },
+  { id: 'solarized', label: 'Solarized', light: 'solarized-light', dark: 'solarized-dark' },
+  { id: 'vscode', label: 'VS Code', light: 'light-plus', dark: 'dark-plus' },
+]
+
+/** 按当前的 (light, dark) 主题查找匹配的精选配对；未命中返回 undefined（自定义组合）。 */
+export function findCodeThemePair(lightTheme: string, darkTheme: string): CodeThemePair | undefined {
+  return CODE_THEME_PAIRS.find(p => p.light === lightTheme && p.dark === darkTheme)
+}
+
 /** 主题元数据,来自 shiki bundledThemesInfo。
  *  字段: id / displayName / type('light' | 'dark') */
 export const BUNDLED_THEMES: ReadonlyArray<{ id: string, displayName: string, type: string }> = bundledThemesInfo
@@ -325,8 +356,9 @@ export function getTokensSync(
   grammarContextCode?: string,
 ): { tokens: ThemedTokenWithVariants[][] } | null {
   if (!hl || !lang) return null
-  // 「无主题」哨兵:light 或 dark 任一为空 → 跳过 shiki 渲染,代码块显示纯文本
-  if (!lightTheme || !darkTheme) return null
+  // 「无主题」哨兵:light 与 dark 均为空 → 跳过 shiki 渲染,代码块显示纯文本;
+  // 若仅一侧为空,只向 shiki 传非空的那一侧,避免关闭一侧连坐另一侧。
+  if (!lightTheme && !darkTheme) return null
   const id = resolveShikiLang(lang)
   if (!hl.getLoadedLanguages().includes(id)) {
     // lang 不在 shiki bundled 列表(用户手敲 `xyz-not-registered` 之类)
@@ -340,10 +372,13 @@ export function getTokensSync(
     }
     return null
   }
+  const themes: Record<string, BundledTheme> = {}
+  if (lightTheme) themes.light = lightTheme as BundledTheme
+  if (darkTheme) themes.dark = darkTheme as BundledTheme
   try {
     const tokens = hl.codeToTokensWithThemes(code, {
       lang: id as any,
-      themes: { light: lightTheme as BundledTheme, dark: darkTheme as BundledTheme },
+      themes,
       ...(grammarContextCode ? { grammarContextCode } : {}),
     })
     return { tokens }

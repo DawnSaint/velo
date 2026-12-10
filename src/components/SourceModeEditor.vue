@@ -15,7 +15,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, shallowRef } from 'vue'
 import { useDocumentStore } from '@/stores/document'
 import { useEditorStore } from '@/stores/editor'
-import { EditorView, keymap, lineNumbers, drawSelection, highlightSpecialChars, Decoration, type DecorationSet } from '@codemirror/view'
+import { EditorView, keymap, lineNumbers, drawSelection, highlightSpecialChars, highlightActiveLine, highlightActiveLineGutter, Decoration, type DecorationSet } from '@codemirror/view'
 import { Compartment, EditorState, EditorSelection, StateEffect, StateField, type Range } from '@codemirror/state'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import {
@@ -26,6 +26,8 @@ import {
   shikiExtensions,
   setShikiTheme,
 } from '@/components/editor/shikiCmPlugin'
+import { cmMarkdownFoldExtensions } from '@/components/editor/cmMarkdownFold'
+import { cmMarkdownKeymap } from '@/components/editor/cmMarkdownCommands'
 import FindReplace from '@/components/editor/findreplace/FindReplace.vue'
 import ScrollEdgeFade from '@/components/editor/ScrollEdgeFade.vue'
 import { useScrollEdgeFade } from '@/composables/useScrollEdgeFade'
@@ -502,6 +504,12 @@ const cmFocusModeTailDeco = EditorView.decorations.of((view): DecorationSet => {
   ], true)
 })
 
+// 有非空选区时在 .cm-editor 上挂标记类,CSS 隐藏 .cm-activeLine 底色,
+// 避免拖选多行时末尾光标所在行仍拖着一条灰色底条显得杂乱。
+const hideActiveLineOnSelection = EditorView.editorAttributes.compute(['selection'], (state) =>
+  state.selection.ranges.some(r => !r.empty) ? { class: 'velo-cm-selecting' } : null,
+)
+
 // ============================================================
 //  mount CM6
 // ============================================================
@@ -510,6 +518,10 @@ function createView(): EditorView {
     doc: props.modelValue,
     extensions: [
       lineNumbers(),
+      cmMarkdownFoldExtensions(),
+      highlightActiveLine(),
+      highlightActiveLineGutter(),
+      hideActiveLineOnSelection,
       EditorView.lineWrapping,
       drawSelection(),
       highlightSpecialChars(),
@@ -517,6 +529,7 @@ function createView(): EditorView {
       tabKeymap,
       escKeymap,
       insertTableKeymap,
+      cmMarkdownKeymap,
       keymap.of([...defaultKeymap, ...historyKeymap]),
       forbidFileDropPaste,
       shikiExts,

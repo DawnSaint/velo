@@ -37,7 +37,7 @@
 | 语法实时转换 | `ProseMirrorEditor/syntax/` + `plugins/syntaxAutoFormat.ts` | 键入即转语法 |
 | 源码编辑 | `ProseMirrorEditor/plugins/*SourceEdit*.ts` + `editor/sourceEditSession.ts` | 七个 session 共享范式 |
 | 视图 | `ProseMirrorEditor/nodes/` + `src/lib/codeHighlight/` | NodeView、Decoration、widget 与引擎无关代码高亮元数据 |
-| 模式 | `src/components/SourceModeEditor.vue` + `src/components/editor/shikiCmPlugin.ts` | CM6 源码模式 |
+| 模式 | `src/components/SourceModeEditor.vue` + `src/components/editor/{shikiCmPlugin,cmMarkdownFold,cmMarkdownCommands}.ts` | CM6 源码模式（高亮 / 折叠 / 快捷键） |
 
 ### 插件顺序
 
@@ -136,7 +136,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **`getTokensCached` 是 per-keystroke 关键路径**：`props.decorations(state)` 无脏区间钩子，每次 transaction 全量重跑；token LRU（cap 200）命中可跳过同步分词。缓存 token 而非 Decoration（token.offset 是块首相对偏移，与 doc 位置无关）。
 - **预扫 + 懒加载 lang**：启动只装 doc 实际 lang ∪ 5 项 `BASELINE_LANGS`；运行时 miss 用 `getLoadedLanguages()` 探活，异步 `ensureLanguage` 追加（不重建 highlighter）。主题同理，`ensureTheme` 只追加主题。
 - **mermaid 高亮旁路 shiki**：shiki 的 mermaid grammar 只出按行纯文本，改用自写 `tokenizeMermaid`（6 类），颜色从当前主题的 TextMate scope 提 hex 写进 `--shiki-light/dark`，随主题切换。
-- **code header 是 `Decoration.widget(pos, side:-1)`**：整块删除后 PM 不会自动删它，靠 plugin 缓存 `decoSet` + `prev.decoSet.map(tr.mapping, tr.doc)` 增量平移。mermaid 展开态传 `hideFoldBtn`，避免与自带 toolbar 打斗。
+- **code header 是 `Decoration.widget(pos, side:-1)`**：整块删除后 PM 不会自动删它，靠 plugin 缓存 `decoSet` + `prev.decoSet.map(tr.mapping, tr.doc)` 增量平移；增量更新提取 dirty range 时必须额外处理 `AttrStep`（`setNodeAttribute` 及其 undo/redo 的 `getMap()` 恒为 `StepMap.empty`，否则切语言后 header 与高亮不重建），widget 回调通过 `getPos()` 实时解析节点位置避免上方编辑后 pos 过期。mermaid 展开态传 `hideFoldBtn`，避免与自带 toolbar 打斗。
 - **wrap / 行号是 per-block 运行时视图态**：`codeWrapPlugin`（默认开启，跟踪的是"已关闭"集合）与 `codeLineNumberPlugin`（默认关闭）都用 `Set<number>` 挂 pos，不持久化、不进 schema / markdownIO。
 - **Mermaid 图片复制走浏览器图片剪贴板**：复制按钮与右键菜单共用同一条 `SVG → 内联主题变量 → canvas → PNG Blob` 管线；不支持图片剪贴板或渲染未完成时通过 Toast 明确报错。
 - **Mermaid 放大预览复用全局 `ImagePreviewLightbox`**：toolbar 放大按钮与双击 SVG 区域共用 `openMermaidPreview` → `useImagePreviewStore().openSvg()`；直接传递内联主题变量后的矢量 SVG 与 `--pele-bg` 底色渲染卡片（不走 PNG 光栅化，卡片不挂 `will-change: transform` 以保持矢量放大锐利，适应视口比例上限放宽至 2×）。
@@ -164,7 +164,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **打字机居中 defer 到 rAF**：PM 的 `update()` 之后还会跑 `scrollToSelection` / `resetScrollPos`，同步 `scrollBy` 会被覆盖。
 - **切标签滚动保留**：在 `tabSwitchToken` 的 `flush:'sync'` watch 里同步捕获旧标签 state 并 `view.updateState(cachedState)`；PM 侧滚动容器必须 `overflow-anchor: none`（`styles/index.scss`），否则浏览器 scroll-anchoring 回拉。
 - **跨模式同步**（`components/crossModeSync.ts`）：切换前抓"文本锚点"，切换后用 token 序列 + LCS 对齐恢复光标与滚动，最佳努力。用 LCS 而非整窗子串：链接 URL、表格 `|`、分隔行等 token 只在一侧存在。
-- **源码模式输入路径零全文高亮**（`src/components/editor/shikiCmPlugin.ts`）：docChanged 只做 `decorations.map(u.changes)` 平移；真正 tokenize 延迟到停止输入 / 滚动停下，且只算 visibleRanges + buffer。
+- **源码模式输入路径零全文高亮**（`src/components/editor/shikiCmPlugin.ts`）：docChanged 只做 `decorations.map(u.changes)` 平移；真正 tokenize 延迟到停止输入 / 滚动停下，且只算 visibleRanges + buffer；传给 shiki 的 `grammarContextCode` 必须按从文首配对追踪的围栏/frontmatter 状态判定（不能简单向前找最近一条 `` ``` ``，否则若命中上一代码块的闭合围栏会被 shiki 误判为新代码块开启，导致整屏正文变灰）。
 - **缩放走 Webview `setZoom`**（`composables/useZoom.ts`），区别于 `editorStore.fontSize`（只改正文字号）。
 - **只读模式**：`view.editable=false` 只挡用户输入，不挡 `appendTransaction` / NodeView 事件 —— 各交互入口（源码编辑、展开源码按钮）需自行 `if (view.editable)` 守卫；`linkClickPlugin` 在只读态普通点击不展开源码但仍须 `event.preventDefault()`，否则 Tauri WebView 会原生导航替换整个应用窗口。
 
