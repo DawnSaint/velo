@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { X, Plus, Settings } from '@lucide/vue'
+import { X, Plus } from '@lucide/vue'
 import { useDocumentStore } from '@/stores/document'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useNotifyStore } from '@/stores/notify'
@@ -15,11 +15,6 @@ const documentStore = useDocumentStore()
 const workspaceStore = useWorkspaceStore()
 const notify = useNotifyStore()
 
-const props = defineProps<{
-  settingsOpen: boolean
-  settingsActive: boolean
-}>()
-
 const emit = defineEmits<{
   /** 在文件树中高亮并定位到当前标签对应的文件 —— App.vue 拼装
    *  showSidebarTab('files') + sidebarRef.revealFile(path)。TabBar 不持有
@@ -28,12 +23,6 @@ const emit = defineEmits<{
   /** 点文档 tab 时携带文件路径上报 —— App.vue 在侧栏已显示文件树时
    *  自动展开目录 + 定位高亮,不切 tab 不强制开侧栏。 */
   (e: 'tab-clicked', filePath: string): void
-  /** 设置 tab 彻底关闭(X / 中键):tab 从 TabBar 消失。 */
-  (e: 'close-settings'): void
-  /** 点设置 tab 激活:编辑器切回设置页,文档 tab 全部失活。 */
-  (e: 'focus-settings'): void
-  /** 点文档 tab 失活设置:设置 tab 保留但不 active,编辑器显示该文档。 */
-  (e: 'focus-doc'): void
 }>()
 
 async function onClose(id: string) {
@@ -41,44 +30,8 @@ async function onClose(id: string) {
   await documentStore.closeTab(id)
 }
 
-// 设置 tab 的虚拟 id(不进 documentStore,仅用于 displayTabs 渲染区分)。
-const SETTINGS_TAB_ID = '__settings__'
-
-// 设置 tab 在 displayTabs 中的插入索引(相对 documentStore.tabs 的位置)。
-// 设置打开时 = tabs.length(末尾)。之后 tab 增删时智能调整:
-// - 新增 tab(加到末尾):索引不变,新 tab 自然在设置后面
-// - 删除设置前面的 tab:索引减 1(设置视觉位置不动)
-// - 删除设置后面的 tab:索引不变
-// 这样设置不会因为关闭某个 tab 而"跳到末尾"。
-const settingsInsertIndex = ref(0)
-
-watch(() => props.settingsOpen, (open) => {
-  if (open) {
-    settingsInsertIndex.value = documentStore.tabs.length
-  }
-})
-
-// 只监听 tab id 列表变化(增删),不监听 active / dirty 等属性变化。
-// 用 join 字符串做比较,避免 computed 每次返回新数组引用导致的无意义触发。
-watch(
-  () => documentStore.tabs.map(t => t.id).join('\u0000'),
-  (newKey, oldKey) => {
-    if (!props.settingsOpen || oldKey === undefined) return
-    const newIds = newKey ? newKey.split('\u0000') : []
-    const oldIds = oldKey ? oldKey.split('\u0000') : []
-    // 找出被删除的 tab 在旧列表中的索引,每删一个设置前面的就减 1
-    for (let i = 0; i < oldIds.length; i++) {
-      if (!newIds.includes(oldIds[i]) && i < settingsInsertIndex.value) {
-        settingsInsertIndex.value--
-      }
-    }
-    settingsInsertIndex.value = Math.max(0, Math.min(settingsInsertIndex.value, newIds.length))
-  },
-)
-
 interface DisplayTab {
   id: string
-  isSettings: boolean
   displayActive: boolean
   fileName: string
   dirty: boolean
@@ -86,34 +39,18 @@ interface DisplayTab {
   readOnlyLocked: boolean
 }
 
-// 统一的显示序列:文档 tabs + 设置虚拟项(按索引位置插入)。设置激活时文档 tab
-// 全部"失活";设置失活时文档 tab 正常显示自己的 active 态。设置 tab 纳入数组
-// 后,divider / 新增顺序都由数组顺序自然决定,不再固定末尾。
-const displayTabs = computed<DisplayTab[]>(() => {
-  const docs: DisplayTab[] = documentStore.tabs.map(t => ({
+const displayTabs = computed<DisplayTab[]>(() =>
+  documentStore.tabs.map(t => ({
     id: t.id,
-    isSettings: false,
-    displayActive: t.active && !props.settingsActive,
+    displayActive: t.active,
     fileName: t.fileName,
     // 自动保存模式下不显示 tab dirty 点 —— save() 同步推进 lastSavedContent
     // 导致 dirty 在 true/false 之间反复横跳，tab 点闪烁割裂感。
     dirty: t.dirty && !documentStore.autoSaveEnabled,
     active: t.active,
     readOnlyLocked: t.readOnlyLocked,
-  }))
-  if (!props.settingsOpen) return docs
-  const settingsItem: DisplayTab = {
-    id: SETTINGS_TAB_ID,
-    isSettings: true,
-    displayActive: props.settingsActive,
-    fileName: '设置',
-    dirty: false,
-    active: false,
-    readOnlyLocked: false,
-  }
-  const idx = Math.min(settingsInsertIndex.value, docs.length)
-  return [...docs.slice(0, idx), settingsItem, ...docs.slice(idx)]
-})
+  })),
+)
 
 // ===== Chrome 式关闭:关 tab 时冻结当前列宽,鼠标移开 tab 区才恢复自动分配 =====
 //
@@ -156,25 +93,11 @@ watch(
   },
 )
 
-function onCloseSettings() {
-  freezeTabWidths()
-  emit('close-settings')
-}
-
-/** 文档 tab 点击:切到该文档,并失活设置(tab 保留)。switchTab 对 already-active
- *  tab 是 no-op(不改 activeId),所以设置激活时点当前 active 文档 tab 想回编辑器
- *  要靠这里的 emit('focus-doc') 直接通知 App.vue 失活设置,不依赖 watch 链路。
- *  同时上报文件路径 —— App.vue 在侧栏已显示文件树时自动展开目录 + 定位高亮。 */
+/** 文档 tab 点击:切到该文档,并在侧栏已显示文件树时上报文件路径自动展开目录 + 定位高亮。 */
 function onTabClick(id: string) {
   documentStore.switchTab(id)
-  if (props.settingsActive) emit('focus-doc')
   const filePath = documentStore.documents.get(id)?.currentFilePath
   if (filePath) emit('tab-clicked', filePath)
-}
-
-/** 设置 tab 点击:已激活则 no-op;失活中则重新激活(切回设置页)。 */
-function onSettingsTabClick() {
-  if (!props.settingsActive) emit('focus-settings')
 }
 
 // ===== 拖拽重排(v0.6.x) =====
@@ -202,12 +125,6 @@ function onDragOver(event: DragEvent, tabId: string) {
   const el = event.currentTarget as HTMLElement
   const rect = el.getBoundingClientRect()
   const isAfter = event.clientX - rect.left > rect.width / 2
-
-  // 设置 tab 作为 drop target:直接用 before/after,不走文档 tabs 的 nextTab 转换
-  if (tabId === SETTINGS_TAB_ID) {
-    dropTarget.value = { tabId: SETTINGS_TAB_ID, side: isAfter ? 'after' : 'before' }
-    return
-  }
 
   if (isAfter) {
     const idx = documentStore.tabs.findIndex(t => t.id === tabId)
@@ -237,48 +154,6 @@ function onTabDrop(event: DragEvent) {
     return
   }
 
-  // 拖设置 tab → 改变 settingsInsertIndex(设置不在 documentStore,只调索引)
-  if (fromId === SETTINGS_TAB_ID) {
-    if (target.tabId !== SETTINGS_TAB_ID) {
-      const docs = documentStore.tabs
-      const targetIdx = docs.findIndex(t => t.id === target.tabId)
-      if (targetIdx !== -1) {
-        settingsInsertIndex.value = target.side === 'before' ? targetIdx : targetIdx + 1
-      }
-    }
-    resetDragState()
-    return
-  }
-
-  // 拖文档 tab 到设置 tab → 转换为对相邻文档 tab 的 reorderTabs + 调整 settingsInsertIndex
-  if (target.tabId === SETTINGS_TAB_ID) {
-    const docs = documentStore.tabs
-    const fromIdx = docs.findIndex(t => t.id === fromId)
-    if (fromIdx === -1) {
-      resetDragState()
-      return
-    }
-    const idx = Math.min(settingsInsertIndex.value, docs.length)
-    if (target.side === 'before') {
-      // before 设置 = after D(idx-1)(idx>0) / before D(0)(idx==0)
-      if (fromIdx >= idx) settingsInsertIndex.value++
-      const anchorId = idx > 0 ? docs[idx - 1].id : docs[0].id
-      const anchorSide: 'before' | 'after' = idx > 0 ? 'after' : 'before'
-      documentStore.reorderTabs(fromId, anchorId, anchorSide)
-    }
-    else {
-      // after 设置 = before D(idx)(idx<n) / after D(n-1)(idx==n)
-      if (fromIdx < idx) settingsInsertIndex.value--
-      const lastIdx = docs.length - 1
-      const anchorId = idx < docs.length ? docs[idx].id : docs[lastIdx].id
-      const anchorSide: 'before' | 'after' = idx < docs.length ? 'before' : 'after'
-      documentStore.reorderTabs(fromId, anchorId, anchorSide)
-    }
-    resetDragState()
-    return
-  }
-
-  // 正常文档 tab 间拖拽
   documentStore.reorderTabs(fromId, target.tabId, target.side)
   resetDragState()
 }
@@ -289,11 +164,6 @@ function onDragOverNewTab(event: DragEvent) {
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
   const tabs = documentStore.tabs
   const last = tabs[tabs.length - 1]
-  // 拖设置 tab 到末尾空白 = 移到最后一个文档 tab 后面(settingsInsertIndex = docs.length)
-  if (draggingId.value === SETTINGS_TAB_ID) {
-    if (last) dropTarget.value = { tabId: last.id, side: 'after' }
-    return
-  }
   if (last && last.id !== draggingId.value) {
     dropTarget.value = { tabId: last.id, side: 'after' }
   }
@@ -379,25 +249,16 @@ async function onCloseThis() {
 
 async function onCloseOthers() {
   const id = contextMenu.value?.tabId
-  const hadSettings = props.settingsOpen
   closeContextMenu()
   if (!id) return
-  const ok = await documentStore.closeOtherTabs(id)
-  // 设置 tab 是虚拟项(不在 documentStore),「关闭其他」需 TabBar 层额外关掉;
-  // 中途用户取消 dirty 确认时保留设置,与文档批次语义一致
-  if (ok && hadSettings) emit('close-settings')
+  await documentStore.closeOtherTabs(id)
 }
 
 async function onCloseRight() {
   const id = contextMenu.value?.tabId
-  // closeContextMenu 会清 contextMenu → tabMenuIndex 归 -1,先读
-  const idx = tabMenuIndex.value
-  // 设置在右键 tab 右侧 ⟺ 右键 tab 在 documentStore.tabs 的索引 < 设置插入索引
-  const settingsOnRight = props.settingsOpen && idx >= 0 && idx < settingsInsertIndex.value
   closeContextMenu()
   if (!id) return
-  const ok = await documentStore.closeTabsToRight(id)
-  if (ok && settingsOnRight) emit('close-settings')
+  await documentStore.closeTabsToRight(id)
 }
 
 function onCloseSaved() {
@@ -406,10 +267,8 @@ function onCloseSaved() {
 }
 
 async function onCloseAll() {
-  const hadSettings = props.settingsOpen
   closeContextMenu()
-  const ok = await documentStore.closeAllTabs()
-  if (ok && hadSettings) emit('close-settings')
+  await documentStore.closeAllTabs()
 }
 
 async function onSave() {
@@ -503,44 +362,30 @@ onBeforeUnmount(() => {
         }"
         role="tab"
         :aria-selected="tab.displayActive"
-        :title="tab.isSettings ? '设置' : (tab.fileName + (tab.dirty ? ' •' : ''))"
+        :title="tab.fileName + (tab.dirty ? ' •' : '')"
         tabindex="0"
         draggable="true"
-        @click="tab.isSettings ? onSettingsTabClick() : onTabClick(tab.id)"
-        @auxclick.middle.prevent="tab.isSettings ? onCloseSettings() : onClose(tab.id)"
-        @keydown.enter="tab.isSettings ? onSettingsTabClick() : documentStore.switchTab(tab.id)"
+        @click="onTabClick(tab.id)"
+        @auxclick.middle.prevent="onClose(tab.id)"
+        @keydown.enter="documentStore.switchTab(tab.id)"
         @dragstart="onDragStart($event, tab.id)"
         @dragover="onDragOver($event, tab.id)"
         @dragleave="onDragLeave(tab.id)"
         @drop="onTabDrop($event)"
         @dragend="onDragEnd"
-        @contextmenu.prevent="tab.isSettings ? undefined : onTabContextMenu($event, tab.id)"
+        @contextmenu.prevent="onTabContextMenu($event, tab.id)"
       >
         <div class="tab-content flex w-full items-center gap-1.5">
-          <template v-if="tab.isSettings">
-            <Settings :size="13" class="shrink-0 opacity-75" />
-            <span class="tab-title">设置</span>
-            <button
-              type="button"
-              class="tab-close"
-              title="关闭设置"
-              @click.stop="onCloseSettings"
-            >
-              <X :size="12" />
-            </button>
-          </template>
-          <template v-else>
-            <span v-if="tab.dirty" class="tab-dot tab-dot-on" />
-            <span class="tab-title">{{ tab.fileName.replace(/\.md$/i, '') }}</span>
-            <button
-              type="button"
-              class="tab-close"
-              :title="`关闭 ${tab.fileName}`"
-              @click.stop="onClose(tab.id)"
-            >
-              <X :size="12" />
-            </button>
-          </template>
+          <span v-if="tab.dirty" class="tab-dot tab-dot-on" />
+          <span class="tab-title">{{ tab.fileName.replace(/\.md$/i, '') }}</span>
+          <button
+            type="button"
+            class="tab-close"
+            :title="`关闭 ${tab.fileName}`"
+            @click.stop="onClose(tab.id)"
+          >
+            <X :size="12" />
+          </button>
         </div>
       </div>
 

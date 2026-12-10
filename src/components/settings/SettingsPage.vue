@@ -1,38 +1,40 @@
 <script setup lang="ts">
-// 设置页主组件（#settings-panel 重做）
+// 设置面板主组件（Antigravity 风格独立居中大圆角浮层）
 //
-// 接管编辑器主区域。顶部 Tab 切换设置类目（编辑器 / 外观 / 文档 / 系统），
+// Teleport 到 body，z-[1250] 覆盖在 Island / Zen 壳层之上（pt-9.5 避让顶栏窗口控制按钮，
+// 见 styles.md 全屏遮罩约定）；底层编辑器全程保留不卸载。
+//
+// 布局：左导右容双栏
+//   - 左侧浅底导航栏：胶囊搜索框 + 分组列表（选中态柔和圆角灰底）+ 底部版本标识
+//   - 右侧主画布区：固定右上角 × 关闭 + 居中限宽滚动内容（页头大标题+副标题 + 卡片分组）
+//
 // 所有分组同时挂载（v-show 切换可见性），让搜索索引能覆盖未激活分组的设置项。
-//
-// 分组来源:registry.ts 的 getSettingsGroups()(由 registerGroups.ts 注册内置 4 组,
-// 未来新设置项只需注册一行)。本组件不硬编码任何分组,纯靠 registry 驱动渲染。
-//
-// activeGroupId 状态提升到 App.vue:Tab 点击 → emit update:activeGroupId →
-// App.vue 更新 ref → 本组件 prop 变化 → 切换显示的分组。状态在 App.vue
-// 保证设置失活再激活后能记住上次选中的类目。
-//
-// 关闭/失活途径(两态):设置 tab 可后台保留,切文档 tab 只失活不关闭。
-//   彻底关闭(X / 中键)→ TabBar emit('close-settings') → App.vue closeSettings()
-//   失活(Escape / 切文档 tab / ActivityBar toggle)→ settingsActive=false,tab 保留
-//   Escape 由本组件 emit('close') → App.vue 设 settingsActive=false(不关 settingsOpen)。
+// activeGroupId 状态提升到 App.vue，关闭再打开后记住上次停留的分组。
 
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
+import { getVersion } from '@tauri-apps/api/app'
+import { X } from '@lucide/vue'
 import { getSettingsGroups } from './registry'
 import { registerBuiltinSettingsGroups } from './registerGroups'
 import SettingsGroupWrapper from './SettingsGroupWrapper.vue'
 import SettingsSearchBox from './SettingsSearchBox.vue'
+import ScrollEdgeFade from '@/components/editor/ScrollEdgeFade.vue'
+import { useScrollEdgeFade } from '@/composables/useScrollEdgeFade'
 import { useSettingsSearchIndex, type SettingsSearchEntry } from '@/composables/useSettingsSearchIndex'
 
 // 随 SettingsPage 懒加载 chunk 首次进入时注册内置分组(幂等),避免首屏主包拉入各分组组件。
 registerBuiltinSettingsGroups()
 
 const props = defineProps<{
-  /** 当前激活的设置分组 id(Tab 切换驱动)。 */
+  /** 设置浮层是否打开 */
+  open: boolean
+  /** 当前激活的设置分组 id */
   activeGroupId: string
 }>()
 const emit = defineEmits<{
   'close': []
-  /** Tab 点击切换分组时触发,App.vue 据此更新 settingsActiveGroupId。 */
+  /** 左侧导航点击或搜索跳转切换分组时触发 */
   'update:activeGroupId': [id: string]
 }>()
 
@@ -42,10 +44,18 @@ const activeGroup = computed(() =>
   groups.value.find(g => g.id === props.activeGroupId) ?? groups.value[0],
 )
 
+const contentScrollRef = ref<HTMLElement | null>(null)
+const contentInnerRef = ref<HTMLElement | null>(null)
+const { canScrollUp, canScrollDown } = useScrollEdgeFade(contentScrollRef, contentInnerRef)
+
+// 抬升设置浮层内所有 VeloSelect / VeloMultiSelect 下拉面板的 z-index，高于浮层(1250)且低于 WindowControls(2000)。
+provide('settingsSelectZIndex', 1350)
+
 function onSelectGroup(id: string) {
   if (id !== props.activeGroupId) {
     emit('update:activeGroupId', id)
   }
+  contentScrollRef.value?.scrollTo({ top: 0 })
 }
 
 // ========== 搜索索引 ==========
@@ -66,7 +76,6 @@ function onSearchSelect(entry: SettingsSearchEntry) {
   if (entry.groupId !== props.activeGroupId) {
     emit('update:activeGroupId', entry.groupId)
   }
-  // 等分组 v-show 切换 + DOM 更新后定位
   nextTick(() => {
     const el = document.querySelector<HTMLElement>(`[data-settings-item="${entry.id}"]`)
     if (!el) return
@@ -76,39 +85,23 @@ function onSearchSelect(entry: SettingsSearchEntry) {
   })
 }
 
-// ========== Tab 激活下划线滑动动效 ==========
-// 单一下划线元素根据当前激活 Tab 的 DOM 位置(left/width)滑动,
-// CSS transition 驱动平滑过渡,无需手动 rAF。
-const tabRefs = ref<HTMLElement[]>([])
-const underlineLeft = ref(0)
-const underlineWidth = ref(0)
-
-function updateUnderline() {
-  const targetId = activeGroup.value?.id
-  const idx = groups.value.findIndex(g => g.id === targetId)
-  if (idx === -1) return
-  const el = tabRefs.value[idx]
-  if (!el) return
-  underlineLeft.value = el.offsetLeft
-  underlineWidth.value = el.offsetWidth
-}
-
-onMounted(() => {
-  nextTick(() => updateUnderline())
-})
-watch(() => props.activeGroupId, () => {
-  nextTick(() => updateUnderline())
+// 打开时重置右侧滚动条到顶部（保留上次所在分组）
+watch(() => props.open, (isOpen) => {
+  if (isOpen) {
+    nextTick(() => contentScrollRef.value?.scrollTo({ top: 0 }))
+  }
 })
 
-// ========== Escape 关闭设置页 ==========
+// ========== Escape 关闭设置浮层 ==========
 function onKeydown(e: KeyboardEvent) {
+  if (!props.open) return
   if (e.key === 'Escape' && !e.defaultPrevented) {
     e.preventDefault()
     emit('close')
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   window.addEventListener('keydown', onKeydown)
 })
 onBeforeUnmount(() => {
@@ -117,52 +110,134 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- 右内容:顶部 Tab 栏 + 分组内容(所有分组 v-show 共存,纵向滚动)。顶栏由 TabBar 的设置 tab 承担。
-       flex-1 + min-w-0 确保侧栏开合时内容区被"压缩"而非被"推动"(见 file-tree.md 红线「min-w-0 链」)。 -->
-  <div class="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-[var(--surface-2)]">
-    <!-- 分组内容:居中限宽,纵向滚动,所有分组同时挂载(v-show 切换可见性),
-         让搜索索引覆盖未激活分组的设置项。Tab 栏放内容容器顶部(取代各分组组件
-         的 h2 标题),靠左摆放,下划线宽度与内容区一致(max-w-2xl)。 -->
-    <div v-velo-scroll class="min-w-0 flex-1 overflow-y-auto">
-      <div class="mx-auto max-w-2xl px-8 py-12">
-        <!-- Tab 栏:每个分组一个 Tab,点击切换类目。下划线为单一带 transition 的元素,
-             根据 activeGroupId 变化滑动到对应 Tab 位置。搜索框放右侧空白处。 -->
-        <div class="relative flex items-center gap-1 border-b border-[var(--surface-border)] pb-2">
-          <button
-            v-for="(group, idx) in groups"
-            :key="group.id"
-            :ref="el => { if (el) tabRefs[idx] = el as HTMLElement }"
-            class="relative px-3 py-1.5 text-sm transition-colors"
-            :class="group.id === activeGroup?.id
-              ? 'font-medium text-gray-900 dark:text-gray-100'
-              : 'text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-300'"
-            @click="onSelectGroup(group.id)"
-          >
-            {{ group.title }}
-          </button>
-          <!-- 激活下划线:单一元素,transition 驱动滑动。bottom-0 让下划线紧贴 border 线 -->
-          <span
-            class="absolute bottom-0 h-0.5 transition-all duration-200 ease-out"
-            :style="{
-              left: `${underlineLeft}px`,
-              width: `${underlineWidth}px`,
-              backgroundColor: 'var(--md-primary-color, #1F71D9)',
-            }"
-          />
-          <SettingsSearchBox :search="search" @select="onSearchSelect" />
-        </div>
-
-        <!-- 所有分组同时挂载（v-show 切换），让搜索索引覆盖未激活分组。
-             设置分组都是轻量表单控件，全量挂载零性能压力。 -->
-        <SettingsGroupWrapper
-          v-for="group in groups"
-          v-show="group.id === activeGroup?.id"
-          :key="group.id"
-          :group-id="group.id"
+  <Teleport to="body">
+    <Transition name="velo-settings-modal">
+      <div
+        v-if="open"
+        class="fixed inset-0 z-[1250] flex items-center justify-center bg-black/15 px-4 pt-9.5 pb-4 dark:bg-black/55"
+        data-testid="settings-modal-backdrop"
+        @click.self="emit('close')"
+      >
+        <div
+          class="velo-settings-dialog flex h-[min(680px,calc(100vh-72px))] w-[min(920px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-2)] shadow-[var(--shadow-popover)]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="设置"
+          data-testid="settings-modal-dialog"
         >
-          <component :is="group.component" />
-        </SettingsGroupWrapper>
+          <!-- 左侧浅底导航栏（外层不设 overflow-hidden，让搜索结果下拉可自然延展不被裁切） -->
+          <aside class="flex w-56 shrink-0 flex-col border-r border-[var(--surface-border)] bg-[var(--surface-1)] select-none">
+            <!-- 顶部胶囊搜索框 -->
+            <div class="p-3 pb-2">
+              <SettingsSearchBox :search="search" @select="onSearchSelect" />
+            </div>
+
+            <!-- 导航分组列表 -->
+            <div class="px-4 pt-2 pb-1 text-[11px] font-medium text-[var(--chrome-text-secondary)]">
+              设置
+            </div>
+            <nav
+              v-velo-scroll
+              class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3"
+              aria-label="设置分类"
+            >
+              <button
+                v-for="group in groups"
+                :key="group.id"
+                type="button"
+                class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors"
+                :class="group.id === activeGroup?.id
+                  ? 'bg-[var(--surface-pressed)] font-medium text-[var(--chrome-text-active)]'
+                  : 'text-[var(--chrome-text-primary)] hover:bg-[var(--surface-hover)]'"
+                :aria-current="group.id === activeGroup?.id ? 'page' : undefined"
+                @click="onSelectGroup(group.id)"
+              >
+                <component
+                  :is="group.icon"
+                  :size="15"
+                  :stroke-width="1.75"
+                  class="shrink-0"
+                  :class="group.id === activeGroup?.id ? 'opacity-90' : 'opacity-65'"
+                  aria-hidden="true"
+                />
+                <span class="truncate">{{ group.title }}</span>
+              </button>
+            </nav>
+
+          </aside>
+
+          <!-- 右侧主内容区：固定右上角关闭按钮 + 居中限宽卡片列表 -->
+          <div class="relative flex min-w-0 flex-1 flex-col bg-[var(--surface-2)]">
+            <button
+              type="button"
+              class="absolute top-4 right-4 z-10 flex size-8 items-center justify-center rounded-lg text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-active)]"
+              title="关闭设置 (Esc)"
+              aria-label="关闭设置"
+              @click="emit('close')"
+            >
+              <X :size="16" :stroke-width="1.75" aria-hidden="true" />
+            </button>
+
+            <ScrollEdgeFade :top="canScrollUp" :bottom="canScrollDown" />
+
+            <!-- rounded-r-2xl 与外框圆角一致，让 v-velo-scroll 的 getTrackInsets 自动做上下退让，避免滑块顶出圆角 -->
+            <div
+              ref="contentScrollRef"
+              v-velo-scroll
+              class="min-h-0 flex-1 overflow-y-auto rounded-r-2xl"
+            >
+              <div ref="contentInnerRef" class="mx-auto w-full max-w-[640px] px-10 pt-8 pb-12">
+                <!-- 页头：大标题 + 一行灰色描述 -->
+                <header v-if="activeGroup" class="mb-7 pr-8">
+                  <h1 class="text-[22px] leading-tight font-semibold tracking-tight text-[var(--chrome-text-active)]">
+                    {{ activeGroup.title }}
+                  </h1>
+                  <p v-if="activeGroup.description" class="mt-1.5 text-[13px] leading-relaxed text-[var(--chrome-text-secondary)]">
+                    {{ activeGroup.description }}
+                  </p>
+                </header>
+
+                <!-- 所有分组同时挂载（v-show 切换），让搜索索引覆盖未激活分组 -->
+                <SettingsGroupWrapper
+                  v-for="group in groups"
+                  v-show="group.id === activeGroup?.id"
+                  :key="group.id"
+                  :group-id="group.id"
+                >
+                  <component :is="group.component" />
+                </SettingsGroupWrapper>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
-  </div>
+    </Transition>
+  </Teleport>
 </template>
+
+<style scoped>
+/* 浮层入场/退场过渡：静态状态不保留 transform / backdrop-filter，
+   确保内部 v-velo-scroll 的 position:fixed 滑块包含块始终为视口（见 styles.md）。 */
+.velo-settings-modal-enter-active,
+.velo-settings-modal-leave-active {
+  transition: opacity 0.16s ease;
+}
+.velo-settings-modal-enter-from,
+.velo-settings-modal-leave-to {
+  opacity: 0;
+}
+.velo-settings-modal-enter-active .velo-settings-dialog {
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.14s ease;
+}
+.velo-settings-modal-enter-from .velo-settings-dialog {
+  transform: translateY(8px) scale(0.985);
+  opacity: 0;
+}
+.velo-settings-modal-leave-active .velo-settings-dialog {
+  transition: transform 0.14s ease, opacity 0.12s ease;
+}
+.velo-settings-modal-leave-to .velo-settings-dialog {
+  transform: translateY(4px) scale(0.99);
+  opacity: 0;
+}
+</style>

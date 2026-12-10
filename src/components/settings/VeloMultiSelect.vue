@@ -6,7 +6,7 @@
 // - 面板内每项带 checkbox，点击切换选中状态（不关闭面板）
 // - 触发器显示摘要文本（全部 / 无 / 选中项列表）
 
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 export interface VeloMultiSelectOption {
   value: string
@@ -26,12 +26,18 @@ const props = withDefaults(defineProps<{
   allLabel?: string
   /** 触发器摘要文本：未选中任何项时的文本 */
   noneLabel?: string
+  /** 下拉面板 z-index，未指定时优先读取 SettingsPage provide 的抬升值 */
+  panelZIndex?: number
 }>(), {
-  widthClass: 'w-48',
+  widthClass: 'w-44',
   ariaLabel: '',
   allLabel: '全部',
   noneLabel: '无',
+  panelZIndex: undefined,
 })
+
+const injectedZIndex = inject<number>('settingsSelectZIndex', 1100)
+const effectiveZIndex = computed(() => props.panelZIndex ?? injectedZIndex)
 
 const emit = defineEmits<{
   'update:modelValue': [value: string[]]
@@ -220,6 +226,7 @@ onBeforeUnmount(() => {
           top: `${panelTop}px`,
           left: `${panelLeft}px`,
           minWidth: `${panelMinWidth}px`,
+          zIndex: effectiveZIndex,
         }"
       >
         <div

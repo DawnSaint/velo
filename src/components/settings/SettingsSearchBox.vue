@@ -1,12 +1,10 @@
 <script setup lang="ts">
-// 设置页搜索框 + 下拉结果列表（设置搜索功能）
+// 设置面板搜索框 + 下拉结果列表（左侧栏顶部胶囊输入框）
 //
-// 放在 SettingsPage Tab 栏右侧（ml-auto）。输入文字后 debounce 50ms 调
-// search(query) 得到 fuzzy 匹配结果，下拉列表展示"设置项 label · 分组标题"。
+// 输入文字后 debounce 50ms 调 search(query) 得到 fuzzy 匹配结果，
+// 下拉列表展示「设置项 label · 分组标题」。
 // 点击 / Enter 选中 → emit select(entry)，由 SettingsPage 切分组 + 滚动 + 高亮。
-//
-// 键盘导航沿用 QuickCommandPanel 同款线性 ↑/Down 语义：跨结果连续移动，
-// 不分组。Esc 清空搜索。
+// 键盘导航沿用 QuickCommandPanel 同款线性 ↑/↓ 语义；有内容时 Esc 清空，无内容时放行给设置面板关闭。
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Search, X } from '@lucide/vue'
@@ -90,7 +88,6 @@ function commitSelection() {
   const row = rows.value[selectedIndex.value]
   if (!row) return
   emit('select', row.result.entry)
-  // 选中后清空搜索框，关闭下拉
   query.value = ''
   results.value = []
   open.value = false
@@ -114,8 +111,8 @@ function onKeydown(e: KeyboardEvent) {
     e.preventDefault()
     commitSelection()
   } else if (e.key === 'Escape') {
-    // 有 query 时 Esc 清空搜索（并 preventDefault 阻止设置页关闭）；
-    // 无 query 时放行，让设置页 window 级 Escape 监听关闭设置页。
+    // 有 query 时 Esc 清空搜索（并 preventDefault 阻止设置面板关闭）；
+    // 无 query 时放行，让设置面板关闭。
     if (query.value) {
       e.preventDefault()
       clearQuery()
@@ -123,7 +120,6 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-// 点击外部关闭下拉
 function onDocumentPointerDown(e: PointerEvent) {
   if (!boxRef.value) return
   if (boxRef.value.contains(e.target as Node)) return
@@ -140,14 +136,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div
-    ref="boxRef"
-    class="relative ml-auto"
-  >
+  <div ref="boxRef" class="relative w-full">
     <div class="relative">
       <Search
-        :size="13"
-        class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500"
+        :size="14"
+        :stroke-width="1.75"
+        class="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--chrome-text-secondary)]"
+        aria-hidden="true"
       />
       <input
         ref="inputRef"
@@ -155,36 +150,37 @@ onBeforeUnmount(() => {
         data-settings-search-input
         type="text"
         placeholder="搜索设置"
-        class="w-48 h-8 rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-2)] pl-8 pr-6 text-xs text-gray-900/80 outline-none focus:border-[var(--md-primary-color)] dark:text-gray-100/80"
+        class="h-8.5 w-full rounded-full border border-transparent bg-[var(--surface-hover)] pr-7 pl-8.5 text-[13px] text-[var(--chrome-text-active)] placeholder:text-[var(--chrome-text-secondary)] outline-none transition-colors focus:border-[var(--md-primary-color)] focus:bg-[var(--surface-2)]"
         @keydown="onKeydown"
         @focus="open = results.length > 0"
       >
       <button
         v-if="query"
         type="button"
-        class="absolute right-1.5 top-1/2 flex size-4 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 hover:bg-[var(--surface-hover)] hover:text-gray-600 dark:hover:text-gray-300"
+        class="absolute top-1/2 right-2 flex size-4.5 -translate-y-1/2 items-center justify-center rounded-full text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-pressed)] hover:text-[var(--chrome-text-active)]"
         title="清空"
+        aria-label="清空搜索"
         @click="clearQuery"
       >
-        <X class="size-3" :stroke-width="2.5" />
+        <X :size="11" :stroke-width="2.5" aria-hidden="true" />
       </button>
     </div>
 
-    <!-- 下拉结果列表 -->
+    <!-- 下拉结果列表：左对齐向左栏外自然延展，确保不被左栏窄宽截断 -->
     <div
       v-if="open && rows.length > 0"
       v-velo-scroll
-      class="absolute right-0 top-full z-20 mt-1 max-h-80 w-72 overflow-y-auto rounded-lg border border-[var(--surface-border)] bg-[var(--surface-3)] py-1 shadow-[var(--shadow-popover)]"
+      class="absolute top-full left-0 z-30 mt-1.5 max-h-80 w-72 overflow-y-auto rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] p-1 shadow-[var(--shadow-popover)]"
     >
       <button
         v-for="(row, idx) in rows"
         :key="row.result.entry.id"
         :data-idx="idx"
         type="button"
-        class="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition-colors"
+        class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors"
         :class="idx === selectedIndex
-          ? 'bg-[var(--surface-pressed)] text-gray-900 dark:text-gray-100'
-          : 'text-gray-700 hover:bg-[var(--surface-hover)] dark:text-gray-300'"
+          ? 'bg-[var(--surface-pressed)] text-[var(--chrome-text-active)]'
+          : 'text-[var(--chrome-text-primary)] hover:bg-[var(--surface-hover)]'"
         @click="selectedIndex = idx; commitSelection()"
         @mouseenter="selectedIndex = idx"
       >
@@ -193,7 +189,7 @@ onBeforeUnmount(() => {
             <span :class="seg.match ? 'font-semibold text-[var(--md-primary-color)]' : ''">{{ seg.text }}</span>
           </template>
         </span>
-        <span class="shrink-0 text-gray-400 dark:text-gray-500">{{ row.result.groupTitle }}</span>
+        <span class="shrink-0 text-[11px] text-[var(--chrome-text-secondary)]">{{ row.result.groupTitle }}</span>
       </button>
     </div>
   </div>

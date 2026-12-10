@@ -4,17 +4,15 @@ import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
 import { relaunch } from '@tauri-apps/plugin-process'
 import SettingsItem from '../SettingsItem.vue'
+import SettingsSection from '../SettingsSection.vue'
 import { useUpdater } from '@/composables/useUpdater'
 import { useSystemStore } from '@/stores/system'
 import { useDocumentStore } from '@/stores/document'
 import { useNotifyStore } from '@/stores/notify'
 import { renderMarkdown } from '@/lib/renderMarkdown'
 
-// 当前版本：从 Tauri app.getInfo() 读取 package.json 中的 version 字段。
 const appVersion = ref('')
 
-// 平台识别：沿用 App.vue 的 UA 嗅探惯例（tauri 守门桌面端，UA 判定系统）。
-// 注：navigator.platform 已弃用，navigator.userAgent 仍可靠检测 Win/Mac/Linux。
 const tauri = isTauri()
 const platform = computed<'windows' | 'macos' | 'linux' | 'none'>(() => {
   if (!tauri) return 'none'
@@ -25,7 +23,8 @@ const platform = computed<'windows' | 'macos' | 'linux' | 'none'>(() => {
   return 'none'
 })
 
-// Windows 右键菜单启用状态：启动时从 Rust 读偏好，用户切换时写回。
+const hasSystemIntegration = computed(() => platform.value === 'windows' || platform.value === 'linux')
+
 const folderMenuOn = ref(true)
 const mdMenuOn = ref(true)
 
@@ -65,8 +64,6 @@ async function openDefaultApps() {
   }
 }
 
-// GPU 硬件加速（仅 Windows WebView2 有效）：启动时从 Rust 读偏好，用户切换时写回。
-// additional_browser_args 在 WebView 创建时固定，切换后需重启生效。
 const gpuAccelOn = ref(true)
 const notify = useNotifyStore()
 
@@ -105,8 +102,6 @@ async function toggleGpuAccel() {
 }
 
 // ========== 自动更新 ==========
-// 开关持久化走 velo-settings.json 的 system 节(App.vue deep watch 自动落盘),
-// 控制 useUpdater.autoCheck 的启动自动检查+后台下载链路;手动检查不受影响。
 const systemStore = useSystemStore()
 const {
   status: updateStatus,
@@ -123,7 +118,6 @@ async function onCheckUpdate() {
   await checkForUpdate(false)
 }
 
-// 更新日志 markdown → HTML(renderMarkdown 内部走 DOMPurify sanitize)
 const releaseNotesHtml = computed(() => {
   if (!updateInfo.value?.body) return ''
   return renderMarkdown(updateInfo.value.body)
@@ -151,57 +145,60 @@ onMounted(async () => {
 </script>
 
 <template>
-  <section class="space-y-4 pt-6">
-    <!-- 版本信息：label 右侧为检查更新按钮，hint 显示当前版本号 -->
-    <SettingsItem v-if="tauri" label="版本信息" :hint="appVersion ? `v${appVersion}` : undefined" :keywords="['version', '版本', 'update', '更新', '检查', 'current']">
-      <button
-        type="button"
-        class="velo-text-btn"
-        :disabled="updateStatus === 'checking' || updateStatus === 'downloading' || updateStatus === 'installing'"
-        @click="onCheckUpdate"
+  <div class="space-y-6">
+    <!-- 版本与更新 -->
+    <SettingsSection v-if="tauri" title="版本与更新">
+      <SettingsItem
+        label="版本信息"
+        :hint="appVersion ? `当前已安装 Velo v${appVersion}` : '读取版本信息中…'"
+        :keywords="['version', '版本', 'update', '更新', '检查', 'current', '关于']"
       >
-        {{ updateStatus === 'checking' ? '检查中…' : '检查更新' }}
-      </button>
-    </SettingsItem>
-    <!-- 静默检查失败不弹 toast（避免启动打扰），设置页留一行提示，消除「没反应」的困惑 -->
+        <button
+          type="button"
+          class="velo-text-btn"
+          :disabled="updateStatus === 'checking' || updateStatus === 'downloading' || updateStatus === 'installing'"
+          @click="onCheckUpdate"
+        >
+          {{ updateStatus === 'checking' ? '检查中…' : '检查更新' }}
+        </button>
+      </SettingsItem>
+
+      <SettingsItem
+        label="自动更新"
+        hint="启动时自动检查并在后台下载新版本"
+        :keywords="['auto', 'update', '自动', '更新', '下载', '升级', '版本']"
+        clickable
+      >
+        <input
+          v-model="systemStore.autoUpdateEnabled"
+          type="checkbox"
+          role="switch"
+          class="velo-switch"
+        >
+      </SettingsItem>
+    </SettingsSection>
+
+    <!-- 静默检查失败不弹 toast，在设置面板留一行温和提示 -->
     <p
       v-if="tauri && updateStatus === 'error'"
-      class="text-xs text-gray-500 dark:text-gray-400"
+      class="-mt-3 px-1 text-xs text-[var(--chrome-text-secondary)]"
     >
-      更新检查未成功，可点击「检查更新」重试
+      更新检查未成功，可点击「检查更新」重试。
     </p>
-    <!-- 自动更新开关：控制启动时静默检查 + 后台下载；下载完成后仍需用户确认安装重启。 -->
-    <SettingsItem
-      v-if="tauri"
-      label="自动更新"
-      hint="启动时自动检查并在后台下载新版本"
-      :keywords="['auto', 'update', '自动', '更新', '下载', '升级', '版本']"
-      clickable
-    >
-      <input
-        v-model="systemStore.autoUpdateEnabled"
-        type="checkbox"
-        role="switch"
-        class="velo-switch"
-      >
-    </SettingsItem>
-    <!-- 发现新版本：版本号 + 更新说明 + 下载安装按钮（up-to-date / error 只走 toast，不占 UI） -->
-    <!--
-      更新卡片：available(蓝色) / downloading(蓝色+进度条) / downloaded(绿色,选择安装) / installing(蓝色,安装中)
-      downloaded 状态用绿色区分,提示用户已下载完成、可立即安装
-    -->
+
+    <!-- 发现新版本更新卡片 -->
     <div
       v-if="tauri && updateInfo && ['available', 'downloading', 'downloaded', 'installing'].includes(updateStatus)"
+      class="-mt-2 rounded-xl border p-4"
       :class="updateStatus === 'downloaded'
-        ? 'rounded-lg border border-green-500/30 bg-green-500/5 p-3'
-        : 'rounded-lg border border-[var(--md-primary-color)]/30 bg-[var(--md-primary-color)]/5 p-3'"
+        ? 'border-green-500/30 bg-green-500/5'
+        : 'border-[var(--md-primary-color)]/30 bg-[var(--md-primary-color)]/5'"
     >
-      <div class="flex items-center gap-2 text-[0.8125rem] font-medium text-gray-600 dark:text-gray-300">
+      <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--chrome-text-active)]">
         {{ updateStatus === 'downloaded' ? `新版本 v${updateInfo.version} 已下载完成` : `发现新版本 v${updateInfo.version}` }}
       </div>
-      <div v-if="releaseNotesHtml" class="release-notes mt-1.5 text-xs text-gray-600 dark:text-gray-400" v-html="releaseNotesHtml"></div>
-      <div class="mt-3 flex items-center gap-3">
-        <!-- available: 下载并安装 -->
+      <div v-if="releaseNotesHtml" class="release-notes mt-2 text-xs text-[var(--chrome-text-secondary)]" v-html="releaseNotesHtml" />
+      <div class="mt-3 flex items-center gap-2.5">
         <button
           v-if="updateStatus === 'available'"
           type="button"
@@ -210,7 +207,6 @@ onMounted(async () => {
         >
           下载并安装
         </button>
-        <!-- downloaded: 立即安装 + 稍后 -->
         <template v-else-if="updateStatus === 'downloaded'">
           <button
             type="button"
@@ -221,13 +217,12 @@ onMounted(async () => {
           </button>
           <button
             type="button"
-            class="velo-text-btn opacity-60"
+            class="velo-text-btn opacity-70"
             @click="dismissUpdate"
           >
             稍后
           </button>
         </template>
-        <!-- installing: 安装中 -->
         <button
           v-else-if="updateStatus === 'installing'"
           type="button"
@@ -237,9 +232,8 @@ onMounted(async () => {
           安装中…
         </button>
       </div>
-      <!-- downloading: 纯文本进度 + 速度 + 进度条，不用按钮 -->
       <div v-if="updateStatus === 'downloading'" class="mt-3">
-        <div class="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+        <div class="flex items-center justify-between text-xs text-[var(--chrome-text-secondary)]">
           <span>下载中 {{ downloadProgress }}%</span>
           <span v-if="downloadSpeed">{{ downloadSpeed }}</span>
         </div>
@@ -252,50 +246,72 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 默认程序：仅 Windows 有意义（反劫持保护下只能引导到系统设置），其它平台隐藏。 -->
-    <SettingsItem v-if="platform === 'windows'" label="Markdown 默认程序" :keywords="['default', 'app', '默认', '程序']">
-      <button
-        type="button"
-        class="velo-text-btn"
-        @click="openDefaultApps"
+    <!-- 系统集成（Windows / Linux） -->
+    <SettingsSection v-if="hasSystemIntegration" title="系统集成">
+      <SettingsItem
+        v-if="platform === 'windows'"
+        label="Markdown 默认程序"
+        hint="前往系统设置将 Velo 设为 .md 文件的默认打开方式"
+        :keywords="['default', 'app', '默认', '程序']"
       >
-        设为默认…
-      </button>
-    </SettingsItem>
+        <button
+          type="button"
+          class="velo-text-btn"
+          @click="openDefaultApps"
+        >
+          设为默认…
+        </button>
+      </SettingsItem>
 
-    <!-- 文件夹右键菜单：Windows 和 Linux 支持，机制各异（Windows=注册表/Linux=action 文件）。macOS Finder 服务已移除，待购入 Mac 设备后重新实现。 -->
-    <SettingsItem v-if="platform !== 'macos'" label="文件夹右键菜单增加&quot;在 Velo 中打开&quot;" :keywords="['folder', 'context', 'menu', '右键', '文件夹']">
-      <input
-        v-model="folderMenuOn"
-        type="checkbox"
-        role="switch"
-        class="velo-switch"
-        @change="toggleFolderMenu"
+      <SettingsItem
+        v-if="platform !== 'macos'"
+        label="文件夹右键菜单"
+        hint="在系统文件夹右键菜单中添加「在 Velo 中打开」"
+        :keywords="['folder', 'context', 'menu', '右键', '文件夹']"
+        clickable
       >
-    </SettingsItem>
+        <input
+          v-model="folderMenuOn"
+          type="checkbox"
+          role="switch"
+          class="velo-switch"
+          @change="toggleFolderMenu"
+        >
+      </SettingsItem>
 
-    <!-- .md 文件右键菜单：仅 Windows 完整支持（SystemFileAssociations 动词），其它平台留后续迭代。 -->
-    <SettingsItem v-if="platform === 'windows'" label="Markdown 文件右键菜单增加&quot;在 Velo 中编辑" :keywords="['md', 'context', 'menu', '右键']">
-      <input
-        v-model="mdMenuOn"
-        type="checkbox"
-        role="switch"
-        class="velo-switch"
-        @change="toggleMdMenu"
+      <SettingsItem
+        v-if="platform === 'windows'"
+        label="Markdown 文件右键菜单"
+        hint="在 .md 文件右键菜单中添加「在 Velo 中编辑」"
+        :keywords="['md', 'context', 'menu', '右键']"
+        clickable
       >
-    </SettingsItem>
+        <input
+          v-model="mdMenuOn"
+          type="checkbox"
+          role="switch"
+          class="velo-switch"
+          @change="toggleMdMenu"
+        >
+      </SettingsItem>
 
-    <!-- GPU 硬件加速（仅 Windows WebView2）：默认开启，关闭后重启生效。 -->
-    <SettingsItem v-if="platform === 'windows'" label="使用图形加速功能" :keywords="['gpu', 'hardware', 'acceleration', 'graphics', '图形', '加速', '硬件']">
-      <input
-        v-model="gpuAccelOn"
-        type="checkbox"
-        role="switch"
-        class="velo-switch"
-        @change="toggleGpuAccel"
+      <SettingsItem
+        v-if="platform === 'windows'"
+        label="使用图形加速功能"
+        hint="启用 GPU 硬件加速以提升渲染流畅度，切换后需重启生效"
+        :keywords="['gpu', 'hardware', 'acceleration', 'graphics', '图形', '加速', '硬件']"
+        clickable
       >
-    </SettingsItem>
-  </section>
+        <input
+          v-model="gpuAccelOn"
+          type="checkbox"
+          role="switch"
+          class="velo-switch"
+          @change="toggleGpuAccel"
+        >
+      </SettingsItem>
+    </SettingsSection>
+  </div>
 </template>
 
 <style scoped>
@@ -355,10 +371,6 @@ onMounted(async () => {
     &:hover {
       text-decoration: underline;
     }
-  }
-
-  & ul {
-    list-style: disc;
   }
 
   & hr {

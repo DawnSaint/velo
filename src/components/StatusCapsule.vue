@@ -15,7 +15,6 @@ const props = withDefaults(defineProps<{
   sourceMode: boolean
   readOnly: boolean
   readOnlyLocked: boolean
-  settingsActive?: boolean
   diffViewActive?: boolean
   /** 'capsule' = Island 右下悬浮胶囊; 'zen-header' = Zen 顶栏右上精简状态条 */
   variant?: 'capsule' | 'zen-header'
@@ -65,7 +64,7 @@ onBeforeUnmount(() => {
 <template>
   <!-- Zen 模式:顶栏右上精简状态条(命令面板 / 源码切换 / 字数统计) -->
   <div
-    v-if="!settingsActive && variant === 'zen-header'"
+    v-if="variant === 'zen-header'"
     class="status-capsule relative flex shrink-0 items-center gap-1.5 text-xs text-[var(--chrome-text-secondary)] select-none"
     data-status-capsule
     data-testid="zen-status-bar"
@@ -152,7 +151,7 @@ onBeforeUnmount(() => {
 
   <!-- Island 模式:画布右下悬浮状态胶囊 -->
   <div
-    v-else-if="!settingsActive"
+    v-else
     class="status-capsule absolute right-3.5 bottom-3 z-10 flex items-center gap-1 rounded-full border border-[var(--surface-border)] bg-[var(--surface-0)]/90 px-2.5 py-1 text-[11px] text-[var(--chrome-text-secondary)] shadow-[var(--shadow-card)] backdrop-blur-sm select-none"
     data-status-capsule
   >

@@ -75,7 +75,7 @@ velo/
 │   ├── test/                    测试基建（vitest setup）
 │   └── components/
 │       ├── Sidebar/             左侧栏（水平分段胶囊导航 + 大纲 + 文件树 + 资产 + 版本历史 + 底栏设置与工作区切换）
-│       ├── settings/            设置页（分组注册表 + 整页 SettingsPage + 各分组组件）
+│       ├── settings/            设置面板（分组注册表 + 居中大圆角浮层 SettingsPage + 各分组组件）
 │       ├── editor/              引擎无关编辑器共享设施（WysiwygEditorHandle 契约 / findreplace 公共 UI 与 CM6 后端 / shikiCmPlugin / treeDrop）
 │       ├── ProseMirrorEditor/   WYSIWYG 编辑器（ProseMirror 实现）
 │       │   ├── editor/          schema / markdownIO / blockSerializer / shortcuts / 源码编辑 session / transactionMeta

@@ -9,7 +9,7 @@
 // - **关闭时机**:点击外部 / 滚动 / 窗口 resize(触发器位置已变,面板需重新定位或关闭)。
 // - **样式**:触发器走 .velo-select-trigger + Tailwind 宽度;面板 / 选项 / 色块走 _settings.scss 全局类(Teleport 内容不走 scoped)。
 
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 export interface VeloSelectOption {
   value: string
@@ -29,14 +29,18 @@ const props = withDefaults(defineProps<{
   ariaLabel?: string
   /**
    * 下拉面板 z-index。面板 Teleport 到 body，若触发器位于高层级弹窗内
-   * （如 PDF 预览 z-[1400]），默认 1100 会被弹窗盖住，调用方按需调大。
+   * （如设置浮层 z-[1250] 或 PDF 预览 z-[1400]），默认 1100 会被弹窗盖住；
+   * 设置页经 provide('settingsSelectZIndex', 1350) 自动抬升，调用方也可显式覆盖。
    */
   panelZIndex?: number
 }>(), {
-  widthClass: 'w-48',
+  widthClass: 'w-44',
   ariaLabel: '',
-  panelZIndex: 1100,
+  panelZIndex: undefined,
 })
+
+const injectedZIndex = inject<number>('settingsSelectZIndex', 1100)
+const effectiveZIndex = computed(() => props.panelZIndex ?? injectedZIndex)
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
@@ -223,7 +227,7 @@ onBeforeUnmount(() => {
           top: `${panelTop}px`,
           left: `${panelLeft}px`,
           minWidth: `${panelMinWidth}px`,
-          zIndex: panelZIndex,
+          zIndex: effectiveZIndex,
         }"
       >
         <div

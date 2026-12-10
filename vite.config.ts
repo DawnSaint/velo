@@ -55,9 +55,6 @@ export default defineConfig({
       },
     },
   },
-  css: {
-    devSourcemap: true,
-  },
   build: {
     cssCodeSplit: false,
     chunkSizeWarningLimit: 20000,

@@ -57,11 +57,6 @@ describe('StatusCapsule', () => {
     expect(wrapper.text()).toContain('预计阅读')
   })
 
-  it('hides completely when settingsActive', () => {
-    const wrapper = mountCapsule({ settingsActive: true, dirty: true })
-    expect(wrapper.find('[data-status-capsule]').exists()).toBe(false)
-  })
-
   it('renders condensed zen-header variant with command palette icon, source toggle, and word count', async () => {
     const wrapper = mountCapsule({ variant: 'zen-header', dirty: true })
     expect(wrapper.find('[data-testid="zen-status-bar"]').exists()).toBe(true)

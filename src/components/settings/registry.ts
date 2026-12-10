@@ -19,8 +19,10 @@ import type { Component } from 'vue'
 export interface SettingsGroup {
   /** 分组唯一 id,同时作为 SettingsPage 内 active group 的 key */
   id: string
-  /** 左导航显示的标题 */
+  /** 左导航与右侧页头显示的标题 */
   title: string
+  /** 右侧页头标题下方的一行简短说明 */
+  description: string
   /** 左导航图标(lucide 组件) */
   icon: Component
   /** 渲染顺序,数值小的在上;内置分组按 10 / 20 / 30 / 40 留间距便于插入 */

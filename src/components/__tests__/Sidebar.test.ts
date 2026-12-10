@@ -15,7 +15,6 @@ import { useImagePreviewStore } from '@/stores/imagePreview'
 import Sidebar from '../Sidebar/Sidebar.vue'
 import WorkspaceSearchPanel from '../WorkspaceSearchPanel.vue'
 import AssetPanel from '../Sidebar/AssetPanel.vue'
-import EditorOutline from '../Sidebar/EditorOutline.vue'
 import { exists, readDir } from '@tauri-apps/plugin-fs'
 import { open as dialogOpen } from '@tauri-apps/plugin-dialog'
 import * as workspaceSearch from '@/utils/workspaceSearch'
@@ -202,51 +201,5 @@ describe('Sidebar', () => {
     expect(preview.images.map(i => i.name)).toEqual(['other.jpg', 'pic.png'])
     expect(preview.index).toBe(1)
     expect(preview.images[1].absPath).toBe('/test/ws/pic.png')
-  })
-
-  // #settings-panel 重做:设置激活时大纲区域显示空态(设置类目改为设置页顶部 Tab 切换,
-  // 不再借住大纲区域)。避免"看设置时大纲还是上一个文档的"误导。
-  // EditorOutline 挂载但通过 settingsActive prop 显示空态(scroll-spy 被 gate 掉)。
-  it('settingsActive + outline tab 显示空态(不渲染文档大纲)', async () => {
-    const workspace = useWorkspaceStore()
-    workspace.setActiveRoot('/test/ws')
-    workspace.setSidebarTab('outline')
-
-    const wrapper = mount(Sidebar, {
-      props: {
-        modelValue: '# 文档标题\n\n正文',
-        filePath: '/test/ws/note.md',
-        settingsActive: true,
-      },
-    })
-    await nextTick()
-
-    // EditorOutline 挂载(settingsActive 传入),但显示空态而非文档大纲
-    expect(wrapper.findComponent(EditorOutline).exists()).toBe(true)
-    expect(wrapper.findComponent({ name: 'FileTree' }).exists()).toBe(false)
-    // 空态显示"暂无标题",不显示文档标题
-    expect(wrapper.text()).toContain('暂无标题')
-    expect(wrapper.text()).not.toContain('文档标题')
-  })
-
-  // 设置激活时侧栏遵循 sidebarTab:outline/assets 显示空态,
-  // files/search 正常渲染对应组件(设置保持激活,不因点功能按钮而离开设置)。
-  it('settingsActive + files tab 渲染 FileTree(设置保持激活,大纲区不接管)', async () => {
-    const workspace = useWorkspaceStore()
-    workspace.setActiveRoot('/test/ws')
-    workspace.setSidebarTab('files')
-
-    const wrapper = mount(Sidebar, {
-      props: {
-        modelValue: '# 文档标题',
-        filePath: '/test/ws/note.md',
-        settingsActive: true,
-      },
-    })
-    await nextTick()
-
-    // files tab 时渲染 FileTree,不渲染空态
-    expect(wrapper.findComponent({ name: 'FileTree' }).exists()).toBe(true)
-    expect(wrapper.findComponent(EditorOutline).exists()).toBe(false)
   })
 })

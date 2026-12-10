@@ -8,13 +8,12 @@
 // onBeforeUnmount 自动 cancel 当前搜索 run,避免悬挂 controller。
 
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ChevronDown, Image as ImageIcon, History, Settings } from '@lucide/vue'
+import { ChevronDown, Settings } from '@lucide/vue'
 import EditorOutline from './EditorOutline.vue'
 import FileTree from './FileTree.vue'
 import AssetPanel from './AssetPanel.vue'
 import VersionHistoryPanel from './VersionHistoryPanel.vue'
 import SidebarSegmentedNav from './SidebarSegmentedNav.vue'
-import SidebarPanelHeader from './SidebarPanelHeader.vue'
 import WorkspaceSearchPanel from '@/components/WorkspaceSearchPanel.vue'
 import type { WorkspaceSearchHit } from '@/utils/workspaceSearch'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -24,9 +23,6 @@ import { basenameOfPath, normalizeDisplayPath } from '@/utils/statusPath'
 defineProps<{
   modelValue: string
   filePath: string | null
-  /** 设置 tab 是否激活。激活时大纲 / 资产面板显示空态(无文档上下文),
-   *  files / search 正常渲染(设置保持激活,用户可浏览文件树 / 搜索)。 */
-  settingsActive?: boolean
   /** 每次切到 search tab 时由 App.vue 提供的初始 query(从选区带入) */
   workspaceSearchInitialQuery?: string
   /** 工作区搜索 scope(子目录);null 表示工作区根 */
@@ -161,32 +157,9 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
       @select="onSelectTab"
     />
 
-    <!-- 互斥内容:设置激活时资产 / 历史面板显示空态(无文档上下文);
-         outline 空态由 EditorOutline 自身 props.settingsActive 接管。
-         files / search 正常渲染(设置保持激活,用户可浏览文件树 / 搜索)。 -->
     <div class="min-h-0 flex-1">
-      <div
-        v-if="settingsActive && workspace.sidebarTab === 'assets'"
-        class="flex h-full min-w-0 flex-col overflow-hidden"
-      >
-        <SidebarPanelHeader title="资产" />
-        <div class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600">
-          <ImageIcon :size="32" :stroke-width="1.2" />
-          <span class="text-xs">当前文档没有图片</span>
-        </div>
-      </div>
-      <div
-        v-else-if="settingsActive && workspace.sidebarTab === 'history'"
-        class="flex h-full min-w-0 flex-col overflow-hidden"
-      >
-        <SidebarPanelHeader title="版本历史" />
-        <div class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600">
-          <History :size="32" :stroke-width="1.2" />
-          <span class="text-xs">需要先打开文档</span>
-        </div>
-      </div>
       <FileTree
-        v-else-if="workspace.sidebarTab === 'files'"
+        v-if="workspace.sidebarTab === 'files'"
         ref="fileTreeRef"
         @search-in-folder="onFileTreeSearchInFolder"
       />
@@ -194,7 +167,6 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
         v-else-if="workspace.sidebarTab === 'outline'"
         :model-value="modelValue"
         :file-path="filePath"
-        :settings-active="settingsActive"
       />
       <AssetPanel
         v-else-if="workspace.sidebarTab === 'assets'"
@@ -230,7 +202,6 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
       <button
         type="button"
         class="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
-        :class="{ 'bg-[var(--surface-pressed)] font-medium text-[var(--chrome-text-active)]': settingsActive }"
         title="设置 (Ctrl+,)"
         aria-label="设置"
         @click="emit('select-settings')"

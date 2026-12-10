@@ -1,16 +1,15 @@
 <script setup lang="ts">
-// 设置项包装组件（设置搜索功能）
+// 设置项包装组件（Antigravity 卡片行风格 + 设置搜索自动注册）
 //
 // 职责：
-//   1. 布局 —— 承担现有 .velo-setting-row / .velo-setting-toplabel 的布局职责，
-//      减少各 group 组件的重复样板。
+//   1. 布局 —— 承担设置卡片内的单行设置（左主标题+灰色副标题，右控件）或全宽块级设置。
 //   2. 搜索注册 —— onMounted 时经 provide/inject 把自身 label + keywords 注册到
 //      搜索索引，onBeforeUnmount 注销。新增设置项只需用 <SettingsItem> 包裹即
 //      自动纳入搜索，无需手动维护元数据。
 //
 // variant:
-//   - 'row'      左 label 右控件（复用 .velo-setting-row 样式）
-//   - 'toplabel' 上 label 下控件（复用 .velo-setting-toplabel 样式）
+//   - 'row'      卡片内行布局：左 label(+hint) 右控件（clickable 时渲染为 <label>，整行可点切换 switch）
+//   - 'block'    独立块级布局（如界面布局双卡片），同样自动注册进搜索索引
 
 import { computed, getCurrentInstance, inject, onBeforeUnmount, onMounted } from 'vue'
 import type { SettingsSearchEntry } from '@/composables/useSettingsSearchIndex'
@@ -20,11 +19,11 @@ const props = withDefaults(defineProps<{
   label: string
   /** 搜索别名：英文、拼音、缩写等 label 之外的补充词 */
   keywords?: string[]
-  /** 行布局：row=左label右控件 / toplabel=上label下控件 */
-  variant?: 'row' | 'toplabel'
-  /** 是否可点击（switch 行需要 cursor-pointer） */
+  /** 布局变体：row=卡片行(左文右控件) / block=独立区块(仅包裹与搜索注册) */
+  variant?: 'row' | 'block'
+  /** 是否整行可点击切换（switch 行设为 true，渲染为 <label> 原生联动内部 checkbox） */
   clickable?: boolean
-  /** label 下方次要提示文本（如版本号、说明文字等） */
+  /** label 下方的一行灰色说明文案 */
   hint?: string
 }>(), {
   variant: 'row',
@@ -59,25 +58,27 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- variant="row"：左 label(+hint) 右控件，min-h-8 兼容单行开关与多行卡片控件 -->
-  <div
+  <!-- variant="row"：卡片内单行布局，clickable 时用 <label> 原生触发内部 switch -->
+  <component
+    :is="clickable ? 'label' : 'div'"
     v-if="variant === 'row'"
     :data-settings-item="itemId"
-    class="flex min-h-8 items-center justify-between gap-4"
-    :class="{ 'cursor-pointer': clickable }"
+    class="velo-setting-row flex min-h-[54px] items-center justify-between gap-6 px-4 py-3 transition-colors"
+    :class="{ 'cursor-pointer hover:bg-[var(--surface-hover)]': clickable }"
   >
-    <div class="flex min-w-0 flex-col justify-center">
+    <div class="flex min-w-0 flex-1 flex-col justify-center">
       <span class="velo-setting-label">{{ label }}</span>
       <span v-if="hint" class="velo-setting-hint mt-0.5">{{ hint }}</span>
     </div>
-    <slot />
-  </div>
-  <!-- variant="toplabel"：上 label 下控件，复用现有 .velo-setting-toplabel 样式 -->
+    <div class="flex shrink-0 items-center">
+      <slot />
+    </div>
+  </component>
+  <!-- variant="block"：独立区块（如界面布局双卡片），仅提供搜索定位锚点 -->
   <div
     v-else
     :data-settings-item="itemId"
   >
-    <label class="velo-setting-toplabel">{{ label }}</label>
     <slot />
   </div>
 </template>

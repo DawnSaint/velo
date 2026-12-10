@@ -10,8 +10,6 @@ import { revealHeadingInDom } from '@/utils/revealHeading'
 const props = defineProps<{
   modelValue: string
   filePath: string | null
-  /** 设置页激活时由 Sidebar 传入:显示空态 + 跳过 scroll-spy(无编辑器可监听) */
-  settingsActive?: boolean
 }>()
 
 const outlineStore = useOutlineStore()
@@ -27,7 +25,7 @@ const skeletonRows = [
   { indent: 1, width: '38%' },
 ]
 const showSkeleton = computed(() =>
-  !props.settingsActive && (documentStore.tabsHydrating || documentStore.activeContentLoading),
+  documentStore.tabsHydrating || documentStore.activeContentLoading,
 )
 
 // ========== 类型 ==========
@@ -299,14 +297,8 @@ function activateScrollSpy() {
   scheduleAttachScrollListener()
 }
 
-// settingsActive 时跳过 scroll-spy:设置页无编辑器,监听无意义
-watch(() => props.settingsActive, (active) => {
-  if (active) detachScrollListener()
-  else activateScrollSpy()
-})
-
-onMounted(() => { if (!props.settingsActive) activateScrollSpy() })
-onActivated(() => { if (!props.settingsActive) activateScrollSpy() })
+onMounted(() => { activateScrollSpy() })
+onActivated(() => { activateScrollSpy() })
 onDeactivated(detachScrollListener)
 onUnmounted(detachScrollListener)
 </script>
@@ -322,7 +314,7 @@ onUnmounted(detachScrollListener)
   -->
   <div class="flex h-full min-w-0 flex-col overflow-hidden">
     <SidebarPanelHeader title="大纲">
-      <template v-if="!showSkeleton && !isDocEmpty && !settingsActive" #actions>
+      <template v-if="!showSkeleton && !isDocEmpty" #actions>
         <button
           class="flex size-5.5 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
           title="全部折叠"
@@ -348,9 +340,9 @@ onUnmounted(detachScrollListener)
       </div>
     </div>
 
-    <!-- 空态:文档无标题 或 设置页激活(无文档上下文) -->
+    <!-- 空态:文档无标题 -->
     <div
-      v-else-if="isDocEmpty || settingsActive"
+      v-else-if="isDocEmpty"
       class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600"
     >
       <List :size="32" :stroke-width="1.2" />

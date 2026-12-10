@@ -48,7 +48,7 @@ composable 之间通过回调参数解耦（`closeContextMenu` / `cancelInline` 
 - **工作区根 watch**：`activeRoot` 变化时先 stop 后 start 单 recursive 句柄，事件把 `dirnameOf(event.paths)` 入脏目录集，前端 120ms debounce 后对每个脏目录调 `FileTree.refreshDir`。
 - **标签持久化**：`WorkspaceState.openTabs` + `activeTab`，数据源是 `documentStore.openFilePaths`；App.vue watcher 写盘（写盘前 dedupe + cap 50）。启动恢复走**两阶段**：Phase 1 `createTabsFromPaths` 只建标签壳（不读盘），Phase 2 `loadContentIntoTabs` 并发读盘装载；`tabsReady` 守门编辑器不闪「未命名」。
 - **侧栏宽度**：全局 UI 偏好，`editorStore.sidebarWidth`（200–600，默认 256）→ `velo-settings.json`；`workspaceStore.sidebarWidth` 是 computed，`setSidebarWidth` 委托 editorStore。
-- **设置页**：整页接管编辑器主区，`settingsOpen`（tab 是否存在）+ `settingsActive`（是否激活）双 ref 两态模型；分组经 `settings/registerGroups.ts` 注册（内置 3 组：编辑器 / 外观 / 关于，末组仅 `isTauri()` 时注册）。
+- **设置面板**：独立居中大圆角浮层（Teleport 到 body，z-1250，`pt-9.5` 避让顶栏窗口控制栏），`settingsOpen` 单状态控制显隐，`settingsMounted` 守门懒加载且首次打开后常驻以保留过渡动效；底层编辑器全程保留不卸载；分组经 `settings/registerGroups.ts` 注册（内置 4 组：常规 / 外观 / 编辑器 / 系统与关于，末组仅 `isTauri()` 时注册）。
 
 ## 关键取舍
 
@@ -81,10 +81,9 @@ composable 之间通过回调参数解耦（`closeContextMenu` / `cancelInline` 
 
 ### 设置页与资产面板
 
-- **设置分组可注册**：`settings/registry.ts` 的 `registerSettingsGroup({ id, title, icon, order, component })`，新分组加一行即可；设置页本身不硬编码分组，分组包 `div[data-group-id]` + `scroll-mt-6` 供 scroll-spy / `scrollToGroup` 定位。
+- **设置分组可注册**：`settings/registry.ts` 的 `registerSettingsGroup({ id, title, description, icon, order, component })`，新分组加一行即可；`SettingsPage` 采用左导右容双栏（左侧胶囊搜索 + 分组列表，右侧页头大标题/副标题 + `SettingsSection` 圆角卡片分组），通过 `provide('settingsSelectZIndex', 1350)` 自动抬升内部 `VeloSelect` / `VeloMultiSelect` 下拉层级避免被设置浮层遮挡。
 - **设置搜索要求全量挂载**：`SettingsPage` 用 `v-show` 切换分组可见性（非 `v-if`），搜索索引才能覆盖未激活分组；`<SettingsItem>` 在 mount 时经 provide/inject 自动注册 label + keywords 到 `useSettingsSearchIndex`，新增设置项无需维护元数据。
 - **资产面板**：扫当前文档 markdown 里的 `![alt](src)`（跳过围栏代码块 + 行内 code），按本地 / 外链分组；点击定位用 `NodeSelection.create` + `scrollIntoView` + `focus`，`occurrence` 区分同 src 多次出现；失效引用用 `fs.exists`（debounce 300ms）判定本地文件是否存在，缩略图 `@error` 兜底 web dev / 文件损坏。工作区范围的「未引用图片」不做：跨文档引用判定不可靠且需常驻扫描。「重新组织到工作区 `assets/<docName>/`」成功后单事务批量 `setNodeMarkup` 改 src 并触发 autosave。拖入编辑器走独立 MIME `application/x-velo-asset-image`，不写 `text/plain`。
-- **`EditorOutline` 的 `settingsActive` prop**：设置激活时跳过 scroll-spy 并显示自身空态，`Sidebar.vue` 不再需要 outline 专属空态分支。
 
 ### 标签恢复
 

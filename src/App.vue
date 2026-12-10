@@ -38,7 +38,7 @@ import QuickCommandPanel from '@/components/QuickCommandPanel.vue'
 import TabBar from '@/components/TabBar.vue'
 import Breadcrumbs from '@/components/Breadcrumbs.vue'
 import FileMenuButton from '@/components/FileMenuButton.vue'
-import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen, Settings, X } from '@lucide/vue'
+import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import WindowControls from '@/components/WindowControls.vue'
 import StatusCapsule from '@/components/StatusCapsule.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
@@ -171,8 +171,8 @@ void initSettings()
 const SettingsPage = defineAsyncComponent(() => import('@/components/settings/SettingsPage.vue'))
 const DiffView = defineAsyncComponent(() => import('@/components/DiffView.vue'))
 
-// 设置页不再挤在左侧栏(#settings-panel 重做):改为整页接管编辑器主区域。
-// leftPanelView 只剩 'sidebar'(文件树 / 大纲 / 搜索 / 资产 / 历史);设置走 settingsOpen/Active。
+// 设置面板改为独立居中浮层(Teleport to body),不占左侧栏也不占编辑器主区。
+// leftPanelView 只剩 'sidebar'(文件树 / 大纲 / 搜索 / 资产 / 历史);设置走 settingsOpen。
 type LeftPanelView = 'sidebar' | null
 const leftPanelView = ref<LeftPanelView>(store.sidebarOpen ? 'sidebar' : null)
 const isZen = computed(() => store.shellLayout === 'zen')
@@ -280,14 +280,12 @@ watch(sidebarVisible, (visible) => {
     }, 200)
   }
 })
-// 设置 tab 两态:settingsOpen = tab 是否存在于 TabBar(持久,切文档 tab 不消失);
-// settingsActive = tab 是否激活(编辑器显示设置页 vs 文档)。切换文档 tab 只失活
-// 不关闭(X / 中键 / Escape 才真正关)。像文档 tab 一样可后台保留。
+// 设置浮层状态:settingsOpen 控制显隐,settingsMounted 懒加载守门(首次打开后常驻以保留开关 Transition)。
 const settingsOpen = ref(false)
-const settingsActive = ref(false)
-// 当前激活的设置分组 id。状态提升到 App.vue,保证设置失活再激活后能记住上次选中的类目;
+const settingsMounted = ref(false)
+// 当前激活的设置分组 id。状态提升到 App.vue,保证关闭再打开后记住上次停留的分组;
 // 内置分组注册随 SettingsPage 异步 chunk 延迟执行(见 SettingsPage.vue)。
-const settingsActiveGroupId = ref<string>('editor')
+const settingsActiveGroupId = ref<string>('general')
 const sidebarRef = ref<InstanceType<typeof Sidebar> | null>(null)
 
 // ========== 侧栏可拖拽 + 自动收起(v0.5.5)==========
@@ -494,9 +492,6 @@ watch(
     zenEdgePeek.value = false
     if (layout === 'zen') {
       documentStore.pruneCleanInactiveTabs()
-      if (settingsOpen.value && !settingsActive.value) {
-        settingsOpen.value = false
-      }
     }
   },
   { immediate: true, flush: 'sync' },
@@ -792,9 +787,8 @@ function activeBackend() {
 //   (与旧 watch(initialQuery) 语义一致)。findOpen 已 true 不变,FindReplace 的
 //   query watcher 会自动重算。
 function openFind() {
-  // 设置页激活时 Ctrl+F / 命令面板「查找」→ focus 设置搜索框，
-  // 不设 findOpen=true，避免切回文档 tab 时 FindReplace 自动弹出。
-  if (settingsActive.value) {
+  // 设置浮层打开时 Ctrl+F / 命令面板「查找」→ 聚焦设置搜索框，不弹出底层 FindReplace。
+  if (settingsOpen.value) {
     document.querySelector<HTMLInputElement>('[data-settings-search-input]')?.focus()
     return
   }
@@ -814,7 +808,7 @@ function openFind() {
 }
 
 function openReplace() {
-  if (settingsActive.value) {
+  if (settingsOpen.value) {
     document.querySelector<HTMLInputElement>('[data-settings-search-input]')?.focus()
     return
   }
@@ -864,18 +858,7 @@ function openCommandPalette() {
 
 
 
-// 设置 tab 后台保留:切文档标签 / 从文件树开文件时只失活设置(不关闭 tab),
-// 让设置像文档 tab 一样可后台保留。打开设置本身不动 activeId,不会触发此 watch;
-// 只有用户主动切标签 / 开文件时才 fire。特殊:关掉最后一个文档 tab(activeId 变空)
-// 时若设置 tab 还开着,应自动激活设置(像 closeTab 激活相邻 tab 一样)。
 watch([() => documentStore.activeId, () => documentStore.docActivateToken], () => {
-  if (documentStore.tabs.length === 0 && settingsOpen.value) {
-    settingsActive.value = true
-  }
-  else if (settingsActive.value) {
-    if (isZen.value) closeSettings()
-    else settingsActive.value = false
-  }
   // 切文档或重新激活文档时自动关闭 diff 视图
   if (versionHistoryStore.diffViewActive) {
     versionHistoryStore.closeDiffView()
@@ -893,17 +876,16 @@ function showSidebarTab(tab: SidebarTab) {
   leftPanelView.value = 'sidebar'
 }
 
-// 侧栏底栏设置按钮 / 命令面板「打开设置」:只打开或激活,不负责关闭。
+// 侧栏底栏设置按钮 / 命令面板「打开设置」/ Ctrl+,：打开居中设置浮层。
 // 可选传入 groupId(如 'system')直接定位到指定分组。
 function showSettingsPanel(groupId?: string) {
   if (groupId) {
     settingsActiveGroupId.value = groupId
   }
+  settingsMounted.value = true
   settingsOpen.value = true
-  settingsActive.value = true
   clearZenPeekTimers()
   zenEdgePeek.value = false
-  leftPanelView.value = null
 }
 
 function toggleSidebar() {
@@ -918,10 +900,8 @@ function toggleSidebar() {
   }
 }
 
-// 彻底关闭设置页:回到当前文档。
 function closeSettings() {
   settingsOpen.value = false
-  settingsActive.value = false
 }
 
 /** Sidebar 内 WorkspaceSearchPanel emit('update:open', false):收起侧栏 */
@@ -1542,7 +1522,7 @@ watch(editorRef, (v) => {
             :always-on-top="isAlwaysOnTop"
             :focus-mode="focusMode"
             :typewriter-mode="typewriterMode"
-            :has-document="!settingsActive && !!documentStore.activeId"
+            :has-document="!!documentStore.activeId"
             @new-doc="documentStore.newDoc()"
             @new-window="createNewAppWindow()"
             @open-file="documentStore.open()"
@@ -1591,36 +1571,14 @@ watch(editorRef, (v) => {
       <!-- Island 模式:顶栏多标签胶囊条 -->
       <TabBar
         v-if="!isZen"
-        :settings-open="settingsOpen"
-        :settings-active="settingsActive"
         @reveal-in-tree="revealFileInTree"
         @tab-clicked="onTabClicked"
-        @close-settings="closeSettings"
-        @focus-settings="settingsActive = true"
-        @focus-doc="settingsActive = false"
       />
 
-      <!-- Zen 模式:无多标签单行顶栏(设置返回胶囊 / 当前单文档路径与内联标题面包屑 + 拖拽区) -->
+      <!-- Zen 模式:无多标签单行顶栏(当前单文档路径与内联标题面包屑 + 拖拽区) -->
       <div v-else class="flex h-full min-w-0 flex-1 items-center pl-1 text-xs">
         <div
-          v-if="settingsOpen && settingsActive"
-          class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[var(--surface-hover)] py-1 pr-1.5 pl-2.5 text-[var(--chrome-text-active)]"
-        >
-          <Settings :size="13" class="shrink-0 opacity-75" aria-hidden="true" />
-          <span class="font-medium">设置</span>
-          <button
-            type="button"
-            class="inline-flex size-4 items-center justify-center rounded-full text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-pressed)] hover:text-[var(--chrome-text-active)]"
-            title="关闭设置 (Esc)"
-            aria-label="关闭设置"
-            @click="closeSettings"
-          >
-            <X :size="12" aria-hidden="true" />
-          </button>
-        </div>
-
-        <div
-          v-else-if="codeBlockReady && tabsReady && documentStore.activeId"
+          v-if="codeBlockReady && tabsReady && documentStore.activeId"
           class="flex min-w-0 items-center gap-1"
           data-testid="zen-doc-header"
         >
@@ -1662,7 +1620,7 @@ watch(editorRef, (v) => {
         <span data-tauri-drag-region class="h-full min-w-6 flex-1" />
 
         <StatusCapsule
-          v-if="codeBlockReady && tabsReady && documentStore.activeId && !settingsActive"
+          v-if="codeBlockReady && tabsReady && documentStore.activeId"
           variant="zen-header"
           :is-mac-o-s="isMacOS"
           :class="isMacOS || !tauri ? 'mr-3' : 'mr-1.5'"
@@ -1672,7 +1630,6 @@ watch(editorRef, (v) => {
           :source-mode="documentStore.sourceMode"
           :read-only="documentStore.readOnly"
           :read-only-locked="documentStore.readOnlyLocked"
-          :settings-active="settingsActive"
           :diff-view-active="versionHistoryStore.diffViewActive"
           @open-quick-open="openCommandPalette()"
           @toggle-source-mode="documentStore.toggleSourceMode()"
@@ -1748,7 +1705,6 @@ watch(editorRef, (v) => {
               :workspace-search-replace-status="workspaceSearchReplaceStatus"
               :workspace-search-rerun-token="workspaceSearchRerunToken"
               :workspace-search-open-replace-token="workspaceSearchOpenReplaceToken"
-              :settings-active="settingsActive"
               @workspace-search-close="onWorkspaceSearchClose"
               @workspace-search-open-result="openWorkspaceSearchResult"
               @workspace-search-clear-scope="onWorkspaceSearchClearScope"
@@ -1797,87 +1753,78 @@ watch(editorRef, (v) => {
           <div
             class="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-2)] shadow-[var(--shadow-card)] layout-zen:rounded-none layout-zen:border-0 layout-zen:shadow-none"
           >
-        <SettingsPage
-          v-if="settingsOpen && settingsActive"
-          :active-group-id="settingsActiveGroupId"
-          @update:active-group-id="settingsActiveGroupId = $event"
-          @close="isZen ? closeSettings() : (settingsActive = false)"
-        />
-        <template v-else>
-          <DiffView
-            v-if="versionHistoryStore.diffViewActive"
-            @restore="(snap) => void documentStore.restoreVersionContent(snap.filePath, snap.content ?? '')"
-            @revert="(filePath) => void documentStore.revertUnsavedChanges(filePath)"
-          />
-          <template v-else>
-            <Breadcrumbs
-              v-if="!isZen && codeBlockReady && tabsReady && documentStore.activeId && store.showBreadcrumbs"
-              :file-name="documentStore.fileName"
-              :headings="headingContext"
-              @reveal-heading="onBreadcrumbReveal"
+            <DiffView
+              v-if="versionHistoryStore.diffViewActive"
+              @restore="(snap) => void documentStore.restoreVersionContent(snap.filePath, snap.content ?? '')"
+              @revert="(filePath) => void documentStore.revertUnsavedChanges(filePath)"
             />
-            <div class="flex flex-1 overflow-hidden">
-              <template v-if="codeBlockReady && tabsReady && documentStore.activeId">
-                <ProseMirrorEditor
-                  v-if="!documentStore.sourceMode"
-                  ref="editorRef"
-                  v-model:find-open="findOpen"
-                  :model-value="documentStore.content"
-                  :font-family="store.fontFamily"
-                  :font-size="store.fontSize"
-                  :dark-mode="store.darkMode"
-                  :read-only="documentStore.readOnly"
-                  :focus-mode="focusMode"
-                  :typewriter-mode="typewriterMode"
-                  @update:model-value="documentStore.setContent"
-                  @heading-context-change="updateHeadingContext"
-                  @open-global-search="openGlobalSearchFromFind"
-                />
-                <SourceModeEditor
-                  v-else
-                  ref="srcRef"
-                  v-model:find-open="findOpen"
-                  :model-value="documentStore.content"
-                  :font-size="store.fontSize"
-                  :dark-mode="store.darkMode"
-                  :read-only="documentStore.readOnly"
-                  :focus-mode="focusMode"
-                  :typewriter-mode="typewriterMode"
-                  @update:model-value="documentStore.setContent"
-                  @heading-context-change="updateHeadingContext"
-                  @open-global-search="openGlobalSearchFromFind"
-                />
-              </template>
-              <!-- 无标签空状态:WelcomeDialog 作为内联占位,提供新建 / 打开 / 最近文档入口 -->
-              <WelcomeDialog
-                v-else-if="codeBlockReady && tabsReady && !documentStore.activeId"
-                :recent-files="recentFilesStore.entries"
-                :workspace-root="workspaceStore.activeRoot"
-                @create-blank="onWelcomeBlank"
-                @open-file="onWelcomeOpenFile"
-                @open-folder="openFolderAsWorkspace()"
-                @open-recent="openRecentFile"
-                @open-quick-open="openQuickOpen()"
+            <template v-else>
+              <Breadcrumbs
+                v-if="!isZen && codeBlockReady && tabsReady && documentStore.activeId && store.showBreadcrumbs"
+                :file-name="documentStore.fileName"
+                :headings="headingContext"
+                @reveal-heading="onBreadcrumbReveal"
               />
-            </div>
-          </template>
-        </template>
+              <div class="flex flex-1 overflow-hidden">
+                <template v-if="codeBlockReady && tabsReady && documentStore.activeId">
+                  <ProseMirrorEditor
+                    v-if="!documentStore.sourceMode"
+                    ref="editorRef"
+                    v-model:find-open="findOpen"
+                    :model-value="documentStore.content"
+                    :font-family="store.fontFamily"
+                    :font-size="store.fontSize"
+                    :dark-mode="store.darkMode"
+                    :read-only="documentStore.readOnly"
+                    :focus-mode="focusMode"
+                    :typewriter-mode="typewriterMode"
+                    @update:model-value="documentStore.setContent"
+                    @heading-context-change="updateHeadingContext"
+                    @open-global-search="openGlobalSearchFromFind"
+                  />
+                  <SourceModeEditor
+                    v-else
+                    ref="srcRef"
+                    v-model:find-open="findOpen"
+                    :model-value="documentStore.content"
+                    :font-size="store.fontSize"
+                    :dark-mode="store.darkMode"
+                    :read-only="documentStore.readOnly"
+                    :focus-mode="focusMode"
+                    :typewriter-mode="typewriterMode"
+                    @update:model-value="documentStore.setContent"
+                    @heading-context-change="updateHeadingContext"
+                    @open-global-search="openGlobalSearchFromFind"
+                  />
+                </template>
+                <!-- 无标签空状态:WelcomeDialog 作为内联占位,提供新建 / 打开 / 最近文档入口 -->
+                <WelcomeDialog
+                  v-else-if="codeBlockReady && tabsReady && !documentStore.activeId"
+                  :recent-files="recentFilesStore.entries"
+                  :workspace-root="workspaceStore.activeRoot"
+                  @create-blank="onWelcomeBlank"
+                  @open-file="onWelcomeOpenFile"
+                  @open-folder="openFolderAsWorkspace()"
+                  @open-recent="openRecentFile"
+                  @open-quick-open="openQuickOpen()"
+                />
+              </div>
+            </template>
 
-        <!-- Island 模式:右下悬浮状态胶囊(Zen 模式已精简迁至顶栏右上) -->
-        <StatusCapsule
-          v-if="!isZen && codeBlockReady && tabsReady && documentStore.activeId && !settingsActive"
-          :content="documentStore.content"
-          :dirty="documentStore.dirty"
-          :auto-save-enabled="documentStore.autoSaveEnabled"
-          :source-mode="documentStore.sourceMode"
-          :read-only="documentStore.readOnly"
-          :read-only-locked="documentStore.readOnlyLocked"
-          :settings-active="settingsActive"
-          :diff-view-active="versionHistoryStore.diffViewActive"
-          @toggle-source-mode="documentStore.toggleSourceMode()"
-          @toggle-read-only="documentStore.readOnly = !documentStore.readOnly"
-          @open-unsaved-diff="() => void versionHistoryStore.openUnsavedDiff()"
-        />
+            <!-- Island 模式:右下悬浮状态胶囊(Zen 模式已精简迁至顶栏右上) -->
+            <StatusCapsule
+              v-if="!isZen && codeBlockReady && tabsReady && documentStore.activeId"
+              :content="documentStore.content"
+              :dirty="documentStore.dirty"
+              :auto-save-enabled="documentStore.autoSaveEnabled"
+              :source-mode="documentStore.sourceMode"
+              :read-only="documentStore.readOnly"
+              :read-only-locked="documentStore.readOnlyLocked"
+              :diff-view-active="versionHistoryStore.diffViewActive"
+              @toggle-source-mode="documentStore.toggleSourceMode()"
+              @toggle-read-only="documentStore.readOnly = !documentStore.readOnly"
+              @open-unsaved-diff="() => void versionHistoryStore.openUnsavedDiff()"
+            />
           </div>
         </div>
       </div>
@@ -1896,6 +1843,15 @@ watch(editorRef, (v) => {
       @line-preview="onLinePreview"
       @line-confirm="onLineConfirm"
       @line-cancel="onLineCancel"
+    />
+
+    <!-- 居中设置浮层：懒加载挂载，Teleport 到 body，Island / Zen 共用 -->
+    <SettingsPage
+      v-if="settingsMounted"
+      :open="settingsOpen"
+      :active-group-id="settingsActiveGroupId"
+      @update:active-group-id="settingsActiveGroupId = $event"
+      @close="closeSettings"
     />
 
     <!-- Toast 通知容器：右上角浮层，Teleport 到 body，不占文档流 -->
