@@ -53,7 +53,9 @@ const corpora = [
 ] as const
 
 const VIEWPORT_LINES = 60
-const TIMING = { time: 120, warmupTime: 20 }
+// Vitest 5 (tinybench) 中 time 与 iterations 取大者，必须显式限制 iterations 避免默认 64 次。
+const FULL_DOC_TIMING = { time: 120, warmupTime: 20, iterations: 5, warmupIterations: 1 }
+const TIMING = { time: 120, warmupTime: 20, iterations: 20, warmupIterations: 3 }
 
 function viewportRange(doc: Text): { from: number, to: number } {
   const mid = Math.max(1, Math.floor(doc.lines / 2))
@@ -68,15 +70,15 @@ describe('source-mode input path', () => {
     const range = viewportRange(doc)
 
     test(`${label} full-document shiki tokenize (before)`, async ({ bench }) => {
-      await bench(`${label} full-doc tokenize`, TIMING, () => {
+      await bench(`${label} full-doc tokenize`, () => {
         getTokensSync(hl, text, 'markdown', theme.lightTheme, theme.darkTheme)
-      }).run()
+      }).run(FULL_DOC_TIMING)
     })
 
     test(`${label} viewport decorations (after)`, async ({ bench }) => {
-      await bench(`${label} viewport decorations`, TIMING, () => {
+      await bench(`${label} viewport decorations`, () => {
         buildShikiDecorationsForRange(doc, theme, range)
-      }).run()
+      }).run(TIMING)
     })
   }
 
@@ -88,10 +90,10 @@ describe('source-mode input path', () => {
     })
     const view = new EditorView({ state, parent })
     let pos = 0
-    await bench('100KB single-char dispatch', TIMING, () => {
+    await bench('100KB single-char dispatch', () => {
       view.dispatch({ changes: { from: pos, insert: 'x' } })
       pos = (pos + 1) % 64
-    }).run()
+    }).run(TIMING)
     view.destroy()
   })
 })

@@ -28,15 +28,13 @@
 | --- | --- | --- |
 | 单测 / 集成 | Vitest 5.1 | Vite 原生，TS + ESM + JSDOM，极快 |
 | 组件 | @vue/test-utils 2.4 | Vue 3 官方 |
-| 覆盖率 | @vitest/coverage-v8 5.1 | 看个大概，不卡阈值 |
 
-- `vitest` 与 `@vitest/coverage-v8` 必须同版本升级（coverage 的 peer 锁精确版本）。
 - 不选 Jest —— 配 ESM + Vite alias 麻烦。
 - `vitest.config.ts`：`environment: 'jsdom'` + `globals: true`，include `src/**/*.{test,spec}.ts`，`setupFiles: ['./src/test/setup.ts']`。
 
 ### 基准测试
 
-`src/bench/*.bench.ts`（`benchmark.include` 已配），跑 `npm run bench`。Vitest 5 起 `bench` 不再是顶层导出，而是 test context fixture：`test(name, async ({ bench }) => { await bench(name, fn).run() })`；带时间预算时 options 是**第二参**（`bench(name, { time, warmupTime }, fn)`），传第三参会抛错。现有 `markdown.bench.ts`（parse / serialize / round-trip，100KB / 500KB / 1MB 三档）与 `source-mode-input.bench.ts`（全文 tokenize 对照 / 视口重建 / CM6 单字符 dispatch，复用 `src/bench/corpus/` 三档语料，验收线为单次输入同步路径 < 16.7ms）。
+`src/bench/*.bench.ts`（`benchmark.include` 已配），跑 `npm run test:bench`。Vitest 5 起 `bench` 不再是顶层导出，而是 test context fixture：`test(name, async ({ bench }) => { await bench(name, fn).run(options) })`；`time` / `warmupTime` / `iterations` / `warmupIterations` 属于 `BenchRunOptions`，**必须传给 `.run(options)`**（传给 `bench(name, options, fn)` 会被当成 lifecycle options 静默忽略，退回默认 `iterations: 64` 导致大文档跑十几分钟）。现有 `markdown.bench.ts`（parse / serialize / round-trip，100KB / 500KB / 1MB 三档）与 `source-mode-input.bench.ts`（全文 tokenize 对照 / 视口重建 / CM6 单字符 dispatch，复用 `src/bench/corpus/` 三档语料，验收线为单次输入同步路径 < 16.7ms）。
 
 ### 测试分层与规模
 
@@ -79,7 +77,7 @@
 - `cancel_workspace_search` → undefined；`git_*` 三命令 → 空结果（null / [] / ''）；`take_window_cli_args` / `new_app_window` → 固定桩。
 - **ChannelStub**：构造器接收 `onmessage`，测试从 invoke mock 的参数里拿到 channel 实例后手动调 `channel.onmessage(event)` 模拟 Rust 流式回传（scanned / file / progress / done）；`toJSON` 返回占位串。
 
-**jsdom polyfill**：`Element.prototype.scrollIntoView`、`document.elementFromPoint`（返回 null）、`CSS.escape`（ASCII 子集）。
+**jsdom polyfill**：`Element.prototype.scrollIntoView`、`document.elementFromPoint`（返回 null）、`CSS.escape`（ASCII 子集）、`Blob.prototype.stream`（基于 `arrayBuffer()` + `ReadableStream`，供 `shiki` 4.6+ 解压内联 gzip wasm）。
 
 **全局指令**：`setup.ts` 全局注册 `v-velo-scroll`（`src/directives/veloScroll.ts`），避免每个 mount 用到它的组件测试单独传 `global.directives`。
 

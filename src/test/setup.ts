@@ -29,6 +29,27 @@ if (typeof globalThis.CSS === 'undefined' || !globalThis.CSS.escape) {
   }
 }
 
+// jsdom 不实现 Blob.prototype.stream()（W3C File API）。shiki 4.6+ 的
+// @shikijs/engine-oniguruma 用 `new Blob([binary]).stream().pipeThrough(new DecompressionStream("gzip"))`
+// 解压内联 wasm；生产环境 WebView 原生支持。保留 jsdom 自身的 Blob/File 继承链，
+// 只补 prototype.stream()。
+if (typeof Blob !== 'undefined' && typeof Blob.prototype.stream !== 'function') {
+  Blob.prototype.stream = function () {
+    return new ReadableStream({
+      start: async (controller) => {
+        try {
+          const buf = await this.arrayBuffer()
+          controller.enqueue(new Uint8Array(buf))
+          controller.close()
+        }
+        catch (err) {
+          controller.error(err)
+        }
+      },
+    })
+  }
+}
+
 vi.mock('@tauri-apps/plugin-fs', () => ({
   readTextFile: vi.fn(),
   writeTextFile: vi.fn(),

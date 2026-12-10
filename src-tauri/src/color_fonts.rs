@@ -10,7 +10,7 @@
 //! 与 `/FontMatrix [0.001 0 0 0.001 0 0]` 配合，使 `/Widths` 与布局引擎 1000 单位完全一致。
 
 use std::collections::HashMap;
-use std::io::Write;
+use std::io::{Cursor, Write};
 
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
@@ -594,10 +594,12 @@ fn zlib_compress(data: &[u8]) -> Option<Vec<u8>> {
 fn decode_png_to_flate_rgb_alpha(
     png_bytes: &[u8],
 ) -> Option<(u32, u32, Vec<u8>, Option<Vec<u8>>)> {
-    let mut decoder = png::Decoder::new(png_bytes);
+    // png 0.18 起 Decoder 要求 R: BufRead + Seek，裸 &[u8] 只有 BufRead → 包一层 Cursor。
+    let mut decoder = png::Decoder::new(Cursor::new(png_bytes));
     decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
     let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0u8; reader.output_buffer_size()];
+    // png 0.18 起 output_buffer_size 返回 Option（尺寸放不进内存时为 None）。
+    let mut buf = vec![0u8; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
     let pixels = &buf[..info.buffer_size()];
     let width = info.width;

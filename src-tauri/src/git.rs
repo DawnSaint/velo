@@ -242,7 +242,7 @@ fn file_history_git2(file_path: &str) -> Result<Vec<GitCommitEntry>, String> {
         let author_date = author.when().seconds() * 1000; // s → ms
         let message_raw = commit.message().unwrap_or("");
         let message = message_raw.trim_end().to_string();
-        let subject = commit.summary().unwrap_or("").to_string();
+        let subject = commit.summary().ok().flatten().unwrap_or("").to_string();
         let hash = oid.to_string();
         let short_hash = hash.chars().take(7).collect::<String>();
 

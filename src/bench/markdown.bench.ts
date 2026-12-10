@@ -9,9 +9,9 @@
 // - fromMarkdown（parse）：remark parse → runSync → mdastToPMDoc
 // - toMarkdown（serialize）：PM doc → mdast → remark stringify
 // - round-trip：parse → serialize（完整往返）
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 // Vitest 5 起 bench 不再是顶层导出，而是 test context 里的 fixture。
 import { describe, test } from 'vitest'
 import { fromMarkdown, toMarkdown } from '../components/ProseMirrorEditor/editor/markdownIO'
@@ -40,24 +40,30 @@ const smallDoc = fromMarkdown(small, schema)
 const mediumDoc = fromMarkdown(medium, schema)
 // large 不预解析在模块顶层（可能太慢），在 describe 内按需解析
 
+// Vitest 5 (tinybench) 默认 iterations=64 + warmupIterations=16，对 500KB/1MB
+// 文档单次 1–3s 会拉到 10+ 分钟；按文档尺寸收紧采样次数，控制在几十秒内出基线。
+const SMALL_OPT = { time: 200, warmupTime: 50, iterations: 10, warmupIterations: 2 }
+const MEDIUM_OPT = { time: 200, warmupTime: 50, iterations: 5, warmupIterations: 1 }
+const LARGE_OPT = { time: 200, warmupTime: 50, iterations: 3, warmupIterations: 1 }
+
 // ── parse（fromMarkdown）──────────────────────────────────
 describe('fromMarkdown (parse)', () => {
   test('100KB document', async ({ bench }) => {
     await bench('100KB document', () => {
       fromMarkdown(small, schema)
-    }).run()
+    }).run(SMALL_OPT)
   })
 
   test('500KB document', async ({ bench }) => {
     await bench('500KB document', () => {
       fromMarkdown(medium, schema)
-    }).run()
+    }).run(MEDIUM_OPT)
   })
 
   test('1MB document', async ({ bench }) => {
     await bench('1MB document', () => {
       fromMarkdown(large, schema)
-    }).run()
+    }).run(LARGE_OPT)
   })
 })
 
@@ -66,20 +72,20 @@ describe('toMarkdown (serialize)', () => {
   test('100KB document', async ({ bench }) => {
     await bench('100KB document', () => {
       toMarkdown(smallDoc)
-    }).run()
+    }).run(SMALL_OPT)
   })
 
   test('500KB document', async ({ bench }) => {
     await bench('500KB document', () => {
       toMarkdown(mediumDoc)
-    }).run()
+    }).run(MEDIUM_OPT)
   })
 
   test('1MB document', async ({ bench }) => {
+    const largeDoc = fromMarkdown(large, schema)
     await bench('1MB document', () => {
-      const largeDoc = fromMarkdown(large, schema)
       toMarkdown(largeDoc)
-    }).run()
+    }).run(LARGE_OPT)
   })
 })
 
@@ -89,13 +95,13 @@ describe('round-trip (parse → serialize)', () => {
     await bench('100KB document', () => {
       const doc = fromMarkdown(small, schema)
       toMarkdown(doc)
-    }).run()
+    }).run(SMALL_OPT)
   })
 
   test('500KB document', async ({ bench }) => {
     await bench('500KB document', () => {
       const doc = fromMarkdown(medium, schema)
       toMarkdown(doc)
-    }).run()
+    }).run(MEDIUM_OPT)
   })
 })

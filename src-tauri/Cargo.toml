@@ -22,7 +22,7 @@ tauri-plugin-clipboard-manager = "2"
 # 外部 URL 打开(openUrl)与文件树右键"在资源管理器中显示"(reveal_item_in_dir)统一走 plugin-opener。
 tauri-plugin-opener = "2"
 tauri-plugin-single-instance = "2"
-tauri-plugin-updater = "2.11"
+tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 # serde_json:tauri::generate_context!() 宏展开需要 serde_json 在 crate root 可用,
@@ -42,14 +42,14 @@ rayon = "1"
 # Phase 3:Git 历史库化(libgit2 静态链入,免用户装 git)。
 # default-features=false 关掉 https/ssh(只读本地仓库,不需要网络传输),
 # 避免 OpenSSL 依赖。Windows 链接需 advapi32/crypt32(见 build.rs)。
-git2 = { version = "0.19", default-features = false }
+git2 = { version = "0.21", default-features = false }
 # #pdf-font-fidelity: 系统字体枚举 + 度量提取 + PDF 子集化 + Type3 彩色字形 + HarfBuzz shaping
 # （纯 Rust 跨平台，避免把 18–70MB 完整系统字体跨 IPC 传给前端 WASM）。
 fontdb = "0.24"
 ttf-parser = "0.25"
 subsetter = "0.2"
 rustybuzz = "0.20"
-png = "0.17"
+png = "0.18"
 flate2 = "1"
 
 [dev-dependencies]
@@ -57,12 +57,12 @@ tempfile = "3"
 
 # Windows 壳集成 / 文件关联与右键菜单(v0.5.1):windows + winreg
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.61", features = [
+windows = { version = "0.62", features = [
   "Win32_Foundation",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
-winreg = "0.52"
+winreg = "0.56"
 
 # Release 体积优化(Tauri 官方推荐组合):
 # LTO + 单 CGU + opt-level="s" 跨 crate 裁剪 libgit2/reqwest/tauri 死码,
