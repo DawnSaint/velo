@@ -38,7 +38,7 @@ import QuickCommandPanel from '@/components/QuickCommandPanel.vue'
 import TabBar from '@/components/TabBar.vue'
 import Breadcrumbs from '@/components/Breadcrumbs.vue'
 import FileMenuButton from '@/components/FileMenuButton.vue'
-import { ChevronDown, ChevronRight, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
+import { Menu, ChevronRight, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
 import WindowControls from '@/components/WindowControls.vue'
 import StatusCapsule from '@/components/StatusCapsule.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
@@ -1548,7 +1548,7 @@ watch(editorRef, (v) => {
                 :aria-expanded="open"
                 @click="toggle"
               >
-                <ChevronDown :size="18" aria-hidden="true" />
+                <Menu :size="16" aria-hidden="true" />
               </button>
             </template>
           </FileMenuButton>

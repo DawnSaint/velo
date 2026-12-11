@@ -582,6 +582,48 @@ describe('placeholder 交互 (v0.7.2)', () => {
     view.destroy()
   })
 
+  it('DOM mousedown→mouseup 点击 `...` 右半侧(posAtCoords 吸附到 ph.pos+1)同样展开', () => {
+    const md = ['# 许愿', '', 'p1', '', 'p2'].join('\n')
+    const view = makeView(md)
+    const h = findHeadingByText(view, '许愿')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: h.contentStart }))
+    expect(foldKey.getState(view.state)!.collapsedSet.size).toBe(1)
+
+    const ph = findFoldPlaceholder(view)!
+    const phDom = view.dom.querySelector('.velo-fold-placeholder') as HTMLElement
+    expect(phDom).not.toBeNull()
+
+    // 模拟浏览器点击 `...` 右半侧:posAtCoords 将光标吸附到 ph.pos + 1,inside 仍为 ph.pos
+    view.posAtCoords = () => ({ pos: ph.pos + 1, inside: ph.pos, affinity: 0 })
+    view.focus()
+    phDom.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+    phDom.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }))
+
+    expect(foldKey.getState(view.state)!.collapsedSet.size).toBe(0)
+    expect(findFoldPlaceholder(view)).toBeNull()
+    view.destroy()
+  })
+
+  it('DOM mousedown→mouseup 点击 `...` 后方空白(inside=heading)不展开且光标落到末尾', () => {
+    const md = ['# 许愿', '', 'p1', '', 'p2'].join('\n')
+    const view = makeView(md)
+    const h = findHeadingByText(view, '许愿')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: h.contentStart }))
+    const ph = findFoldPlaceholder(view)!
+    const headingDom = view.dom.querySelector('h1') as HTMLElement
+
+    // 点击 `...` 之后空白:pos 为 ph.pos + 1,inside 为 heading 起点而非 fold_placeholder
+    view.posAtCoords = () => ({ pos: ph.pos + 1, inside: h.pos, affinity: 0 })
+    view.focus()
+    headingDom.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }))
+    headingDom.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, button: 0 }))
+
+    expect(foldKey.getState(view.state)!.collapsedSet.size).toBe(1)
+    expect(view.state.selection.from).toBe(ph.pos + 1)
+    expect(view.state.selection.empty).toBe(true)
+    view.destroy()
+  })
+
   it('点击 `...` 展开后 toggle 按钮的 data-fold-state 复原为 expanded', () => {
     const md = ['# A', '', 'p1', '', 'p2'].join('\n')
     const view = makeView(md)
@@ -950,6 +992,181 @@ describe('auto-expand on type-after-placeholder (v0.7.3)', () => {
       return false
     })
     expect(handled).toBeFalsy()
+    view.destroy()
+  })
+})
+
+describe('折叠选区复制与剪切 (Ctrl+C / Ctrl+X)', () => {
+  function fireClipboard(view: EditorView, type: 'copy' | 'cut') {
+    const store = new Map<string, string>()
+    const clipboardData = {
+      clearData: () => store.clear(),
+      setData: (k: string, v: string) => store.set(k, v),
+      getData: (k: string) => store.get(k) ?? '',
+    }
+    const event = new Event(type, { bubbles: true, cancelable: true }) as unknown as ClipboardEvent
+    Object.defineProperty(event, 'clipboardData', { value: clipboardData })
+    view.dom.dispatchEvent(event)
+    return {
+      html: store.get('text/html') ?? '',
+      text: store.get('text/plain') ?? '',
+      defaultPrevented: event.defaultPrevented,
+    }
+  }
+
+  it('选中 heading + `...` → Ctrl+C 复制标题与折叠内容且不含 fold_placeholder', () => {
+    const md = ['## 9. LaTeX', '', 'body1', '', '### sub', '', 'body2', '', '## 10. Next'].join('\n')
+    const view = makeView(md)
+    const h = findHeadingByText(view, '9. LaTeX')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: h.contentStart }))
+
+    const ph = findFoldPlaceholder(view)!
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, h.contentStart, ph.pos + 1)))
+
+    const { html, text, defaultPrevented } = fireClipboard(view, 'copy')
+    expect(defaultPrevented).toBe(true)
+    expect(text).toContain('9. LaTeX')
+    expect(text).toContain('body1')
+    expect(text).toContain('sub')
+    expect(text).toContain('body2')
+    expect(text).not.toContain('10. Next')
+    expect(text).not.toContain('...')
+    expect(html).toContain('<h2')
+    expect(html).not.toContain('fold-placeholder')
+
+    // 复制不修改文档与折叠态
+    expect(foldKey.getState(view.state)!.collapsedSet.size).toBe(1)
+    expect(view.state.doc.textContent).toContain('9. LaTeX')
+    expect(view.state.doc.textContent).toContain('body1')
+    view.destroy()
+  })
+
+  it('选中 heading + `...` → Ctrl+X 剪切整段(标题+折叠内容)并清除折叠点', () => {
+    const md = ['## 9. LaTeX', '', 'body1', '', 'body2', '', '## 10. Next', '', 'tail'].join('\n')
+    const view = makeView(md)
+    const h = findHeadingByText(view, '9. LaTeX')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: h.contentStart }))
+
+    const ph = findFoldPlaceholder(view)!
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, h.contentStart, ph.pos + 1)))
+
+    const { html, text, defaultPrevented } = fireClipboard(view, 'cut')
+    expect(defaultPrevented).toBe(true)
+    expect(text).toContain('9. LaTeX')
+    expect(text).toContain('body1')
+    expect(text).toContain('body2')
+    expect(text).not.toContain('10. Next')
+    expect(html).not.toContain('fold-placeholder')
+
+    // 标题与折叠内容已从文档移除,下一同级标题完好
+    expect(foldKey.getState(view.state)!.collapsedSet.size).toBe(0)
+    expect(findFoldPlaceholder(view)).toBeNull()
+    expect(view.state.doc.textContent).not.toContain('9. LaTeX')
+    expect(view.state.doc.textContent).not.toContain('body1')
+    expect(view.state.doc.textContent).not.toContain('body2')
+    expect(view.state.doc.textContent).toContain('10. Next')
+    expect(view.state.doc.textContent).toContain('tail')
+    view.destroy()
+  })
+
+  it('仅选中 `...` → Ctrl+X 只剪切折叠内容,保留标题且剪贴板无空标题壳', () => {
+    const md = ['## 9. LaTeX', '', 'body1', '', 'body2', '', '## 10. Next'].join('\n')
+    const view = makeView(md)
+    const h = findHeadingByText(view, '9. LaTeX')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: h.contentStart }))
+
+    const ph = findFoldPlaceholder(view)!
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, ph.pos, ph.pos + 1)))
+
+    const { html, text } = fireClipboard(view, 'cut')
+    expect(text).toContain('body1')
+    expect(text).toContain('body2')
+    expect(text).not.toContain('9. LaTeX')
+    expect(html).not.toContain('<h2')
+    expect(html).not.toContain('fold-placeholder')
+
+    // 标题保留,折叠内容与占位符被删除
+    expect(view.state.doc.textContent).toContain('9. LaTeX')
+    expect(view.state.doc.textContent).not.toContain('body1')
+    expect(view.state.doc.textContent).not.toContain('body2')
+    expect(view.state.doc.textContent).toContain('10. Next')
+    expect(foldKey.getState(view.state)!.collapsedSet.size).toBe(0)
+    view.destroy()
+  })
+
+  it('list_item:选中首段 + `...` → Ctrl+X 剪切整项含嵌套子列表', () => {
+    const md = ['- top', '  - nested1', '  - nested2', '- sibling'].join('\n')
+    const view = makeView(md)
+    const li = findListItemByText(view, 'top')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: li.contentStart }))
+
+    const ph = findFoldPlaceholder(view)!
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, li.contentStart + 1, ph.pos + 1)))
+
+    const { html, text } = fireClipboard(view, 'cut')
+    expect(text).toContain('top')
+    expect(text).toContain('nested1')
+    expect(text).toContain('nested2')
+    expect(text).not.toContain('sibling')
+    expect(html).not.toContain('fold-placeholder')
+
+    expect(view.state.doc.textContent).not.toContain('top')
+    expect(view.state.doc.textContent).not.toContain('nested1')
+    expect(view.state.doc.textContent).toContain('sibling')
+    expect(foldKey.getState(view.state)!.collapsedSet.size).toBe(0)
+    view.destroy()
+  })
+
+  it('嵌套折叠子标题:Ctrl+C 递归剥除内外层所有 fold_placeholder', () => {
+    const md = ['# H1', '', '## H2', '', 'inner'].join('\n')
+    const view = makeView(md)
+    const h2 = findHeadingByText(view, 'H2')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: h2.contentStart }))
+    const h1 = findHeadingByText(view, 'H1')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: h1.contentStart }))
+
+    const ph1 = findFoldPlaceholder(view)!
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, h1.contentStart, ph1.pos + 1)))
+
+    const { html, text } = fireClipboard(view, 'copy')
+    expect(text).toContain('H1')
+    expect(text).toContain('H2')
+    expect(text).toContain('inner')
+    expect(html).not.toContain('fold-placeholder')
+    view.destroy()
+  })
+
+  it('仅选中标题文字(不覆盖 `...`)→ Ctrl+C 只复制选中文字,不扩展折叠内容', () => {
+    const md = ['## 9. LaTeX', '', 'body1'].join('\n')
+    const view = makeView(md)
+    const h = findHeadingByText(view, '9. LaTeX')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: h.contentStart }))
+
+    const ph = findFoldPlaceholder(view)!
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, h.contentStart, ph.pos)))
+
+    const { text } = fireClipboard(view, 'copy')
+    expect(text).toBe('9. LaTeX')
+    expect(text).not.toContain('body1')
+    view.destroy()
+  })
+
+  it('只读模式下:Ctrl+C 仍复制折叠区段,Ctrl+X 不修改文档', () => {
+    const md = ['## 9. LaTeX', '', 'body1'].join('\n')
+    const view = makeView(md)
+    const h = findHeadingByText(view, '9. LaTeX')!
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: h.contentStart }))
+    const ph = findFoldPlaceholder(view)!
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, h.contentStart, ph.pos + 1)))
+
+    view.setProps({ editable: () => false })
+    const copied = fireClipboard(view, 'copy')
+    expect(copied.text).toContain('9. LaTeX')
+    expect(copied.text).toContain('body1')
+
+    fireClipboard(view, 'cut')
+    expect(view.state.doc.textContent).toContain('9. LaTeX')
+    expect(view.state.doc.textContent).toContain('body1')
     view.destroy()
   })
 })

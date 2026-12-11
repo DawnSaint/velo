@@ -78,6 +78,7 @@
 import { Plugin, PluginKey } from 'prosemirror-state'
 import { TextSelection } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
+import { Fragment, Slice } from 'prosemirror-model'
 import type { EditorState, Transaction } from 'prosemirror-state'
 import type { Node as PMNode } from 'prosemirror-model'
 import type { EditorView } from 'prosemirror-view'
@@ -941,35 +942,26 @@ const foldDecoPlugin = new Plugin<FoldState>({
       }
       return s.decoSet
     },
-    // 鼠标点击 `...` 后面时,浏览器在 mousedown 阶段先设原生 selection,
-    // caret 在非文本位置以 line-box 高度(大)渲染,直到 mouseup PM
-    // 修正 selection + customCaret 接管画 em-square(小)——用户看到
-    // "从大变小"的过程。方向键无此问题(PM keymap handler 同步设 selection
-    // + preventDefault,不经浏览器原生 selection)。
-    // 这里在 mousedown 时同步设 PM selection + preventDefault,阻止
-    // 浏览器先设原生 selection。PM 的 LeftMouseDown 仍正常创建
-    // (handleDOMEvents 返回 false 不阻止 PM handler),mouseup 时 PM
-    // 会再次 setSelection(幂等,无害)。
+    // 复制 / 剪切 / 拖拽经过 serializeForClipboard 时统一剥除 fold_placeholder
+    // 视觉节点,防止粘贴回编辑器或外部应用时残留 `...` 占位符。
+    transformCopied(slice) {
+      return stripFoldPlaceholders(slice)
+    },
     handleDOMEvents: {
-      mousedown(view, event: MouseEvent) {
-        if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false
-        if (!view.hasFocus() || !view.editable) return false
-        let pos
-        try { pos = view.posAtCoords({ left: event.clientX, top: event.clientY }) } catch { return false }
-        if (!pos) return false
-        const $pos = view.state.doc.resolve(pos.pos)
-        const before = $pos.nodeBefore
-        // 点击位置紧贴 fold_placeholder 后面
-        if (before && before.type.name === 'fold_placeholder') {
-          event.preventDefault()
-          const tr = view.state.tr.setSelection(TextSelection.create(view.state.doc, pos.pos))
-          view.dispatch(tr)
-          return false // 不阻止 PM handler,LeftMouseDown 正常创建
-        }
-        return false
+      copy(view, event) {
+        return handleFoldClipboard(view, event as ClipboardEvent, false)
+      },
+      cut(view, event) {
+        return handleFoldClipboard(view, event as ClipboardEvent, true)
       },
     },
     // v0.7.2:点击 fold_placeholder 节点 → 展开(与 chevron toggle 等效)
+    // 注意:不要在 handleDOMEvents.mousedown 里对 fold_placeholder 后方位置
+    // 调用 event.preventDefault() —— PM 的 runCustomHandler 把 defaultPrevented
+    // 视为已消费并跳过 handlers.mousedown,导致点击 `...` 右半侧(posAtCoords
+    // 吸附到 phPos+1)时 MouseDown 未创建、mouseup 不触发 handleClickOn。
+    // prosemirror-view >= 1.43 自身的 handlers.mousedown 已在 mousedown 同步
+    // setSelection + preventDefault,无需插件重复接管。
     handleClickOn(view, _pos, node, nodePos, _event, _direct) {
       if (node.type.name !== 'fold_placeholder') return false
       // 拖选结束后 click 也会触发 —— 只在选区为空(纯点击)时展开
@@ -1261,23 +1253,63 @@ function keysToContentStarts(doc: PMNode, keys: string[]): Set<number> {
  * 旧实现把 deleteFrom 无条件推到 header 起点,导致"只选中 `...` 也删掉
  * 前面标题"的 bug。
  */
-export function foldDeleteCommand(
-  state: EditorState,
-  dispatch?: (tr: Transaction) => void,
-): boolean {
+function stripFoldPlaceholdersFromFragment(fragment: Fragment): Fragment {
+  let changed = false
+  const children: PMNode[] = []
+  fragment.forEach((child) => {
+    if (child.type.name === 'fold_placeholder') {
+      changed = true
+      return
+    }
+    if (child.childCount > 0) {
+      const nextContent = stripFoldPlaceholdersFromFragment(child.content)
+      if (nextContent !== child.content) {
+        changed = true
+        children.push(child.copy(nextContent))
+        return
+      }
+    }
+    children.push(child)
+  })
+  return changed ? Fragment.fromArray(children) : fragment
+}
+
+function stripFoldPlaceholders(slice: Slice): Slice {
+  const next = stripFoldPlaceholdersFromFragment(slice.content)
+  return next === slice.content ? slice : new Slice(next, slice.openStart, slice.openEnd)
+}
+
+interface FoldSelectionRange {
+  copyFrom: number
+  copyTo: number
+  deleteFrom: number
+  deleteTo: number
+  toRemove: number[]
+}
+
+/**
+ * 计算选区覆盖 fold_placeholder 时的扩展范围,供删除 / 复制 / 剪切共用:
+ *  - 选区覆盖 header + `...` (sel.from < nodePos):整块扩展到 header 起点 ~ 折叠区段末尾
+ *  - 选区仅覆盖 `...` (sel.from >= nodePos):复制仅取折叠区段 [range[0], range[1]),
+ *    避免产出空 header 壳;删除从 nodePos 开始以同步清理 `...` 占位符并保留 header。
+ */
+function computeFoldSelectionRange(state: EditorState): FoldSelectionRange | null {
   const s = foldKey.getState(state)
-  if (!s || s.collapsedSet.size === 0) return false
+  if (!s || s.collapsedSet.size === 0) return null
   const sel = state.selection
-  if (sel.empty) return false
+  if (sel.empty) return null
 
   const doc = state.doc
   let deleteFrom = sel.from
-  let deleteEnd = sel.to
+  let deleteTo = sel.to
+  let copyFrom = sel.from
+  let copyTo = sel.to
   const toRemove: number[] = []
+  let firstPhPos = -1
+  let firstPhRangeStart = -1
 
   doc.nodesBetween(sel.from, sel.to, (node, nodePos) => {
     if (node.type.name !== 'fold_placeholder') return
-    // 找到 fold_placeholder 的父 foldable 节点
     const $pos = doc.resolve(nodePos)
     for (let depth = $pos.depth; depth > 0; depth--) {
       const ancestor = $pos.node(depth)
@@ -1285,16 +1317,22 @@ export function foldDeleteCommand(
         const contentStart = $pos.start(depth)
         const range = computeFoldRange(ancestor, contentStart, doc)
         if (range) {
-          const headerStart = contentStart - 1
-          // placeholder 紧贴 header 末尾(nodePos = range[0]-1)。区分两种删除意图:
-          //  - sel.from < nodePos:选区从 header 文本就开始(覆盖 header)
-          //    → 连同 header 一起删,deleteFrom 推到 header 起点。
-          //  - sel.from >= nodePos:选区仅覆盖 `...`(或其后隐藏内容)
-          //    → 只删占位符 + 折叠内容,**保留 header**(deleteFrom 不越过 nodePos)。
-          if (sel.from < nodePos) {
-            if (headerStart < deleteFrom) deleteFrom = headerStart
+          if (firstPhPos < 0) {
+            firstPhPos = nodePos
+            firstPhRangeStart = range[0]
           }
-          if (range[1] > deleteEnd) deleteEnd = range[1]
+          const headerStart = contentStart - 1
+          const coversHeader = sel.from < nodePos
+          // list_item 整块包含尾闭合 token (range[1] = listItemEnd = contentEnd,+1 即节点外沿)
+          const blockEnd = (coversHeader && ancestor.type.name === 'list_item')
+            ? range[1] + 1
+            : range[1]
+          if (coversHeader) {
+            if (headerStart < deleteFrom) deleteFrom = headerStart
+            if (headerStart < copyFrom) copyFrom = headerStart
+          }
+          if (blockEnd > deleteTo) deleteTo = blockEnd
+          if (blockEnd > copyTo) copyTo = blockEnd
           if (!toRemove.includes(contentStart)) toRemove.push(contentStart)
         }
         break
@@ -1302,10 +1340,58 @@ export function foldDeleteCommand(
     }
   })
 
-  if (toRemove.length === 0) return false
+  if (toRemove.length === 0) return null
+
+  if (firstPhPos >= 0 && sel.from >= firstPhPos && copyFrom === sel.from && sel.from < firstPhRangeStart) {
+    copyFrom = firstPhRangeStart
+  }
+
+  return { copyFrom, copyTo, deleteFrom, deleteTo, toRemove }
+}
+
+/**
+ * 拦截覆盖 fold_placeholder 的 copy / cut 事件,将折叠内容连同写入剪贴板
+ * (cut 时同步删除扩展范围并清理折叠点),与 foldDeleteCommand 语义一致。
+ */
+function handleFoldClipboard(
+  view: EditorView,
+  event: ClipboardEvent,
+  isCut: boolean,
+): boolean {
+  if (isCut && !view.editable) return false
+  if (!event.clipboardData) return false
+  const range = computeFoldSelectionRange(view.state)
+  if (!range) return false
+
+  // serializeForClipboard 内部会经过 transformCopied 剥除所有 fold_placeholder
+  const slice = view.state.doc.slice(range.copyFrom, range.copyTo)
+  const { dom, text } = view.serializeForClipboard(slice)
+  event.preventDefault()
+  event.clipboardData.clearData()
+  event.clipboardData.setData('text/html', dom.innerHTML)
+  event.clipboardData.setData('text/plain', text)
+
+  if (isCut) {
+    view.dispatch(
+      view.state.tr
+        .delete(range.deleteFrom, range.deleteTo)
+        .setMeta(foldKey, { remove: range.toRemove })
+        .setMeta('uiEvent', 'cut')
+        .scrollIntoView(),
+    )
+  }
+  return true
+}
+
+export function foldDeleteCommand(
+  state: EditorState,
+  dispatch?: (tr: Transaction) => void,
+): boolean {
+  const range = computeFoldSelectionRange(state)
+  if (!range) return false
 
   if (dispatch) {
-    dispatch(state.tr.delete(deleteFrom, deleteEnd).setMeta(foldKey, { remove: toRemove }))
+    dispatch(state.tr.delete(range.deleteFrom, range.deleteTo).setMeta(foldKey, { remove: range.toRemove }))
   }
   return true
 }

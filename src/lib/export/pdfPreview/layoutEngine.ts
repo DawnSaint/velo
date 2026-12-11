@@ -504,6 +504,10 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
           blocks.push({ kind: 'toc' }); break
         }
         const kids = node.children ?? []
+        if (kids.length === 1 && kids[0].type === 'html'
+          && /^<br\s*\/?>$/i.test(String(kids[0].value ?? '').trim())) {
+          blocks.push({ kind: 'para', runs: [] }); break
+        }
         if (kids.length === 1 && kids[0].type === 'image') {
           const id = fb.byNode.get(kids[0] as object)
           if (id) { blocks.push({ kind: 'fragment', fragId: id, fragMode: 'image' }); break }
@@ -553,6 +557,12 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
       case 'thematicBreak': blocks.push({ kind: 'hr' }); break
       case 'html': {
         const raw = String(node.value ?? '').trim()
+        // remarkPreserveEmptyLine 在多空行处注入独立 `<br />` 占位（主编辑器转为空 <p>），
+        // 保留为空段落以对齐主编辑器的垂直留白；不能落入 parseNativeHtmlDoc 被 trim 丢弃。
+        if (/^<br\s*\/?>$/i.test(raw)) {
+          blocks.push({ kind: 'para', runs: [] })
+          break
+        }
         if (/^<details\b/i.test(raw)) {
           const sumMatch = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(raw)
           const summary = stripTags(sumMatch ? sumMatch[1] : raw).trim() || 'Details'
@@ -1263,7 +1273,12 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
 
       case 'para': {
         const pAlign = b.textAlign ?? 'left'
-        for (const l of wrap(b.runs ?? [], contentW, body)) {
+        const lines = wrap(b.runs ?? [], contentW, body)
+        if (!lines.length) {
+          p.y += lineH
+          break
+        }
+        for (const l of lines) {
           const lx = pAlign === 'center' ? x0 + (contentW - l.w) / 2
             : pAlign === 'right' ? x0 + contentW - l.w
             : x0
