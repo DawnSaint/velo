@@ -110,7 +110,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 
 ### 插件与事务
 
-- **语法实时转换走 `appendTransaction` + dirty-range**（`plugins/syntaxAutoFormat.ts`），不走 InputRule 末尾匹配：从 `tr.mapping.maps` 提 dirty range，只扫被波及的 textblock；黑名单容器（code_block / html_block / math_block）整段不钻；与源码 session 重叠的范围退避。新增语法 = 写一个 `syntax/{block,inline}/*.ts` + `syntax/index.ts` 注册一行。
+- **语法实时转换走 `appendTransaction` + dirty-range**（`plugins/syntaxAutoFormat.ts`），不走 InputRule 末尾匹配：从 `tr.mapping.maps` 提 dirty range，只扫被波及的 textblock；黑名单容器（code_block / html_block / math_block）整段不钻；与源码 session 重叠的范围退避；`tryBlockSyntaxes` 额外跳过 `table_cell` / `table_header`（仅允许 `paragraph`，否则 `replaceRangeWith` 会把列表等块节点提升到顶层撕裂表格）以及段首匹配前缀带行内 mark 的情况（防已解析的 `**1. 标题**` 等粘贴后被二次误转块级语法），行内语法仍对单元格放行。新增语法 = 写一个 `syntax/{block,inline}/*.ts` + `syntax/index.ts` 注册一行。
 - **mark session 触发用 appendTransaction 而非 handleClick**：仅 batch 含 `selectionChanged && !docChanged` 的 tr 才进，键入 tr 不触发，保住 Ctrl+B 连续输入。commit 不调 `setSelection`，靠 `tr.mapping` 把光标重映射到还原 mark 之外（否则会立即重进 session）。
 - **`toMarkdown` 转义污染**：session 活跃期间 `toMarkdown` 会把源码里的 `![` / `[` / `(` / `<` 转义，与渲染态序列化不同 → 误判 dirty。`getSourceEditRanges` 在 onChange 用占位符绕开；`SKIP_CONTENT_EMIT` 只用于瞬时视图切换事务，commit / Escape 必须回写。
 - **折叠是纯视觉、不改 doc**：折叠点（contentStart）写入 plugin state 的 `Set<number>`，`tr.mapping.map(pos, -1)` 跟住 doc 变化；区段挂 `velo-folded` → `display:none`，round-trip 不受污染。持久化走 stable key（`makeStableKey`），恢复用 `initCollapsedKeys` meta。

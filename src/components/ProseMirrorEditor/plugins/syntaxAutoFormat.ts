@@ -168,6 +168,15 @@ function rangesIntersect(a: { from: number, to: number }, b: { from: number, to:
 //  Block detector
 // ============================================================
 
+function isInsideTableCell(doc: PMNode, pos: number): boolean {
+  const $pos = doc.resolve(pos)
+  for (let d = $pos.depth - 1; d > 0; d--) {
+    const role = $pos.node(d).type.spec.tableRole
+    if (role === 'cell' || role === 'header_cell') return true
+  }
+  return false
+}
+
 /**
  * 在段首尝试所有 block syntaxes,命中第一个就退出。
  * 注意:tr 在前面的 inline / block 转换中可能已经累加了 step,所以 blockStart
@@ -181,12 +190,25 @@ function tryBlockSyntaxes(
   const mappedStart = tr.mapping.map(block.start)
   const mappedEnd = tr.mapping.map(block.end)
   if (mappedStart >= mappedEnd) return false
+  // table_cell / table_header 仅允许 paragraph（cellContent: 'paragraph'），
+  // 若在此触发块级语法（如 `1. ` / `- ` / `> ` / `--- `），replaceRangeWith 会把
+  // 新节点提升出表格到 doc 顶层，将表格撕裂为多张残表；行内语法仍放行。
+  if (isInsideTableCell(tr.doc, mappedStart)) return false
   // 取段落纯文本视图(带 escape mark 的字符用 \uE000 掩码，防 `\# ` / `\> ` 触发块级语法)
   const text = buildBlockText(tr.doc, mappedStart, mappedEnd, true)
   for (const syntax of syntaxes) {
     syntax.pattern.lastIndex = 0
     const match = syntax.pattern.exec(text)
     if (!match || match.index !== 0) continue
+    // 段首语法标记若带行内 mark（如已解析的 `**1. 标题**` 或 `` `# foo` ``），
+    // 不应再被当成裸块级语法前缀二次转换。
+    let prefixHasMark = false
+    tr.doc.nodesBetween(mappedStart, mappedStart + match[0].length, (n) => {
+      if (prefixHasMark) return false
+      if (n.isText && n.marks.length > 0) prefixHasMark = true
+      return !prefixHasMark
+    })
+    if (prefixHasMark) continue
     const before = tr.steps.length
     const ok = syntax.apply(tr, {
       schema: tr.doc.type.schema,

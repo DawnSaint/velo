@@ -35,6 +35,9 @@ jobs:
       - name: Console lint
         run: npm run lint:console
 
+      - name: Sass lint
+        run: npm run lint:sass
+
       - name: Design tokens lint
         run: npm run lint:design-tokens
 

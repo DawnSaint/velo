@@ -278,7 +278,7 @@ function attachVeloScroll(el: HTMLElement): void {
   schedule()
 }
 
-function detachVeloScroll(el: HTMLElement): void {
+function detachVeloScroll(el: HTMLElement, options?: { keepHiddenClass?: boolean }): void {
   const s = states.get(el)
   if (!s) return
   el.removeEventListener('scroll', s.onScroll)
@@ -295,7 +295,9 @@ function detachVeloScroll(el: HTMLElement): void {
   s.mo?.disconnect()
   s.cancelRaf()
   s.thumb.remove()
-  el.classList.remove('velo-scroll')
+  if (!options?.keepHiddenClass) {
+    el.classList.remove('velo-scroll')
+  }
   states.delete(el)
 }
 
@@ -316,7 +318,9 @@ export const vVeloScroll: Directive<HTMLElement, boolean | undefined> = {
       setVeloScrollKeepVisible(el, Boolean(binding.value))
     }
   },
-  unmounted: (el) => detachVeloScroll(el),
+  // Vue 3 在父级 <Transition> 退场动画开始时就会先 unmount 子节点，此时 DOM 仍在页面上淡出；
+  // 保留 .velo-scroll 防止原生滚动条在退场瞬间闪出并把内容向左挤偏，节点随退场结束整体移除。
+  unmounted: (el) => detachVeloScroll(el, { keepHiddenClass: true }),
 }
 
 export { attachVeloScroll, detachVeloScroll }

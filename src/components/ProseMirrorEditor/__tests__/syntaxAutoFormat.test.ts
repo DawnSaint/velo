@@ -9,10 +9,12 @@
 
 import { describe, expect, it, beforeAll } from 'vitest'
 import { EditorState, NodeSelection, TextSelection } from 'prosemirror-state'
+import { Slice } from 'prosemirror-model'
 import { EditorView } from 'prosemirror-view'
 import { baseKeymap } from 'prosemirror-commands'
 import { keymap } from 'prosemirror-keymap'
 import { schema } from '../editor/schema'
+import { fromMarkdown } from '../editor/markdownIO'
 import { linkClickPlugin } from '../plugins/linkClick'
 import { createImageEditPlugin, triggerImageEdit } from '../image/imageEditPlugin'
 import { imageKeymapPlugin } from '../image/imageKeymap'
@@ -1188,6 +1190,99 @@ describe('syntaxAutoFormat: 闭合后继续输入不继承 mark', () => {
     const box = Array.from({ length: para.childCount }, (_, i) => para.child(i))
       .find(c => c.text === 'box')
     expect(box?.marks.some(m => m.type.name === 'strong')).toBe(true)
+    cleanup()
+  })
+})
+
+describe('回归: 表格单元格与带 mark 段首不触发块级语法', () => {
+  it('粘贴含 "**1. 本地模型**" 等有序列表前缀的 Markdown 表格保持单张完整表格', () => {
+    const md = [
+      '| 路线 | 研发与包体积成本 | 长期维护负担 | 适合解决什么问题 |',
+      '| :--- | :--- | :--- | :--- |',
+      '| **1. 本地模型**（如本地 OCR/本地 LLM） | **极高**（二进制膨胀、跨平台编译地狱） | **极高** | 离线隐私极端场景（**建议坚决不做**） |',
+      '| **2. 克制的 BYOK**（仅支持 OpenAI 兼容接口） | **很低**（零 SDK 依赖，原生 `fetch` + SSE 流式解析，约 300~500 行 TS，包体积 +0KB） | **中低**（主要是调优少数几个固定场景的 Prompt 和交互态） | **文档内即时微操**：选中一段话转表格/Mermaid、局部润色、单条批注就地改写 |',
+      '| **3. 拥抱外部 Agent**（像 Obsidian 开放 CLI / MCP） | **低~中**（Tauri Rust 端开个本地 IPC/HTTP 或薄 CLI 暴露状态） | **极低**（不操心模型迭代、Token 计费、多文件 RAG 上下文） | **重度任务**：跨多篇 PRD/架构文档重构、读代码写文档、全文审校 |',
+    ].join('\n')
+
+    const { view, cleanup } = mountView()
+    const parsed = fromMarkdown(md, schema)
+    view.dispatch(view.state.tr.replaceSelection(new Slice(parsed.content, 0, 0)))
+
+    const tables: string[] = []
+    let orderedListCount = 0
+    view.state.doc.forEach((child) => {
+      if (child.type.name === 'table') tables.push(`${child.childCount}`)
+      if (child.type.name === 'ordered_list') orderedListCount++
+    })
+
+    expect(tables).toEqual(['4'])
+    expect(orderedListCount).toBe(0)
+    const table = view.state.doc.firstChild!
+    expect(table.type.name).toBe('table')
+    expect(table.child(0).type.name).toBe('table_header_row')
+    expect(table.child(1).child(0).textContent).toBe('1. 本地模型（如本地 OCR/本地 LLM）')
+    expect(table.child(2).child(0).textContent).toBe('2. 克制的 BYOK（仅支持 OpenAI 兼容接口）')
+    expect(table.child(3).child(0).textContent).toBe('3. 拥抱外部 Agent（像 Obsidian 开放 CLI / MCP）')
+    cleanup()
+  })
+
+  it('在 table_cell 内键入块级前缀（1. / - / > / # / --- ）不撕裂表格且保留文本，行内语法仍生效', () => {
+    const table = schema.nodes.table.create(null, [
+      schema.nodes.table_header_row.create(null, [
+        schema.nodes.table_header.create(null, schema.nodes.paragraph.create(null, schema.text('H'))),
+      ]),
+      schema.nodes.table_row.create(null, [
+        schema.nodes.table_cell.create(null, schema.nodes.paragraph.create()),
+      ]),
+    ])
+    const doc = schema.node('doc', null, [table])
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const view = new EditorView(host, {
+      state: EditorState.create({ schema, doc, plugins: [syntaxAutoFormatPlugin] }),
+    })
+
+    let cellParaStart = -1
+    view.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'table_cell') {
+        cellParaStart = pos + 2
+        return false
+      }
+      return true
+    })
+    expect(cellParaStart).toBeGreaterThan(0)
+
+    for (const prefix of ['1. item', '- item', '> quote', '# title', '--- ']) {
+      const cell = view.state.doc.firstChild!.child(1).child(0)
+      const from = cellParaStart
+      const to = cellParaStart + cell.firstChild!.content.size
+      view.dispatch(view.state.tr.insertText(prefix, from, to))
+      expect(view.state.doc.childCount).toBe(1)
+      expect(view.state.doc.firstChild!.type.name).toBe('table')
+      expect(view.state.doc.firstChild!.child(1).child(0).textContent).toBe(prefix)
+    }
+
+    // 行内语法在单元格内仍应正常转换
+    const cell = view.state.doc.firstChild!.child(1).child(0)
+    const to = cellParaStart + cell.firstChild!.content.size
+    view.dispatch(view.state.tr.insertText('**加粗**', cellParaStart, to))
+    const cellPara = view.state.doc.firstChild!.child(1).child(0).firstChild!
+    expect(cellPara.textContent).toBe('加粗')
+    expect(cellPara.firstChild!.marks.some(m => m.type.name === 'strong')).toBe(true)
+
+    view.destroy()
+    host.remove()
+  })
+
+  it('普通段落粘贴 "**1. 标题**" 不被二次转为 ordered_list', () => {
+    const { view, cleanup } = mountView()
+    const parsed = fromMarkdown('**1. 标题**正文', schema)
+    view.dispatch(view.state.tr.replaceSelection(new Slice(parsed.content, 0, 0)))
+
+    expect(view.state.doc.childCount).toBe(1)
+    expect(view.state.doc.firstChild!.type.name).toBe('paragraph')
+    expect(view.state.doc.firstChild!.textContent).toBe('1. 标题正文')
+    expect(view.state.doc.firstChild!.firstChild!.marks.some(m => m.type.name === 'strong')).toBe(true)
     cleanup()
   })
 })

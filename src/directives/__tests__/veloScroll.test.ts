@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { attachVeloScroll, detachVeloScroll } from '../veloScroll'
+import { attachVeloScroll, detachVeloScroll, vVeloScroll } from '../veloScroll'
 
 function makeTransitionEvent(type: 'transitionrun' | 'transitionend' | 'transitioncancel', propertyName: string): Event {
   const ev = new Event(type, { bubbles: true })
@@ -130,5 +130,19 @@ describe('veloScroll', () => {
     expect(Math.round(top + height)).toBe(491)
 
     detachVeloScroll(el)
+  })
+
+  it('keeps .velo-scroll class on directive unmount so leaving transitions do not flash native scrollbars', () => {
+    const { el } = setupScrollableDom(248)
+    const mounted = typeof vVeloScroll === 'object' ? vVeloScroll.mounted : undefined
+    const unmounted = typeof vVeloScroll === 'object' ? vVeloScroll.unmounted : undefined
+
+    mounted?.(el, { value: undefined } as never, null as never, null as never)
+    expect(el.classList.contains('velo-scroll')).toBe(true)
+    expect(el.querySelector('.velo-scroll-thumb')).not.toBeNull()
+
+    unmounted?.(el, { value: undefined } as never, null as never, null as never)
+    expect(el.querySelector('.velo-scroll-thumb')).toBeNull()
+    expect(el.classList.contains('velo-scroll')).toBe(true)
   })
 })

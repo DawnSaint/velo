@@ -3,9 +3,14 @@
 > 重大架构取舍的 ADR（Architecture Decision Records）。
 >
 > **维护规范**:
-> - 走 Context / Decision / Consequences 三段（精简版 MADR）
-> - 编号 `ADR-YYYYMMDD-NNN`，按写入顺序递增。改 ADR（修正事实 / 补充后果）直接在原条目改，不要新开条目覆盖
-> - 每个 ADR 控制在 5-12 行。Consequences 超过 3 条实现细节的，移到对应 `architecture/*.md`，只保留架构级后果
+> - **更新时机**：版本发布时整批追加（与 ROADMAP 清理、RELEASE_NOTES 更新同步），不要日常零散追加
+> - **入库条件（四项缺一不可）**：
+>   1. 候选方案 ≥ 2 个（无方案对比的不进）
+>   2. 选择对未来 1+ 个版本有持续影响
+>   3. 踩坑点非显然（普通 bug fix、单纯配置 / 版本号变更不进）
+>   4. 只保留**为什么选这条路**，具体实现细节归 `docs/architecture/*.md`；若 Context + Decision 两句话就能说清则不需要 ADR
+> - 走 Context / Decision / Consequences 三段（精简版 MADR），每个 ADR 控制在 5-12 行；Consequences 超过 3 条实现细节的移到对应 `architecture/*.md`
+> - 编号 `ADR-YYYYMMDD-NNN`，按写入顺序递增；修正事实 / 补充后果直接在原条目改，已被后续 ADR 覆盖的旧方案直接删除
 > - 如果 ADR 里出现函数名、DOM 事件名、CSS class 名、配置字段名，几乎一定写得太细了——这些归 architecture docs
 
 ---
@@ -20,53 +25,14 @@
 - **Decision**: 单 `appendTransaction`，从 `tr.mapping.maps` 提 dirty range → 扩展到 textblock → 对每段跑 block 段首检测 + inline g 正则检测。黑名单（`code_block` / `mermaid` / `math_block` / `linkClickPluginKey.session`）由框架统一过滤。
 - **Consequences**: 敲一字符 = 扫一段；新增语法 = 写一个文件 + 注册一行。`InputRule` 仅保留纯文本→纯文本快速路径。
 
----
 
-## v0.4.3 — 代码块升级
 
-### ADR-20260616-001: shiki 走 `codeToTokensWithThemes` + CSS cascade
-
-- **Context**: highlight.js 不支持 token 级主题切换；shiki `createCssVariablesTheme` 与 VS Code 真实主题有色差。
-- **Decision**: `codeToTokensWithThemes(code, { themes: { light, dark } })` → 每个 token span 写 `--shiki-light/dark` 局部 CSS 变量，`<html class="dark">` CSS cascade 翻面（零重渲）。切主题需 rebuild（hex 变了），与 darkMode toggle **正交**。
-- **Consequences**: shiki 66 个主题可选，启动只装当前 2 个。
-
-### ADR-20260616-004: dev web 端 Tauri API 统一 `isTauri()` 守门
+### ADR-20260616-002: dev web 端 Tauri API 统一 `isTauri()` 守门
 
 - **Context**: `npm run dev` 调 Tauri API 同步 throw，单行 throw 让 onMounted async 链整条 reject → 后续 watch 挂不上 → 切代码主题失灵。
 - **Decision**: 顶层 `const tauri = isTauri()` 同步算一次；fire-and-forget 异步走 `if (tauri)` 守门；onMounted await 链路整段包裹。persistence 模块加 `tauriOnly()`：web 端 load=null / save=noop。
 - **Consequences**: 业务代码不再担心 web dev 端 Tauri API throw 阻断渲染链路。
 
----
-
-## v0.4.4 — 快捷键
-
-### ADR-20260618-002: 快捷键走 declarative registry
-
-- **Context**: 旧方案 keymap 散落各处、命令与键位耦合、无法枚举当前键位。
-- **Decision**: `editor/shortcuts/registry.ts` 单例 + `registerShortcut({ key, command, label, group })` API，命令与键位解耦。`EditorInner.vue` 仅 `import` 触发注册 + `buildShortcutKeymap()` 进 allPlugins。
-- **Consequences**: 新加/改键位不碰 `EditorInner.vue`；`getShortcuts()` 一处可见所有键位。
-
----
-
-## v0.4.6 — mermaid 重构 + 源代码模式 (CodeMirror 6)
-
-### ADR-20260620-001: mermaid 迁移到 `code_block { language: 'mermaid' }`
-
-- **Context**: 旧 `mermaid` 节点（独立 schema + textarea 编辑器）与 shiki 代码块管线是两条平行宇宙：编辑器输入 ```mermaid + Enter 产生的 `code_block` 永不渲染 SVG。A（修旧路径）已经是坏的，B（改走 code_block + SVG widget）已实现一半。
-- **Decision**: 选 B。废弃 mermaid 节点，```mermaid 走 code_block 管线，由 `Decoration.widget` 扫 code_block 渲染 SVG + 自管 toolbar。
-- **Consequences**: shiki mermaid 语法高亮白送；复制/查找替换/Backspace 行为与普通代码块统一；不再 atom（选区从"整块选中"变为"逐字符编辑"）。
-
-### ADR-20260621-001: 源代码模式从 pre+textarea overlay 换成 CodeMirror 6
-
-- **Context**: 旧 textarea overlay 需手搓行号、折行像素测量、无语法高亮。CM6 的 `lineNumbers()` + `lineWrapping` 免费覆盖，且 shiki 高亮可跨模式复用。
-- **Decision**: `SourceModeEditor.vue` 独立 CM6 `EditorView`，与 PM 经 `v-if` 互斥挂载。`documentStore.content` 仍是唯一数据源，CM6 `updateListener` → emit → store → 外部 `watch` 通过 `lastSelfEmitted` echo 哨兵跳过回写。
-- **Consequences**: 删旧 pre+textarea overlay + 像素测量层；源码模式获得 shiki 语法高亮（与 WYSIWYG 代码块同配色）。
-
-### ADR-20260621-002: 跨模式光标同步走 token 序列 + LCS 对齐
-
-- **Context**: `toggleSourceMode()` → `v-if` 互换编辑器，光标/滚动丢失。整窗 `indexOf` 子串匹配会被 CM6 侧多余的 URL/表格分隔 token 卡住。
-- **Decision**: 两边 token 化（剥 markdown 标记，`|` 入集防粘），LCS 映射光标 token 到对端位置。`watch(sourceMode, cb, { flush: 'pre' })` 在卸载前抓锚点，`nextTick` 后应用。
-- **Consequences**: 最佳努力语义，空文档/LCS 矩阵过大时退线性匹配。单点 watch 覆盖全部切模式入口。
 
 ### ADR-20260621-003: 查找替换走 PM/CM6 双后端抽象 + 意图上提
 
@@ -136,16 +102,6 @@
 
 ---
 
-## v0.5.6 — 多窗口
-
-### ADR-20260626-004: 多窗口采用同进程多 WebView window
-
-- **Context**: A 同进程多 WebView vs B 单窗口多标签 vs C 多进程实例。B 需要拆 `documentStore` 为多文档集合、重做 dirty close/文件树联动/标签持久化，范围远超需求；C 在文件关联/appData 写入/系统资源占用上更难控。
-- **Decision**: 选 A。保留 single-instance 插件，二次启动在现有进程创建新 `velo-window-{n}` app window。主窗口 label 显式为 `main`，capability 授权 `main` + `velo-window-*`。
-- **Consequences**: `documentStore`/`workspaceStore` 自然成为 per-window runtime 状态。workspace 保存改为 active root patch merge 防跨窗口覆盖；草稿 ID 带 window label scope。
-
----
-
 ## v0.5.10 — 源码编辑态
 
 ### ADR-20260702-001: 编辑器框架维持 ProseMirror
@@ -166,15 +122,6 @@
 
 ---
 
-## v0.6.2 — 统一命令面板
-
-### ADR-20260706-002: Ctrl+P / Ctrl+Shift+P 合并为前缀分发单一面板
-
-- **Context**: v0.5.7 起 Ctrl+P（查文件）与 Ctrl+Shift+P（命令）是两个独立浮层。VSCode / Sublime / Obsidian 都用一个输入框 + 首字符前缀分发模式。A 保持两个独立面板 vs B 合并为前缀分发单一面板 vs C 单一面板但用顶部 tab 按钮切模式。
-- **Decision**: 选 B。一个输入框，首字符决定模式（无前缀=文件、`>`=命令、`@`=符号、`:`=行号），剥前缀后喂给各模式自己的过滤函数；Ctrl+P / Ctrl+Shift+P 打开同一面板，仅预填前缀不同。
-- **Consequences**: 新模式只需加一个前缀字符 + 一条分发分支，无需新浮层；`@` / `:` 等新模式靠前缀介绍行天然可发现。代价是首字符被前缀占用（文件名以 `>` / `@` / `:` 开头极少，可接受）；`#` workspace-symbol 同架构接入，本版暂缓。
-
----
 
 ## v0.7.0 — 收尾 per-user 安装体验
 
@@ -236,13 +183,7 @@
 - **Decision**: 选 B。`pendingPmDoc` 字段让 `fromMarkdown` 结果跨组件共享，消除第二次 parse（3→2 次）；> 2000 行跳过 `toMarkdown(fromMarkdown(c))` 规范化（2→1 次，非 canonical 文件 dirty 不归零——可接受边缘）；> 2000 行延迟 `fromMarkdown` 到双 rAF 后执行，先 paint loading 遮罩再阻塞；`foldDecoration` 的 `collectFoldableKeys` 延迟到 fold dispatch 时。
 - **Consequences**: 大文档打开 markdownIO 3→1 次；loading 遮罩让用户立即看到反馈而非冻结。canonical skip 的代价（CRLF/多余空行文件 type+delete dirty 不归零）是可接受的边缘问题，`checkExternalChange` 的 canonical fallback 不受影响。后续 C1 Worker 在此基础上进一步将剩余 1 次 parse 移出主线程。
 
-## v0.7.9 — Emoji 短码 + 应用自动更新
 
-### ADR-20260808-001: 应用自动更新走 Tauri Updater plugin + Ed25519 自签名
-
-- **Context**: 桌面应用需要自动更新通道让用户及时获取新版本。候选:A Tauri Updater plugin(内置,支持签名验证 + NSIS 静默安装 + relaunch);B 手动检查 GitHub Release API + 下载提示(无需签名,但无安装自动化 + 无完整性校验);C 第三方更新框架(electron-updater 等,不适用 Tauri)。
-- **Decision**: 选 A。Tauri 2 Updater plugin(`tauri-plugin-updater`) + Process plugin(`tauri-plugin-process`,relaunch 用)。签名密钥用 Ed25519 自签名(`tauri signer generate`),免费;私钥存 CI GitHub Secret,公钥写 `tauri.conf.json`。CI 中 `tauri-action` 自动签名更新包 + 生成 `latest.json` 上传到 Release,`updaterJsonPreferNsis: true` 让 Windows 走 NSIS。前端走 `useUpdater` composable:启动后 10s 静默检查,有更新走 Toast 提示用户去设置页手动下载(不自动下载,避免打断编辑);设置页提供「检查更新」按钮 + 下载进度条 + 一键安装重启。网络错误在静默模式下静默处理(中国大陆直连 GitHub 不稳定),15s 超时快速失败。
-- **Consequences**: 免费获得完整的自动更新通道(签名验证 + 静默安装 + 重启),发版流程零额外手动步骤(CI 自动签名 + 生成 latest.json)。Ed25519 签名与 Windows 代码签名证书是两回事——updater 不依赖后者,代码签名证书消除 SmartScreen 警告需另购(见 ROADMAP `#code-signing`)。网络不可达时静默降级,不影响正常使用。
 
 ---
 
@@ -268,13 +209,8 @@
 
 ## v0.7.10 — 工程门禁 + 插件解析器
 
-### ADR-20260813-001: 依赖分层约束走 dependency-cruiser
 
-- **Context**: Velo 已增长到 10 store / 27+ 插件文件 / 82+ 测试文件，无分层约束迟早出循环依赖（已踩 useProseMirror ↔ viewportPlugin 循环引用）。候选:A eslint-plugin-import（模式匹配有限，无法做拓扑分析）；B dependency-cruiser（专为依赖图分析设计，支持自定义规则 + 拓扑排序）；C 纯人工 review（不可持续）。
-- **Decision**: 选 B。`.dependency-cruiser.cjs` 定义 5 条规则（no-circular / leaf-no-upper / stores-no-ui / tauri-no-upper / no-orphans），分层覆盖 `src/lib`(L0 纯叶) ← `src/tauri`(L1) ← `src/stores`(L2) ← `src/components`/`composables`/`directives`/`utils`(L3)。白名单 4 项豁免（htmlRenderer/shikiHtml 复用编辑器 remark 插件链、document/editor store 依赖 markdownIO/schema），每项带 TODO 注释重构方向。
-- **Consequences**: 所有新代码必须遵守分层边界，循环依赖在 CI 阶段被拦截。白名单项是已知技术债，后续重构时逐项消除。
-
-### ADR-20260813-002: 插件加载顺序从隐式数组改为规范列表 + 解析器校验
+### ADR-20260813-001: 插件加载顺序从隐式数组改为规范列表 + 解析器校验
 
 - **Context**: `allPlugins` 数组顺序是隐式契约——"数组位置即加载顺序"，27+ 插件下越来越脆：增删插件时依赖关系（如 tableEditing 需在 columnResizing 之后）无校验，数组物理顺序与逻辑顺序耦合。候选:A 保持数组顺序（无校验，漂移无感知）；B 显式声明（PluginEntry 含 id + requires）+ 规范列表 + 解析器校验；C 自动发现（扫目录推断依赖，太隐式难调试）。
 - **Decision**: 选 B。`plugins/order.ts`（CANONICAL_PLUGIN_ORDER 规范列表，按功能分组注释）是加载顺序唯一真相源。`resolvePlugins` 做 4 道校验（重复 id / 集合相等 / requires 存在 / requires 满足）后按 canonical index 排序。`EditorInner.vue` 的 `pluginEntries` 物理顺序无关，仅供代码组织。
@@ -366,7 +302,7 @@
 
 ---
 
-## 未发版 — 工作区索引选型（#workspace-index 未实现）
+## v0.7.16 — 工作区索引选型（#workspace-index 未实现）
 
 ### ADR-20261113-001: 索引层 extractor 选 pulldown-cmark + rayon 下沉 Rust，不选 markdown-rs
 
@@ -444,17 +380,8 @@
 
 - **Context**: PDF 预览（ADR-20261119-001 的纯 TS 链路）只能读打包的 Noto Sans SC 和 JetBrains Mono，不跟随用户的字体设置，`①②`、emoji 这类字符缺字后只能降级显示。根因是前端读不到系统字体（`queryLocalFonts` 只有 Chromium 有，还要用户授权），和 PDF 格式本身无关。候选：A 保留 TS 布局引擎，由 Rust 提供系统字体和平台缺字回退，彩色字形用 Type3 字体输出；B 用离屏 WebView 按编辑器 CSS 排版再从 DOM 实测位置（实测调参后重排慢 1~2 个数量级，1MB 文档要 0.5–2s，而且字体问题照样要靠 A 的方案解决）；C 在三个平台都补上原生打印，预览改用 pdf.js（没有即时预览，WebKit 不支持 `@page` 页边距盒，三个平台输出也各不相同）。A 内部还要定一处：Rust 把整个字体文件传给前端、由前端 wasm 做子集化和 shaping，还是 Rust 直接做完再传结果。
 - **Decision**: 选 A，子集化和 shaping 都放在 Rust 侧做。实测系统 CJK 字体有 18–70MB，TTC 里多个 face 共用同一张字形表，只拆出单个 face 体积几乎不变，所以跨 IPC 传整个字体不可行；Rust 侧子集化约 1ms，产物只有几十 KB。shaping 用 rustybuzz，和字体数据一起留在 Rust，前端不用再加载第二套 harfbuzz wasm。彩色 emoji 用 Type3 字体加 ToUnicode 映射，导出后仍可选中、搜索。
-- **Consequences**: PDF 字体跟随编辑器设置，不再缺字降级，彩色 emoji 和组合 emoji 都能正确显示，调参后重排仍是毫秒级纯计算。代价：同一份文档在不同机器上导出的 PDF 不再完全相同（编辑器本身也是这样）；Rust 产出的子集字体没有 cmap 表，不能给 `@font-face` 用，所以预览里的系统字体直接用本机 font-family 渲染，预览和导出不再用同一份字体数据；非 Tauri 环境退回打包字体加同形字替换；版式参数靠手工和编辑器 CSS 对齐，漂移风险还在（B 留作远期选项，目标是删掉这份手抄参数表）。WebView PrintToPdf 导出已于 v0.8.0 正式下线。（原调研文档已删，结论以本条为准）
+- **Consequences**: PDF 字体跟随编辑器设置，不再缺字降级，彩色 emoji 和组合 emoji 都能正确显示，调参后重排仍是毫秒级纯计算。代价：同一份文档在不同机器上导出的 PDF 不再完全相同（编辑器本身也是这样）；Rust 产出的子集字体没有 cmap 表，不能给 `@font-face` 用，所以预览里的系统字体直接用本机 font-family 渲染，预览和导出不再用同一份字体数据；非 Tauri 环境退回打包字体加同形字替换；版式参数靠手工和编辑器 CSS 对齐，漂移风险还在（B 留作远期选项，目标是删掉这份手抄参数表）。WebView PrintToPdf 导出已于 v0.8.0 正式下线。
 
----
-
-## v0.8.0 — Linux 发行基线
-
-### ADR-20261203-001: Linux 仅维护现代系统原生包，不引入老发行版（UOS V20）自包含兼容构建
-
-- **Context**: 在统信 UOS V20（1070，Debian 10 基座，内核 4.19）上直接安装 `.deb` 会先后撞上两道硬墙：① 缺少 `libwebkit2gtk-4.1-0`（源内仅有 `4.0` / 2.38.6）；② 宿主为 `glibc 2.28`（CI `ubuntu-22.04` 产物要求 `GLIBC_2.35`）。候选四条路线：A 自包含 AppImage（Arch 容器 + `sharun` + `uruntime` 打包完整 webkit/gtk/mesa/glibc）；B 玲珑 `.uab`（依赖社区测试源 `webkit2gtk-for-linyaps` runtime）；C fork 6 个 Rust crate 降级回 `webkit2gtk-4.0` + 关 `linux-body` 改走 Android 同款 `postMessage` IPC 回退通道；D 不兼容老系统，要求宿主具备 `libwebkit2gtk-4.1`（Ubuntu 22.04+ / UOS V25 1071+）。实测路线 A 可在 UOS V20 零终端跑通，但单包膨胀至 150 MB+（超过 Electron），违背 Velo 轻量定位，且新图形栈在老内核下易退回软件渲染；路线 B 依赖非官方测试源；路线 C 每次升 Tauri 需持续重打 patch。
-- **Decision**: 选 D。撤出 CI 中的 `linux-x64-portable` 构建与 `make-appimage.sh`，Linux 统一维持复用系统 WebKit 的轻量原生包。
-- **Consequences**: 保持打包体积与 CI 简洁，无 Tauri 依赖树 fork 维护债；代价是暂不支持 UOS V20 / 麒麟 V10 等老 glibc 发行版。若未来有政企强需求重启适配，三条可行降级方案的实测门槛与踩坑（`sharun`/`uruntime`、玲珑 `uab`、fork 回 4.0 + `postMessage` IPC）已沉淀在 `docs/architecture/tauri.md` 附录，可直接复用。（原调研文档已删，结论以本条为准）
 
 ---
 

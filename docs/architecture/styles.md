@@ -10,7 +10,8 @@
 
 ## 红线
 
-- **DOM 由谁创建决定样式写在哪**：Vue 模板 → Tailwind / scoped；PM 命令式 DOM → TS 设 class + SCSS 写规则；全局 → `index.scss` `@layer base`；导出 → `exportStyles.scss`。
+- **禁止新增 Sass（全面转向现代原生 CSS）**：严禁新建 `.scss` / `.sass` 文件；所有新建 `.vue` 组件严禁使用 `<style lang="scss">`，统一使用原生 `<style scoped>` 或 `<style>`；严禁新增 `$变量`、`@mixin`、`@include`、`@extend`、`@use`、`@forward`、`@import` 及 Sass 颜色函数（`darken()`、`lighten()`、`rgba($var, 0.2)` 等）。
+- **DOM 由谁创建决定样式写在哪**：Vue 模板 → Tailwind / scoped；PM 命令式 DOM → TS 设 class + 样式文件写规则；全局 → `index.scss` `@layer base`；导出 → `exportStyles.scss`。
 - **UI chrome 背景一律走海拔变量** `bg-[var(--surface-N)]`，不写 `bg-white dark:bg-[#xxx]` 硬编码；文字走 `--chrome-text-*`。
 - **不要定义"看起来可自定义但从未被注入"的变量**；不需要运行时切换的颜色直接写硬编码。
 - **海拔灰阶里不混强调色**：`--surface-*` 保持中性微冷，主题色只点交互 / 选中 / 标题。
@@ -73,7 +74,22 @@
 
 ### Vue scoped style
 
-14 个组件有 `<style scoped>`，其中 `TabBar.vue` / `FileTree.vue` 用 `lang="scss"`，其余纯 CSS。
+大部分带 `<style scoped>` 的组件已为纯 CSS，仅存量 `TabBar.vue` / `FileTree.vue` 仍保留 `lang="scss"`。
+
+### 现代原生 CSS 编写约束（Sass 出清规范）
+
+项目正在逐步出清 Sass，统一收敛到 **现代原生 CSS + CSS 变量（Design Tokens）**：
+
+- **变量与主题**：颜色、间距、圆角、阴影等视觉值使用原生 CSS 变量（`var(--...)`），禁止硬编码色值或魔法数字。
+- **颜色透明度与混色**：用原生 `color-mix()` 替代 Sass 颜色函数。
+  - 正确：`background: color-mix(in srgb, var(--md-primary-color) 15%, transparent);`
+  - 错误：`background: rgba($primary, 0.15);`
+- **原生嵌套（CSS Nesting）限制**：允许标准原生嵌套，但**禁止 Sass 风格的 BEM 字符串拼接**（原生 CSS 不支持）。
+  - 正确：`.card { & .card-header { ... } }` 或平铺 `.card-header { ... }`
+  - 错误：`.card { &-header { ... } }`
+- **编辑器 DOM 与层叠权重**：编写 ProseMirror / CodeMirror 相关的 `:deep()` 样式时保持选择器尽量扁平，避免多层嵌套引发原生 `:is()` 权重漂移。
+- **存量 `.scss` 只减不增**：在已有 `.scss` 或 `lang="scss"` 中做局部修改时，新增代码必须使用纯原生 CSS 语法；若修改的组件已无任何 Sass 专属语法，可顺手移除 `lang="scss"` 并验证浅色 / 暗黑主题表现。
+- **提交前校验**：涉及样式变动时执行 `npm run lint:sass` 与 `npm run lint:design-tokens`。
 
 ### TS 行内样式
 
@@ -115,7 +131,7 @@
 
 - **`velo-icon-btn`**（`_editor-base.scss`）：编辑器内纯图标按钮基类，已含 flex 居中、1.75em 尺寸、透明底、`svg { width/height: 1em }`、统一 transition。变体 `--danger`（hover 红）、`--hidden`（`opacity:0` + `visibility:hidden`，由父 hover / `.selected` 显现）。暗色 hover 浅灰底与 danger 暗色红都在公共类里，新增按钮**只写差异**（定位 / 尺寸 override / 显现机制）。
 - **`velo-kbd`**（`_context-menu.scss`）：快捷键提示，继承 UI 正文字体（非等宽）、`0.75rem` / 无底色 / `--chrome-text-secondary`，默认 `margin-left: 1.25rem`（配合 `flex:1` 的 label 右对齐），需要防压缩时加 `shrink-0`。用于 `TableContextMenu` / `FileMenuButton` / `QuickCommandPanel`。
-- **`.velo-scroll` 浮动滚动条**（`index.scss` layer 外 + `src/directives/veloScroll.ts`）：原生滚动条 `width:0` 隐藏，JS 创建 `position:fixed` 的 `.velo-scroll-thumb` 浮在内容右侧。相比 `::-webkit-scrollbar` 的两个优势：不占布局空间（整行高亮可紧贴右边框）、淡入淡出可靠（自己的 DOM transition）。用法：模板用 `v-velo-scroll` 指令（不要手写 class）；命令式 DOM（CM6 `.cm-scroller`）用 `attachVeloScroll` / `detachVeloScroll`。适用于工作区常驻滚动容器（编辑器 / 文件树 / 大纲 / 搜索 / 资产 / 设置 / 源码模式 / PDF 预览）与各类弹出式滚动列表（斜杠命令 / emoji / 代码块语言 / 下拉选择 / 历史工作区 / 设置搜索）；Diff 视图因右侧独立 `DiffOverviewRuler` 标尺接管滚动，保持 `.velo-hide-scrollbar` 不叠加浮动滑块。**包含块约束**：滚动容器及任意祖先严禁残留非 `none` 的 `transform` 或 `backdrop-filter`，否则 Chromium 会将其变成 `position:fixed` 滑块的包含块导致坐标偏移（毛玻璃背景必须放到独立兄弟层）。
+- **`.velo-scroll` 浮动滚动条**（`index.scss` layer 外 + `src/directives/veloScroll.ts`）：原生滚动条 `width:0` 隐藏，JS 创建 `position:fixed` 的 `.velo-scroll-thumb` 浮在内容右侧。相比 `::-webkit-scrollbar` 的两个优势：不占布局空间（整行高亮可紧贴右边框）、淡入淡出可靠（自己的 DOM transition）。用法：模板用 `v-velo-scroll` 指令（不要手写 class）；命令式 DOM（CM6 `.cm-scroller`）用 `attachVeloScroll` / `detachVeloScroll`。适用于工作区常驻滚动容器（编辑器 / 文件树 / 大纲 / 搜索 / 资产 / 设置 / 源码模式 / PDF 预览）与各类弹出式滚动列表（斜杠命令 / emoji / 代码块语言 / 下拉选择 / 历史工作区 / 设置搜索）；Diff 视图因右侧独立 `DiffOverviewRuler` 标尺接管滚动，保持 `.velo-hide-scrollbar` 不叠加浮动滑块。**包含块约束**：滚动容器及任意祖先严禁残留非 `none` 的 `transform` 或 `backdrop-filter`，否则 Chromium 会将其变成 `position:fixed` 滑块的包含块导致坐标偏移（毛玻璃背景必须放到独立兄弟层）。**退场防闪**：Vue 3 在父级 `<Transition>` 退场开始时即 unmount 子节点，`v-velo-scroll` 的 `unmounted` 清理监听与 thumb 但故意保留 `.velo-scroll` class，避免退场帧闪出原生滚动条把内容向左挤偏。
 
 ### 颜色门禁
 

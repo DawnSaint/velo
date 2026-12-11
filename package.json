@@ -19,10 +19,11 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "lint:console": "node scripts/lint-console.mjs",
+    "lint:sass": "node scripts/lint-sass.mjs",
     "lint:design-tokens": "node scripts/lint-design-tokens.mjs",
     "lint:design-tokens:baseline": "node scripts/lint-design-tokens.mjs --baseline",
     "lint:deps": "depcruise --config .dependency-cruiser.cjs src",
-    "ci": "npm run type-check && npm run lint:deps && npm run lint:console && npm run lint:design-tokens && npm run knip && npx eslint . --quiet && npm run test && npm run build",
+    "ci": "npm run type-check && npm run lint:deps && npm run lint:console && npm run lint:sass && npm run lint:design-tokens && npm run knip && npx eslint . --quiet && npm run test && npm run build",
     "bench:corpus": "node scripts/gen-large-file-corpus.mjs"
   },
   "dependencies": {
