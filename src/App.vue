@@ -3,6 +3,7 @@ import { ref, watch, onMounted, onBeforeUnmount, provide, computed, nextTick, de
 import { useEditorStore } from '@/stores/editor'
 import { useDocumentStore } from '@/stores/document'
 import { useSystemStore } from '@/stores/system'
+import { useShortcutsStore } from '@/stores/shortcuts'
 import { useOutlineStore } from '@/stores/outline'
 import { useExportStore } from '@/stores/export'
 import { useWorkspaceStore, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX } from '@/stores/workspace'
@@ -73,6 +74,7 @@ const MAIN_WINDOW_LABEL = 'main'
 const store = useEditorStore()
 const documentStore = useDocumentStore()
 const systemStore = useSystemStore()
+const shortcutsStore = useShortcutsStore()
 const outlineStore = useOutlineStore()
 const foldStore = useFoldStore()
 const exportStore = useExportStore()
@@ -613,6 +615,7 @@ async function initSettings() {
   store.hydrateSettings(loaded.editor)
   documentStore.hydrateSettings(loaded.document)
   systemStore.hydrateSettings(loaded.system)
+  shortcutsStore.hydrateSettings(loaded.shortcuts)
 }
 
 // 窗口由 Rust 以 visible(false) 创建（src-tauri/src/lib.rs），等主题定色 +
@@ -633,6 +636,7 @@ function snapshotSettings(): PersistedSettings {
     editor: store.snapshotSettings(),
     document: documentStore.snapshotSettings(),
     system: systemStore.snapshotSettings(),
+    shortcuts: shortcutsStore.snapshotSettings(),
   }
 }
 
@@ -1367,7 +1371,7 @@ onMounted(async () => {
   // deep watch store 的 snapshot —— 新增设置字段时不需要在这里加 watch 源,
   // store 的 snapshotSettings 已经覆盖所有持久化字段。
   watch(
-    [() => store.snapshotSettings(), () => documentStore.snapshotSettings(), () => systemStore.snapshotSettings()],
+    [() => store.snapshotSettings(), () => documentStore.snapshotSettings(), () => systemStore.snapshotSettings(), () => shortcutsStore.snapshotSettings()],
     () => { debouncedSettingsSave() },
     { deep: true },
   )

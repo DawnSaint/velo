@@ -12,6 +12,7 @@ import { useWorkspaceStore } from '@/stores/workspace'
 import { useRecentFilesStore } from '@/stores/recentFiles'
 import type { CommandPaletteItem } from '@/utils/commandPalette'
 import { useEditorStore } from '@/stores/editor'
+import { useShortcutsStore } from '@/stores/shortcuts'
 import type { SidebarTab } from '@/stores/persistence'
 import { basenameOfPath, normalizeDisplayPath } from '@/utils/statusPath'
 
@@ -42,6 +43,8 @@ export function useCommandPaletteItems(opts: {
   const workspaceStore = useWorkspaceStore()
   const recentFilesStore = useRecentFilesStore()
   const editorStore = useEditorStore()
+  const shortcutsStore = useShortcutsStore()
+  const sc = (id: string) => shortcutsStore.formatPrimaryShortcut(id)
 
   return computed<CommandPaletteItem[]>(() => {
     const needWorkspace = !workspaceStore.activeRoot
@@ -50,7 +53,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'file.new',
         title: '新建文件',
-        shortcut: 'Ctrl+N',
+        shortcut: sc('file.new'),
         group: 'app',
         keywords: ['new file', 'new document', 'markdown'],
         run: () => documentStore.newDoc(),
@@ -58,7 +61,7 @@ export function useCommandPaletteItems(opts: {
       ...(opts.tauri ? [{
         id: 'window.new',
         title: '新窗口',
-        shortcut: 'Ctrl+Shift+N',
+        shortcut: sc('window.new'),
         group: 'app' as const,
         keywords: ['new window'],
         run: () => opts.createNewAppWindow(),
@@ -66,7 +69,7 @@ export function useCommandPaletteItems(opts: {
       ...(opts.tauri ? [{
         id: 'window.fullscreen',
         title: opts.isFullscreen.value ? '退出全屏' : '全屏模式',
-        shortcut: 'F11',
+        shortcut: sc('window.fullscreen'),
         group: 'app' as const,
         keywords: ['fullscreen', '全屏'],
         run: () => opts.toggleFullscreen(),
@@ -81,7 +84,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'editor.focusMode',
         title: opts.focusMode.value ? '退出专注模式' : '专注模式',
-        shortcut: 'F8',
+        shortcut: sc('editor.focusMode'),
         group: 'app',
         keywords: ['focus mode', '专注', 'focus'],
         run: () => opts.toggleFocusMode(),
@@ -89,7 +92,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'editor.typewriterMode',
         title: opts.typewriterMode.value ? '退出打字机模式' : '打字机模式',
-        shortcut: 'F9',
+        shortcut: sc('editor.typewriterMode'),
         group: 'app',
         keywords: ['typewriter mode', '打字机', 'typewriter', '锁屏'],
         run: () => opts.toggleTypewriterMode(),
@@ -97,7 +100,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'file.open',
         title: '打开文件',
-        shortcut: 'Ctrl+O',
+        shortcut: sc('file.open'),
         group: 'app',
         keywords: ['open file'],
         run: () => documentStore.open(),
@@ -105,7 +108,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'file.save',
         title: '保存',
-        shortcut: 'Ctrl+S',
+        shortcut: sc('file.save'),
         group: 'app',
         keywords: ['save file'],
         hidden: !hasDoc,
@@ -114,7 +117,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'file.saveAs',
         title: '另存为',
-        shortcut: 'Ctrl+Shift+S',
+        shortcut: sc('file.saveAs'),
         group: 'app',
         keywords: ['save as'],
         hidden: !hasDoc,
@@ -133,7 +136,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'file.export',
         title: exportStore.exporting ? '导出中…' : '导出',
-        shortcut: 'Ctrl+Shift+E',
+        shortcut: sc('file.export'),
         group: 'app',
         keywords: ['export', 'html', 'pdf', 'word', 'docx'],
         disabled: exportStore.exporting,
@@ -144,7 +147,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'edit.find',
         title: '查找',
-        shortcut: 'Ctrl+F',
+        shortcut: sc('edit.find'),
         group: 'app',
         keywords: ['find', 'search current file'],
         hidden: !hasDoc,
@@ -153,7 +156,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'edit.replace',
         title: '替换',
-        shortcut: 'Ctrl+H',
+        shortcut: sc('edit.replace'),
         group: 'app',
         keywords: ['replace'],
         hidden: !hasDoc,
@@ -162,7 +165,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'editor.toggleSource',
         title: documentStore.sourceMode ? '切换到所见即所得' : '切换源码模式',
-        shortcut: 'Ctrl+`',
+        shortcut: sc('editor.toggleSource'),
         group: 'app',
         keywords: ['source mode', 'wysiwyg', 'markdown source'],
         hidden: !hasDoc,
@@ -171,7 +174,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'editor.readMode',
         title: documentStore.readOnly ? '退出阅读模式' : '阅读模式',
-        shortcut: 'Ctrl+Shift+R',
+        shortcut: sc('editor.readMode'),
         group: 'app',
         keywords: ['read mode', 'read only', '阅读', '只读'],
         hidden: !hasDoc,
@@ -194,7 +197,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'editor.formatCJK',
         title: '格式化排版',
-        shortcut: 'Ctrl+Shift+L',
+        shortcut: sc('format.cjk'),
         group: 'app',
         keywords: ['format', 'cjk', '排版', '格式化', '中英文', '间距', '全角', '标点', '引号', '空白', '中文'],
         hidden: !hasDoc,
@@ -203,7 +206,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'settings.open',
         title: '打开设置',
-        shortcut: 'Ctrl+,',
+        shortcut: sc('settings.open'),
         group: 'app',
         keywords: ['settings', 'preferences'],
         run: () => opts.showSettingsPanel(),
@@ -218,7 +221,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'workspace.quickOpen',
         title: '快速打开文件',
-        shortcut: 'Ctrl+P',
+        shortcut: sc('workspace.quickOpen'),
         group: 'workspace',
         keywords: ['quick open', 'file search'],
         disabled: needWorkspace,
@@ -228,7 +231,7 @@ export function useCommandPaletteItems(opts: {
       {
         id: 'workspace.search',
         title: '搜索工作区',
-        shortcut: 'Ctrl+Shift+F',
+        shortcut: sc('workspace.search'),
         group: 'workspace',
         keywords: ['workspace search', 'search all files'],
         disabled: needWorkspace,

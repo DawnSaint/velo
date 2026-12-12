@@ -4,19 +4,14 @@
 // 1. 新加快捷键 = 写 1 个 command + 在 bindings.ts 加 1 行 registerShortcut,不碰 EditorInner
 // 2. 所有键位在 registry.ts / bindings.ts 一处可见,统一审视
 // 3. command 是工厂函数(schema 参数化),不绑死 schema —— 测试 / 多实例可替换
-//
-// 数据流:
-//   bindings.ts → registerShortcut(spec) → 写进 _registry 数组
-//   EditorInner.vue → import './editor/shortcuts'(触发 bindings 副作用注册)
-//                  → buildShortcutKeymap()(读 _registry 输出 prosemirror-keymap Plugin)
-//
-// keymap 字符串约定沿用 prosemirror-keymap:'Mod-b' / 'Ctrl-1' / 'Shift-Tab' 等。
-// Mac/Win 一律用 Mod-,跨平台。'Mod-Shift-h' 这类全用引号包。
+// 4. 支持运行时自定义覆盖:buildShortcutKeymap 返回动态 Plugin,通过版本号缓存
+//    keydownHandler,用户在设置页修改快捷键后即时生效,无需重建 EditorState。
 
-import { keymap } from 'prosemirror-keymap'
-import type { EditorState } from 'prosemirror-state'
+import { keydownHandler } from 'prosemirror-keymap'
+import { Plugin, type EditorState } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { flushMarkSourceEdit } from '../../plugins/markSourceEdit'
+import { getActiveShortcutOverrides, getActiveShortcutVersion } from '@/stores/shortcuts'
 
 // Dispatch 类型 prosemirror-state 和 prosemirror-view 都导出,这里从 prosemirror-state 拿
 type Dispatch = (tr: import('prosemirror-state').Transaction) => void
@@ -28,8 +23,12 @@ export type ShortcutCommand = (
 ) => boolean
 
 export interface ShortcutSpec {
-  /** prosemirror-keymap 兼容的键字符串,如 'Mod-b' / 'Ctrl-1' / 'Shift-Tab' */
+  /** 可选动作 id（对齐 src/utils/shortcuts.ts 的 SHORTCUT_DEFS），用于关联用户自定义覆盖 */
+  id?: string
+  /** prosemirror-keymap 兼容的主键字符串,如 'Mod-b' / 'Ctrl-1' / 'Shift-Tab' */
   key: string
+  /** 可选附加默认键位（如表格行/列移动同时支持 Alt-Arrow 与 Mod-Shift-Arrow） */
+  extraKeys?: readonly string[]
   /** 命令实现。接收 state,可选 dispatch / view;返回是否消费此快捷键 */
   command: ShortcutCommand
   /** 给人看的简短描述(后续命令面板 / tooltip 用) */
@@ -45,31 +44,47 @@ export interface ShortcutSpec {
 }
 
 const _registry: ShortcutSpec[] = []
+let _registryVersion = 0
 
-/** 注册或覆盖同名快捷键(HMR 友好;同一 key 多次 register 时后者覆盖) */
+/** 注册或覆盖同名快捷键(HMR 友好;同 id 或同 key 多次 register 时后者覆盖) */
 export function registerShortcut(spec: ShortcutSpec): void {
-  const existing = _registry.findIndex(s => s.key === spec.key)
+  const existing = _registry.findIndex(s =>
+    (spec.id && s.id === spec.id) || (!spec.id && !s.id && s.key === spec.key),
+  )
   if (existing >= 0) _registry[existing] = spec
   else _registry.push(spec)
+  _registryVersion += 1
 }
 
 export function getShortcuts(): readonly ShortcutSpec[] {
   return _registry
 }
 
+function resolveSpecKeys(spec: ShortcutSpec): readonly string[] {
+  if (spec.id) {
+    const overrides = getActiveShortcutOverrides()
+    if (Object.prototype.hasOwnProperty.call(overrides, spec.id)) {
+      return overrides[spec.id]
+    }
+  }
+  return spec.extraKeys?.length ? [spec.key, ...spec.extraKeys] : [spec.key]
+}
+
 /**
- * 读取注册表,返回 tableAction → prosemirror-key 字符串的映射。
- * 仅含声明了 tableAction 的表格快捷键("如果有的话"的权威来源)。
+ * 读取注册表,返回 tableAction → 当前生效主 prosemirror-key 字符串的映射。
+ * 仅含声明了 tableAction 且至少绑定了 1 个键位的表格快捷键。
  */
 export function getTableActionShortcutMap(): Record<string, string> {
   const map: Record<string, string> = {}
   for (const s of _registry) {
-    if (s.tableAction) map[s.tableAction] = s.key
+    if (!s.tableAction) continue
+    const keys = resolveSpecKeys(s)
+    if (keys.length > 0) map[s.tableAction] = keys[0]
   }
   return map
 }
 
-// 平台判定:Mac 走 ⌘  glyphs,其它平台走 Ctrl / Shift 字样(与 FootnoteNodeViews 一致)。
+// 平台判定:Mac 走 ⌘ glyphs,其它平台走 Ctrl / Shift 字样(与 FootnoteNodeViews 一致)。
 let _isMac: boolean | null = null
 function isMac(): boolean {
   if (_isMac === null) {
@@ -82,15 +97,13 @@ function isMac(): boolean {
 /**
  * 把 prosemirror-keymap 字符串 (如 'Mod-Shift-Enter') 格式化成菜单展示串。
  *   Mac → '⌘+⇧+Enter'    非 Mac → 'Ctrl+Shift+Enter'
- * 仅处理 Mod / Shift 两个 modifier,'-' 作为 token 分隔符,未知 token 首字母大写。
  */
 export function formatShortcutKey(key: string): string {
-  const tokens = key.split('-')
+  const tokens = key.split(/-(?!$)/)
   const labels = tokens.map((tok) => {
     if (tok === 'Mod') return isMac() ? '⌘' : 'Ctrl'
     if (tok === 'Shift') return isMac() ? '⇧' : 'Shift'
     if (tok === 'Alt') return isMac() ? '⌥' : 'Alt'
-    // ArrowUp / ArrowDown / ArrowLeft / ArrowRight → ↑ ↓ ← →
     const arrowMap: Record<string, string> = {
       ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
     }
@@ -100,12 +113,7 @@ export function formatShortcutKey(key: string): string {
   return labels.join('+')
 }
 
-/**
- * 把 registry 转成 prosemirror-keymap Plugin。
- * 后注册的 keymap 优先级更高(数组里顺序)—— bindings.ts 应保持"具体 > 通用"
- * 顺序,但单 keymap 内只可能命中一个 command,所以顺序影响"先到先得"行为。
- */
-export function buildShortcutKeymap() {
+function buildKeymapBindings(): Record<string, ShortcutCommand> {
   const map: Record<string, ShortcutCommand> = {}
   for (const s of _registry) {
     // 带 tableAction 的表格操作快捷键一律走"整表 replaceWith"。执行前必须先结束
@@ -116,19 +124,47 @@ export function buildShortcutKeymap() {
     // 整段复制一遍(表现:表格下方多出一份同样的表格)。
     // 键盘路径没有预计算锚点,flush 后直接重读 view.state 即可;
     // 右键菜单 / insertHandle 各自有"flush + 锚点映射",不走这里。
-    map[s.key] = s.tableAction
+    const cmd: ShortcutCommand = s.tableAction
       ? (state, dispatch, view) => {
           if (dispatch && view) flushMarkSourceEdit(view)
           return s.command(dispatch && view ? view.state : state, dispatch, view)
         }
       : s.command
+
+    for (const key of resolveSpecKeys(s)) {
+      map[key] = cmd
+    }
   }
-  return keymap(map)
+  return map
+}
+
+/**
+ * 把 registry 转成动态 prosemirror-keymap Plugin。
+ * 缓存 keydownHandler，仅当 shortcutsStore 版本或 registry 变化时按需重建，
+ * 让用户在设置页修改快捷键后无需重建 EditorState 即可立即生效。
+ */
+export function buildShortcutKeymap() {
+  let cachedOverrideVersion = -1
+  let cachedRegVersion = -1
+  let cachedHandler: ((view: EditorView, event: KeyboardEvent) => boolean) | null = null
+
+  return new Plugin({
+    props: {
+      handleKeyDown(view, event) {
+        const ov = getActiveShortcutVersion()
+        if (!cachedHandler || ov !== cachedOverrideVersion || _registryVersion !== cachedRegVersion) {
+          cachedHandler = keydownHandler(buildKeymapBindings())
+          cachedOverrideVersion = ov
+          cachedRegVersion = _registryVersion
+        }
+        return cachedHandler(view, event)
+      },
+    },
+  })
 }
 
 /** 测试用:清空 registry */
 export function _resetShortcutRegistry(): void {
   _registry.length = 0
+  _registryVersion += 1
 }
-
-// Command 类型已不再对外暴露（knip 报 unused）

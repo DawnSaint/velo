@@ -15,6 +15,7 @@
 import { ref, watch, onMounted, onBeforeUnmount, shallowRef } from 'vue'
 import { useDocumentStore } from '@/stores/document'
 import { useEditorStore } from '@/stores/editor'
+import { useShortcutsStore } from '@/stores/shortcuts'
 import { EditorView, keymap, lineNumbers, drawSelection, highlightSpecialChars, highlightActiveLine, highlightActiveLineGutter, Decoration, type DecorationSet } from '@codemirror/view'
 import { Compartment, EditorState, EditorSelection, StateEffect, StateField, type Range } from '@codemirror/state'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
@@ -27,7 +28,7 @@ import {
   setShikiTheme,
 } from '@/components/editor/shikiCmPlugin'
 import { cmMarkdownFoldExtensions } from '@/components/editor/cmMarkdownFold'
-import { cmMarkdownKeymap } from '@/components/editor/cmMarkdownCommands'
+import { buildCmMarkdownKeymap } from '@/components/editor/cmMarkdownCommands'
 import FindReplace from '@/components/editor/findreplace/FindReplace.vue'
 import ScrollEdgeFade from '@/components/editor/ScrollEdgeFade.vue'
 import { useScrollEdgeFade } from '@/composables/useScrollEdgeFade'
@@ -80,6 +81,7 @@ const emit = defineEmits<{
 
 const documentStore = useDocumentStore()
 const editorStore = useEditorStore()
+const shortcutsStore = useShortcutsStore()
 
 const hostRef = ref<HTMLDivElement | null>(null)
 const viewRef = shallowRef<EditorView | null>(null)
@@ -314,14 +316,6 @@ useContextMenu({
   },
 })
 
-const insertTableKeymap = keymap.of([{
-  key: 'Mod-t',
-  preventDefault: true,
-  run(view: EditorView): boolean {
-    return openTablePickerFromCm(view)
-  },
-}])
-
 /**
  * OS 拖入的 image/* File → 落盘 → 在光标处插 ![](src) markdown 文本。
  * 与富文本 imageUploadPlugin 对仗:落盘走同一 saveImageAsset(去重 + resolveImagePath),
@@ -431,6 +425,14 @@ const forbidFileDropPaste = EditorView.domEventHandlers({
 // ============================================================
 
 const editableCompartment = new Compartment()
+const markdownKeymapCompartment = new Compartment()
+
+function currentCmMarkdownKeymap() {
+  return buildCmMarkdownKeymap(
+    (id) => shortcutsStore.getBindings(id),
+    (view) => openTablePickerFromCm(view),
+  )
+}
 
 // ============================================================
 //  专注模式 CM6 StateField —— 镜像 PM 侧 focusModePlugin
@@ -528,8 +530,7 @@ function createView(): EditorView {
       history(),
       tabKeymap,
       escKeymap,
-      insertTableKeymap,
-      cmMarkdownKeymap,
+      markdownKeymapCompartment.of(currentCmMarkdownKeymap()),
       keymap.of([...defaultKeymap, ...historyKeymap]),
       forbidFileDropPaste,
       shikiExts,
@@ -669,6 +670,17 @@ watch(
 //  初值由 createView 通过 compartment.of(...) 注入,这里只管"挂载后 readOnly 翻转"。
 //  view 为 null 时(view 尚未挂载 / 已销毁)no-op —— 创建时已用 props.readOnly 覆盖。
 // ============================================================
+watch(
+  () => shortcutsStore.version,
+  () => {
+    const view = viewRef.value
+    if (!view) return
+    view.dispatch({
+      effects: markdownKeymapCompartment.reconfigure(currentCmMarkdownKeymap()),
+    })
+  },
+)
+
 watch(
   () => props.readOnly,
   (readOnly) => {

@@ -25,6 +25,7 @@ import { computed, nextTick, onBeforeUnmount, ref, type ComponentPublicInstance 
 import { File, ChevronRight, Check } from '@lucide/vue'
 import { basenameOfPath, normalizeDisplayPath } from '@/utils/statusPath'
 import type { RecentFileEntry } from '@/stores/persistence'
+import { formatActivePrimaryShortcut } from '@/stores/shortcuts'
 
 type FileActionEvent = 'new-doc' | 'new-window' | 'open-file' | 'open-folder' | 'save' | 'save-as' | 'export' | 'format-cjk' | 'toggle-always-on-top' | 'toggle-focus-mode' | 'toggle-typewriter-mode'
 
@@ -84,19 +85,21 @@ const menuPos = ref<{ x: number, y: number, width: number, height: number } | nu
 /** 子菜单视口坐标;子菜单 y 与主菜单顶对齐,贴右/下 clamp。 */
 const submenuPos = ref<{ x: number, y: number, height: number } | null>(null)
 
+const sc = (id: string) => formatActivePrimaryShortcut(id) ?? ''
+
 const groups = computed<{ rows: FileActionRow[] }[]>(() => {
   return [
     {
       rows: [
-        { key: 'new-doc', label: '新建文件', shortcut: 'Ctrl+N', event: 'new-doc' },
+        { key: 'new-doc', label: '新建文件', shortcut: sc('file.new'), event: 'new-doc' },
         ...(props.isTauri
-          ? [{ key: 'new-window', label: '新窗口', shortcut: 'Ctrl+Shift+N', event: 'new-window' as FileActionEvent }]
+          ? [{ key: 'new-window', label: '新窗口', shortcut: sc('window.new'), event: 'new-window' as FileActionEvent }]
           : []),
       ],
     },
     {
       rows: [
-        { key: 'open-file', label: '打开文件', shortcut: 'Ctrl+O', event: 'open-file' },
+        { key: 'open-file', label: '打开文件', shortcut: sc('file.open'), event: 'open-file' },
         { key: 'open-folder', label: '打开文件夹', shortcut: '', event: 'open-folder' },
       ],
     },
@@ -111,9 +114,9 @@ const groups = computed<{ rows: FileActionRow[] }[]>(() => {
     ...(props.hasDocument
       ? [{
           rows: [
-            { key: 'save', label: '保存', shortcut: 'Ctrl+S', event: 'save' as FileActionEvent },
-            { key: 'save-as', label: '另存为', shortcut: 'Ctrl+Shift+S', event: 'save-as' as FileActionEvent },
-            { key: 'export', label: props.exporting ? '导出中…' : '导出', shortcut: 'Ctrl+Shift+E', event: 'export' as FileActionEvent, disabled: props.exporting },
+            { key: 'save', label: '保存', shortcut: sc('file.save'), event: 'save' as FileActionEvent },
+            { key: 'save-as', label: '另存为', shortcut: sc('file.saveAs'), event: 'save-as' as FileActionEvent },
+            { key: 'export', label: props.exporting ? '导出中…' : '导出', shortcut: sc('file.export'), event: 'export' as FileActionEvent, disabled: props.exporting },
           ],
         }]
       : []),
@@ -121,15 +124,15 @@ const groups = computed<{ rows: FileActionRow[] }[]>(() => {
     ...(props.hasDocument
       ? [{
           rows: [
-            { key: 'format-cjk', label: '格式化排版', shortcut: 'Ctrl+Shift+L', event: 'format-cjk' as FileActionEvent },
+            { key: 'format-cjk', label: '格式化排版', shortcut: sc('format.cjk'), event: 'format-cjk' as FileActionEvent },
           ],
         }]
       : []),
     // 窗口级 toggle 项:勾选态由 props 驱动,右侧显示 Check 代替 shortcut
     {
       rows: [
-        { key: 'focus-mode', label: '专注模式', shortcut: 'F8', event: 'toggle-focus-mode', checked: props.focusMode },
-        { key: 'typewriter-mode', label: '打字机模式', shortcut: 'F9', event: 'toggle-typewriter-mode', checked: props.typewriterMode },
+        { key: 'focus-mode', label: '专注模式', shortcut: sc('editor.focusMode'), event: 'toggle-focus-mode', checked: props.focusMode },
+        { key: 'typewriter-mode', label: '打字机模式', shortcut: sc('editor.typewriterMode'), event: 'toggle-typewriter-mode', checked: props.typewriterMode },
         ...(props.isTauri
           ? [{ key: 'always-on-top', label: '保持窗口最前', shortcut: '', event: 'toggle-always-on-top' as FileActionEvent, checked: props.alwaysOnTop }]
           : []),

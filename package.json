@@ -5,6 +5,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "dev": "vite --host",
     "build": "vue-tsc --build --force && vite build && node scripts/clean-katex.mjs",
     "type-check": "vue-tsc --build --force",
     "tauri:dev": "tauri dev",

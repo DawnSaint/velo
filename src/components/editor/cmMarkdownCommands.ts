@@ -4,7 +4,7 @@
 //   - Mod-k: 插入 / 包裹 [text](url)
 //   - Enter: 列表行自动续接(- / * / + / 1. / - [ ] ),空列表项回车退出列表
 
-import { EditorView, keymap } from '@codemirror/view'
+import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
 import { EditorSelection, type Text } from '@codemirror/state'
 
 const URL_RE = /^https?:\/\/\S+$/
@@ -219,6 +219,33 @@ export function continueMarkdownList(view: EditorView): boolean {
     scrollIntoView: true,
   })
   return true
+}
+
+/**
+ * 按当前快捷键绑定构建 CM6 Markdown 键位扩展。
+ * Enter 列表续行属于结构编辑键，始终保留。
+ */
+export function buildCmMarkdownKeymap(
+  getBindings: (id: string) => readonly string[],
+  onInsertTable?: (view: EditorView) => boolean,
+) {
+  const bindings: KeyBinding[] = []
+  for (const key of getBindings('format.bold')) {
+    bindings.push({ key, preventDefault: true, run: (view) => toggleInlineWrap(view, '**') })
+  }
+  for (const key of getBindings('format.italic')) {
+    bindings.push({ key, preventDefault: true, run: (view) => toggleInlineWrap(view, '*') })
+  }
+  for (const key of getBindings('format.link')) {
+    bindings.push({ key, preventDefault: true, run: (view) => insertMarkdownLink(view) })
+  }
+  if (onInsertTable) {
+    for (const key of getBindings('table.insert')) {
+      bindings.push({ key, preventDefault: true, run: onInsertTable })
+    }
+  }
+  bindings.push({ key: 'Enter', run: (view) => continueMarkdownList(view) })
+  return keymap.of(bindings)
 }
 
 export const cmMarkdownKeymap = keymap.of([

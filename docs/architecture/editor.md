@@ -177,7 +177,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 
 ### 其他
 
-- **快捷键 declarative registry**（`editor/shortcuts/registry.ts` + `bindings.ts`）：新键位 = 写一个 command 文件 + bindings 加一行，不碰 `EditorInner.vue`；跨平台一律 `Mod-`。
+- **快捷键 declarative registry 与运行时自定义覆盖**（`src/utils/shortcuts.ts` + `src/stores/shortcuts.ts` + `editor/shortcuts/{registry,bindings}.ts`）：所有全局与编辑器快捷键的默认键位与元数据收口在 `utils/shortcuts.ts`，用户自定义覆盖（仅存 diff）经 `stores/shortcuts.ts` 持久化到 `velo-settings.json` 的 `shortcuts` 字段。PM 侧 `buildShortcutKeymap()` 返回动态 Plugin，按覆盖版本号按需重建 `keydownHandler`（不重建 `EditorState`、不丢 undo 栈）；CM6 源码模式通过 `Compartment` 响应覆盖变化；设置页录制期置 `shortcutsStore.isRecording = true`，全局捕获仍对浏览器热键调 `preventDefault` 防止 WebView 弹窗但放行给录制器。跨平台一律 `Mod-`。
 - **新增暗色规则两处同步**：editor 走 `_editor-dark.scss` 的 `:is(.dark .velo-editor, .velo-editor.dark)`，导出走 `lib/export/exportStyles.scss`。
 - **clipboard 统一走 `utils/clipboard.ts` 的 `writeClipboardText`**（Tauri clipboard-manager，失败回退 `navigator.clipboard`）。
 

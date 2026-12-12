@@ -63,7 +63,7 @@ velo/
 ├── src/
 │   ├── App.vue                  应用根组件：Island / Zen 双布局壳层（通栏顶栏 + 推挤分栏/覆盖抽屉侧栏 + 画布 + 悬浮状态胶囊）
 │   ├── main.ts                  应用入口
-│   ├── stores/                  Pinia stores（editor / document / outline / folding / workspace / recentFiles / confirm / export / persistence / versionHistory）
+│   ├── stores/                  Pinia stores（editor / document / outline / folding / workspace / recentFiles / confirm / export / persistence / versionHistory / shortcuts / system）
 │   ├── tauri/                   Tauri API 薄封装层（fs / dialog / path / window / git / workspace / fonts），业务侧只 import 这里
 │   ├── lib/markdown/            引擎无关 Markdown 解析管线（parseProcessor / markdownWorker / extractLangs / escapeUtils / remark 插件链）
 │   ├── lib/codeHighlight/       引擎无关代码高亮元数据（shiki 语言与主题注册表 / 调色板 / mermaid 分词 / 语言图标）

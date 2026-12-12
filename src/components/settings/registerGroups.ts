@@ -5,11 +5,12 @@
 // registerSettingsGroup 幂等,重复调用安全(HMR / 多次初始化不会重复压入)。
 
 import { isTauri } from '@tauri-apps/api/core'
-import { SlidersHorizontal, Palette, Type, Info } from '@lucide/vue'
+import { SlidersHorizontal, Palette, Type, Keyboard, Info } from '@lucide/vue'
 import { registerSettingsGroup } from './registry'
 import GeneralGroup from './groups/GeneralGroup.vue'
 import AppearanceGroup from './groups/AppearanceGroup.vue'
 import EditorGroup from './groups/EditorGroup.vue'
+import ShortcutsGroup from './groups/ShortcutsGroup.vue'
 import SystemGroup from './groups/SystemGroup.vue'
 
 let registered = false
@@ -41,6 +42,14 @@ export function registerBuiltinSettingsGroups(): void {
     icon: Type,
     order: 30,
     component: EditorGroup,
+  })
+  registerSettingsGroup({
+    id: 'shortcuts',
+    title: '快捷键',
+    description: '查看与自定义全局和编辑器快捷键。',
+    icon: Keyboard,
+    order: 35,
+    component: ShortcutsGroup,
   })
 
   // 「系统与关于」分组在桌面端注册（含版本更新与系统集成设置）。

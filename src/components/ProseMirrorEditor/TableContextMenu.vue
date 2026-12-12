@@ -11,6 +11,7 @@
 import { ref, computed } from "vue"
 import ContextMenuShell from "../ContextMenuShell.vue"
 import { getTableActionShortcutMap, formatShortcutKey } from "./editor/shortcuts/registry"
+import { getActiveShortcutVersion } from "@/stores/shortcuts"
 
 defineProps<{
   /** 视口坐标(mouseEvent.clientX/Y，已由父级 clamp) */
@@ -51,8 +52,9 @@ const rootEl = computed(() => shellRef.value?.rootEl ?? null)
 defineExpose({ rootEl })
 
 // 当前注册表里 tableAction → 格式化后的展示串(如 "Ctrl+Enter" / "⌘+Enter")。
-// 没注册的项返回 undefined → 模板不渲染快捷键,实现"如果有的话"。
+// 没注册或已解绑的项返回 undefined → 模板不渲染快捷键,实现"如果有的话"。
 const shortcutMap = computed<Partial<Record<TableAction, string>>>(() => {
+  void getActiveShortcutVersion()
   const out: Partial<Record<TableAction, string>> = {}
   for (const [action, key] of Object.entries(getTableActionShortcutMap())) {
     out[action as TableAction] = formatShortcutKey(key)

@@ -67,6 +67,9 @@ export interface PersistedSettings {
     /** 自动更新开关(可选,默认 true)。开启时启动自动检查+后台下载新版本。 */
     autoUpdateEnabled?: boolean
   }
+
+  /** 用户自定义快捷键覆盖(可选)：仅存与默认键位不同的 actionId → keySpec[]。 */
+  shortcuts?: Record<string, string[]>
 }
 
 /**
