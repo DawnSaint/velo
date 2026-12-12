@@ -50,14 +50,14 @@
   color: var(--editor-text-muted);
   font-style: italic;
   font-size: 0.85em;
-  opacity: 0; // inline 默认不可见
+  opacity: 0; /* inline 默认不可见 */
   transition: opacity 0.15s;
 }
-// inline: hover display 态节点时淡入占位,提示"这里有公式但为空,点一下可编辑"
+/* inline: hover display 态节点时淡入占位,提示"这里有公式但为空,点一下可编辑" */
 .velo-editor .math-inline-node[data-mode="display"]:hover .math-empty-placeholder {
   opacity: 1;
 }
-// block: display 态始终可见 —— 空块级公式整行消失很突兀,需持续占位提示
+/* block: display 态始终可见 —— 空块级公式整行消失很突兀,需持续占位提示 */
 .velo-editor .math-block-node[data-mode="display"] .math-empty-placeholder {
   opacity: 0.6;
 }

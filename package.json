@@ -16,11 +16,10 @@
     "knip": "knip",
     "lint": "eslint .",
     "lint:console": "node scripts/lint-console.mjs",
-    "lint:sass": "node scripts/lint-sass.mjs",
     "lint:design-tokens": "node scripts/lint-design-tokens.mjs",
     "lint:design-tokens:baseline": "node scripts/lint-design-tokens.mjs --baseline",
     "lint:deps": "depcruise --config .dependency-cruiser.cjs src",
-    "ci": "npm run type-check && npm run lint:deps && npm run lint:console && npm run lint:sass && npm run lint:design-tokens && npm run knip && npx eslint . --quiet && npm run test && npm run build",
+    "ci": "npm run type-check && npm run lint:deps && npm run lint:console && npm run lint:design-tokens && npm run knip && npx eslint . --quiet && npm run test && npm run build",
     "bench:corpus": "node scripts/gen-large-file-corpus.mjs"
   },
   "dependencies": {
@@ -80,7 +79,6 @@
     "eslint-plugin-vue": "^10.10.0",
     "jsdom": "^30.0.1",
     "knip": "^6.55.0",
-    "sass": "^1.101.0",
     "tailwindcss": "^4.3.2",
     "typescript": "^6.0.0",
     "typescript-eslint": "^8.67.0",

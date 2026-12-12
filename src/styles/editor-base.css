@@ -1,0 +1,341 @@
+/* 编辑器基础:ProseMirror 壳 + 占位 + 选区 + find 高亮 + drop-cursor */
+
+.velo-editor {
+  /* ProseMirror 编辑区根 */
+  .ProseMirror {
+    outline: none;
+    min-height: 100%;
+    padding-bottom: 64px;
+    word-wrap: break-word;
+    white-space: pre-wrap;
+    white-space: break-spaces;
+    -webkit-font-variant-ligatures: none;
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0;
+    tab-size: 8;
+    -moz-tab-size: 8;
+  }
+
+  /* 大文档性能优化:content-visibility: auto 让浏览器跳过不可见区域 */
+  /* 的布局和绘制(DOM 仍存在,不影响 PM selection / decoration / scroll)。 */
+  /* contain-intrinsic-size 提供预估高度,避免滚动条抖动。 */
+  /* code_block / table 等高度差异大的块用更大的默认高度。 */
+  .ProseMirror > * {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 1.5em;
+  }
+  .ProseMirror > pre,
+  .ProseMirror > table {
+    contain-intrinsic-size: auto 100px;
+  }
+
+  /* content-visibility: auto 隐含 contain:paint,会裁剪溢出元素 padding box */
+  /* 的后代。两类元素需关闭 content-visibility: */
+  /*  1. fold toggle 按钮用 position:absolute + left:-28px(heading)/ */
+  /*     left:calc(-28px - 1em)(list_item)浮在元素外部左侧 gutter,被 contain:paint */
+  /*     裁剪 → 标题 toggle 完全不可见 / 列表 toggle 被截断。 */
+  /*  2. hr 选中态在内部 <hr> 上画 outline + outline-offset:2px,而 .velo-hr 的 */
+  /*     padding 仅 1px 0(左右 0px),outline 左右各溢出 2px 超出 padding box */
+  /*     → 左右被完全裁剪、上下被部分裁剪(同 fold toggle 裁剪原理)。 */
+  /* heading / ul / ol / .velo-hr 是 .ProseMirror 直接子元素,关闭 content-visibility */
+  /* 保留溢出可见性(性能影响可忽略:这些元素数量少且体积小)。 */
+  /* 3. 图片选中态:outline + outline-offset:2px 画在 .image-frame 上,frame 是 */
+  /*    inline-block 居中在 .velo-image-inline(block) 内,wrapper 又在 <p> 内。 */
+  /*    <p> 无 padding,outline 上下各溢出 2px 超出 <p> padding box → 上下被裁剪 */
+  /*    (左右因 wrapper 撑满 <p> 宽度而不溢出,故仅上下丢失)。 */
+  /* 4. mermaid widget(block Decoration.widget,是 .ProseMirror 直接子元素): */
+  /*    实际高度可达 ~450px(SVG max-height 400 + margin + padding + toolbar), */
+  /*    而 contain-intrinsic-size 默认仅 1.5em(~24px)。scrollToSelection(表格 */
+  /*    操作的 scrollIntoView)改 scrollTop 后,content-visibility:auto 按新位置 */
+  /*    渲染/跳过 widget,高度在 24px ↔ 450px 间跳变;overflow-anchor:none 使 */
+  /*    浏览器不补偿 → 视口跳到表格上方。mermaid 块数量少,关闭 content-visibility */
+  /*    的性能影响可忽略。 */
+  .ProseMirror > h1,
+  .ProseMirror > h2,
+  .ProseMirror > h3,
+  .ProseMirror > h4,
+  .ProseMirror > h5,
+  .ProseMirror > h6,
+  .ProseMirror > ul,
+  .ProseMirror > ol,
+  .ProseMirror > .velo-hr,
+  .ProseMirror > p:has(.velo-image-inline),
+  .ProseMirror > .mermaid-node {
+    content-visibility: visible;
+  }
+
+  /* 占位提示(空文档首段) */
+  .ProseMirror p.is-editor-empty:first-child::before {
+    color: #adb5bd;
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    pointer-events: none;
+  }
+
+  /* 选区 */
+  .ProseMirror ::selection {
+    background: #b4d5ff;
+  }
+
+  /* CellSelection(prosemirror-tables 拖蓝多选 / 行列拾取条整行整列选中)时, */
+  /* PM 给 .ProseMirror 加 .ProseMirror-hideselection class(selection.visible=false)。 */
+  /* 该 class 须把 ::selection 透明化 + 隐藏 caret,否则拖拽产生的原生文本选区 */
+  /* 仍高亮在最后一个 cell 上(看起来像文字被选中,而非 cell 被选中)。 */
+  /* 正常应由 prosemirror-view/style/prosemirror.css 提供,但本项目未引入该 CSS, */
+  /* 在此补齐等价规则。特异性高于上面的 .ProseMirror ::selection,优先生效。 */
+  .ProseMirror.ProseMirror-hideselection ::selection {
+    background: transparent;
+  }
+  .ProseMirror.ProseMirror-hideselection {
+    caret-color: transparent;
+  }
+
+  /* 自绘 caret(plugins/customCaret.ts):在非文本位置接管,关掉原生 caret 后用 */
+  /* overlay 画 1px 红条(消除 code_block 末行 / fold_placeholder 处 "明显更高" 的 */
+  /* line box caret,见 editor.md 关键取舍「非文本位置自绘 caret」)。 */
+  /* 接管由 JS 切 .velo-native-caret-off;未接管时 native caret-color 不变。 */
+  .velo-native-caret-off {
+    caret-color: transparent;
+  }
+  .velo-fake-caret {
+    position: absolute;
+    width: 1px;
+    background: currentColor;
+    pointer-events: none;
+    display: none;
+    animation: velo-caret-blink 1.06s step-end infinite;
+  }
+}
+
+@keyframes velo-caret-blink { 50% { opacity: 0; } }
+
+/* 补齐 prosemirror.css 的 separator 重置:Tailwind v4 Preflight(@layer base) */
+/* 全局设了 img { display: block },会让 PM 在行末 contenteditable="false" 行内 */
+/* atom 节点(如 <kbd> / emoji)后注入的 <img class="ProseMirror-separator"> 变成 */
+/* 块级,把紧随的 trailingBreak 挤到下一行。放顶层且不加 !important:unlayered 规则 */
+/* 稳赢 @layer base,同时 (0,1,1) 特异性低于 _editor-image / _editor-fold / _editor-code */
+/* 各自的专用覆盖。 */
+img.ProseMirror-separator {
+  display: inline;
+  border: none;
+  margin: 0;
+}
+
+/* 查找替换高亮(PM findHighlightPlugin / CM6 cmFindHighlightField 加的 Decoration)。 */
+/* 提到 .velo-editor 之外的全局层 —— 两套编辑器共用同一份 FindReplace,高亮 class */
+/* 须同时作用于 PM(.velo-editor 内)与 CM6(.velo-cm-source 内)。 */
+/* ::selection 只在选区处于焦点元素时绘制——焦点在 find 输入里时 ::selection */
+/* 不会画,所以必须用 Decoration 才能在用户 navigate 时持续看到高亮。 */
+/* 底色 / 描边同时下沉成自定义属性:实体命中装饰与高亮装饰被 PM 合并到同一枚 */
+/* span 时(font-size:0),要把高亮挪到 ::after 伪元素上,见下方 .velo-char-ref-inline。 */
+.velo-find-match {
+  --velo-find-bg: rgba(255, 215, 0, 0.35);
+  background-color: var(--velo-find-bg);
+  border-radius: 2px;
+}
+.velo-find-current {
+  --velo-find-bg: rgba(255, 165, 0, 0.6);
+  --velo-find-ring: 0 0 0 1px rgba(255, 140, 0, 0.7);
+  background-color: var(--velo-find-bg);
+  border-radius: 2px;
+  box-shadow: var(--velo-find-ring);
+}
+
+/* 字符实体源码态:&#x20; 等字面量临时替换解码字符时的浅灰提示色。 */
+/* 用 --editor-text-muted(亮 #888 / 暗 #aaa,由 index.scss 随主题翻面), */
+/* 不叠底色 —— 与正文只做字色区分,不打断阅读节奏。 */
+.velo-char-ref-source {
+  color: var(--editor-text-muted);
+}
+
+/* 反斜杠转义源码态:光标进入转义字符时展开的 `\` 浅灰提示色（字符本身保持正文色）, */
+/* 以及查找面板打开期间命中的转义字符前用 ::before 原位显示浅灰 `\`。 */
+.velo-escape-slash {
+  color: var(--editor-text-muted);
+}
+
+.velo-escape-inline::before {
+  content: '\\';
+  color: var(--editor-text-muted);
+}
+
+/* 查找面板打开期间不改 doc(matches 坐标会漂移),用纯装饰把命中的解码字符 */
+/* 原位显示成实体字面量:font-size:0 收掉解码字符的宽度,::after 里的字面量 */
+/* 顶上它的位置。PM 会把同区间的 findHighlight deco 与本 deco 合并成一枚 span, */
+/* 此时 font-size:0 让高亮背景塌成基线上的一条细线(实测),故把底色/描边挪到 */
+/* ::after;若两枚 deco 嵌套(高亮在外),外层 span 正常覆盖伪元素,不会叠加双底色。 */
+.velo-char-ref-inline {
+  font-size: 0;
+
+  &::after {
+    content: attr(data-char-ref);
+    font-size: var(--md-font-size, 16px);
+    color: var(--editor-text-muted);
+  }
+
+  &.velo-find-current,
+  &.velo-find-match {
+    background-color: transparent;
+    box-shadow: none;
+  }
+
+  &.velo-find-current::after,
+  &.velo-find-match::after {
+    background-color: var(--velo-find-bg);
+    border-radius: 2px;
+  }
+
+  &.velo-find-current::after {
+    box-shadow: var(--velo-find-ring);
+  }
+}
+
+/* ProseMirror drop-cursor:拖动时在落点画一条光标线(类似 Typora) */
+/* dropCursor({ color: false, class: 'velo-drop-cursor' }) 用 class hook。 */
+.velo-drop-cursor {
+  background: var(--md-primary-color, #1F71D9);
+  width: 2px;
+  margin-left: -1px;
+  pointer-events: none;
+}
+
+/* 阅读模式(readOnly → view.editable=false → .ProseMirror contenteditable="false"): */
+/* 隐藏所有"编辑类"交互按钮,保留导航 / 复制类。setReadOnly 翻 contenteditable, */
+/* CSS 立即响应,动态生效(无需 rebuild decorations / NodeView)。 */
+.velo-editor .ProseMirror[contenteditable="false"] {
+  .velo-code-lang-input-wrap {
+    pointer-events: none;
+    opacity: 0.6;
+  }
+  .mermaid-btn-delete,
+  .mermaid-btn-toggle,
+  .velo-toc-delete-btn,
+  .image-edit-btn {
+    display: none;
+  }
+  /* task checkbox:保留视觉但禁用点击(阅读模式不能切换 [ ]/[x]) */
+  .task-checkbox {
+    pointer-events: none;
+    cursor: default;
+  }
+}
+
+/* 专注模式(focusMode → .velo-editor.focus-mode): */
+/* 当前段落(focusModePlugin 用 Decoration.node 挂 .velo-focus-active)保持全不透明, */
+/* 其余顶层块降透明度。CSS 层接管视觉,plugin 只管标记当前块 —— 与 */
+/* codeLineNumberPlugin 同范式(setMeta 翻 per-block toggle,decorations 读 state)。 */
+.velo-editor.focus-mode .ProseMirror > * {
+  opacity: 0.25;
+  transition: opacity 200ms ease;
+}
+.velo-editor.focus-mode .ProseMirror > .velo-focus-active {
+  opacity: 1;
+}
+
+/* 源代码模式专注模式(focusMode → .velo-cm-source.focus-mode): */
+/* CM6 StateField(cmFocusModeField)用 Decoration.mark 给当前段落外的文本 */
+/* 挂 .velo-cm-focus-dim,与 PM 侧同视觉。 */
+.velo-cm-source.focus-mode .velo-cm-focus-dim {
+  opacity: 0.25;
+  transition: opacity 200ms ease;
+}
+
+/* ============================================================ */
+/*  公共 icon 按钮 —— 编辑器内所有纯图标交互按钮的基础样式 */
+/* */
+/*  使用规则(见 docs/architecture/styles.md「公共样式类」): */
+/*  - 按钮加 class="velo-icon-btn",删除类按钮再加 */
+/*    class="velo-icon-btn--danger" */
+/*  - 默认尺寸 1.75em × 1.75em、SVG 自动跟随容器字号(width/height: 1em) */
+/*  - 默认 hover 浅灰底; danger hover 红色 */
+/*  - 各按钮只需写自己的差异(尺寸 override / 颜色 / 定位 / 显现机制 / 折叠旋转) */
+/*  - 尺寸需 override 时(如 fold-toggle 24px 固定、frontmatter-fold 1.4em) */
+/*    在各自的按钮类里覆盖 width/height 即可 */
+/* ============================================================ */
+.velo-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  /* 图标默认灰色调(inherit 会落到编辑器 #333 近黑,太深),统一用 gray-400。 */
+  /* 需要特定灰色的按钮可在各自规则里 override(如 frontmatter fold 的 #888)。 */
+  cursor: pointer;
+  user-select: none;
+  line-height: 1;
+  vertical-align: middle;
+  width: 1.75em;
+  height: 1.75em;
+  opacity: 0.5;
+  transition: opacity 0.12s ease, visibility 0.12s ease,
+    background 0.12s ease, color 0.12s ease, transform 0.12s ease;
+  /* SVG 跟随容器字号(覆盖 makeSvg() 写入的固定 px width/height 属性) */
+  svg {
+    width: 1em;
+    height: 1em;
+  }
+  &:hover {
+    background: rgba(0, 0, 0, 0.06);
+    opacity: 0.8;
+  }
+}
+
+/* 隐藏变体 —— 默认不可见(opacity 0 + visibility hidden 组合:opacity 做过渡, */
+/* visibility 禁止交互直到显现),由父级 hover / .selected 等规则翻回可见。 */
+/* 适用:TOC 删除按钮(hover 容器显现)、图片编辑按钮(.selected 显现)。 */
+.velo-icon-btn--hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* danger 变体 —— 删除按钮(mermaid / TOC) */
+.velo-icon-btn--danger:hover {
+  opacity: 1;
+  color: #cf222e;
+  background: rgba(207, 34, 46, 0.1);
+}
+
+/* 浮在任意内容之上的 icon 按钮(深色图片 / 透明 PNG / 加载失败占位符): */
+/* 不透明底板让可读性与底层内容解耦,亮暗由 --surface-3 自动翻面,不新增色值。 */
+/* 不覆盖 opacity —— 显隐仍由 --hidden 与各按钮的 .selected 规则控制。 */
+.velo-icon-btn--on-media {
+  box-sizing: border-box;
+  background: var(--surface-3);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-card);
+  color: var(--editor-text-muted);
+
+  &:hover {
+    /* 公共 hover 的半透明浅灰底会在深色图片上重新变透明,这里维持实底 */
+    background: var(--surface-3);
+  }
+}
+
+/* 暗色模式:底灰换成浅灰底,hover 换成浅灰底,图标默认浅色(亮色 #888) */
+:is(.dark .velo-editor, .velo-editor.dark) {
+  .velo-icon-btn {
+    color: var(--editor-text-muted);
+  }
+  .velo-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .velo-icon-btn--danger:hover {
+    color: #f85149;
+    background: rgba(248, 81, 73, 0.1);
+  }
+  /* 暗色公共 hover 规则特异性更高,on-media 的实底要在这里再压一次 */
+  .velo-icon-btn--on-media:hover {
+    background: var(--surface-3);
+  }
+}
+
+/* 行首 `/` 斜杠命令激活且无输入关键词时的行内占位提示（Decoration.widget） */
+.velo-slash-placeholder {
+  color: var(--editor-text-muted);
+  opacity: 0.65;
+  pointer-events: none;
+  user-select: none;
+}

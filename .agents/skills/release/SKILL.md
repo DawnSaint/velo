@@ -39,7 +39,7 @@ description: >-
 npm run ci
 ```
 
-等价于依次执行：`type-check` → `lint:deps` → `lint:console` → `lint:sass` → `lint:design-tokens` → `knip` → `eslint --quiet` → `test` → `build`。
+等价于依次执行：`type-check` → `lint:deps` → `lint:console` → `lint:design-tokens` → `knip` → `eslint --quiet` → `test` → `build`。
 
 ## 3. release-please 自动化与多平台构建
 

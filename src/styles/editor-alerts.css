@@ -1,13 +1,13 @@
-// GitHub 风格警告框(alert / callout)
-//
-// 5 种 variant:note / tip / important / warning / caution
-// 左侧 4px 主题色竖条 + 顶部 type 标签 + GitHub octicon SVG 图标。结构 toDOM:
-//   <div class="velo-alert velo-alert-{variant}" data-variant="...">
-//     <p>正文...</p>
-//   </div>
-// ::before 伪元素生成顶部 type 标签(图标用 background-image 内联 SVG,标签文字用 content)
-//
-// 5 variant 重复代码不抽 @each:SVG 字符串 + URL encode 跨行容易出岔子,保守保留 5 段手写。
+/* GitHub 风格警告框(alert / callout) */
+/* */
+/* 5 种 variant:note / tip / important / warning / caution */
+/* 左侧 4px 主题色竖条 + 顶部 type 标签 + GitHub octicon SVG 图标。结构 toDOM: */
+/*   <div class="velo-alert velo-alert-{variant}" data-variant="..."> */
+/*     <p>正文...</p> */
+/*   </div> */
+/* ::before 伪元素生成顶部 type 标签(图标用 background-image 内联 SVG,标签文字用 content) */
+/* */
+/* 5 variant 重复代码不抽 @each:SVG 字符串 + URL encode 跨行容易出岔子,保守保留 5 段手写。 */
 
 .velo-editor {
   .velo-alert {
@@ -68,7 +68,7 @@
   }
 }
 
-// 暗色警告框:背景换深色,主题色提亮,SVG 图标也用提亮色
+/* 暗色警告框:背景换深色,主题色提亮,SVG 图标也用提亮色 */
 :is(.dark .velo-editor, .velo-editor.dark) {
   .velo-alert {
     background: rgba(255, 255, 255, 0.04);

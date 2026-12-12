@@ -2,7 +2,7 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import App from './App.vue'
 
-import './styles/index.scss'
+import './styles/index.css'
 import './styles/tailwind.css'
 import { mark } from '@/utils/perf'
 import { vVeloScroll } from './directives/veloScroll'

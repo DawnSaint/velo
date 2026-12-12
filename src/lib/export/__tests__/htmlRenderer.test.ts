@@ -21,9 +21,9 @@ vi.mock('../svgRaster', () => ({
 
 // 用于 SCSS 源读取:vitest 跑 `?inline` / `?raw` 对 .scss 都返回空(同 katex
 // woff2 测试,见 katexCss.ts 注释)。直接从 fs 读 SCSS 源更可靠。
-const FOOTNOTE_SCSS_PATH = resolvePath(__dirname, '../../../styles/_footnote.scss')
-function readFootnoteScss(): string {
-  return readFileSync(FOOTNOTE_SCSS_PATH, 'utf8')
+const FOOTNOTE_CSS_PATH = resolvePath(__dirname, '../../../styles/footnote.css')
+function readFootnoteCss(): string {
+  return readFileSync(FOOTNOTE_CSS_PATH, 'utf8')
 }
 
 const baseOpts = (content: string) => resolveExportThemes({
@@ -198,21 +198,20 @@ describe('htmlRenderer', () => {
       // SCSS 编译产物在 prod build 由 Vite 走 sass-loader 展开 @forward + 嵌套,
       // 这些规则块落到 .velo-editor 容器里,跟此处断言的"在 .velo-editor
       // .footnote-ref 块内"语义同源。
-      const scss = readFootnoteScss()
+      const css = readFootnoteCss()
       // .footnote-ref 自身:主色 + 圆角 + 字号 + 走 --md-doc-primary-color 变量
-      expect(scss).toMatch(/\.velo-editor\s+\.footnote-ref\s*\{[^}]*color:\s*var\(--md-doc-primary-color/)
-      expect(scss).toMatch(/\.velo-editor\s+\.footnote-ref\s*\{[^}]*border-radius:\s*3px/)
-      expect(scss).toMatch(/\.velo-editor\s+\.footnote-ref\s*\{[^}]*font-size:\s*0\.85em/)
+      expect(css).toMatch(/\.velo-editor\s+\.footnote-ref\s*\{[^}]*color:\s*var\(--md-doc-primary-color/)
+      expect(css).toMatch(/\.velo-editor\s+\.footnote-ref\s*\{[^}]*border-radius:\s*3px/)
+      expect(css).toMatch(/\.velo-editor\s+\.footnote-ref\s*\{[^}]*font-size:\s*0\.85em/)
       // hover 高亮 —— 跟编辑器内 .footnote-ref-node:hover 同款 color-mix
-      // (SCSS 源是嵌套 &:hover,编译后展开成 .velo-editor .footnote-ref:hover,
-      // 断言 SCSS 源里 .footnote-ref 块下含 &:hover { + 同款 color-mix)
-      expect(scss).toMatch(/\.velo-editor\s+\.footnote-ref\s*\{[\s\S]*?&:hover\s*\{[\s\S]*?color-mix\([^)]*--md-doc-primary-color/)
+      // (源是原生嵌套 &:hover,构建后由 Lightning CSS 展开成 .velo-editor .footnote-ref:hover)
+      expect(css).toMatch(/\.velo-editor\s+\.footnote-ref\s*\{[\s\S]*?&:hover\s*\{[\s\S]*?color-mix\([^)]*--md-doc-primary-color/)
       // <a> 在 sup 内:inherit color + 去 underline(否则浏览器默认蓝下划线盖掉主色)
-      expect(scss).toMatch(/\.velo-editor\s+\.footnote-ref\s+a\s*\{[^}]*color:\s*inherit/)
-      expect(scss).toMatch(/\.velo-editor\s+\.footnote-ref\s+a\s*\{[^}]*text-decoration:\s*none/)
-      // 反例:_footnote.scss 必须保留编辑器侧的 .footnote-ref-node 规则,
+      expect(css).toMatch(/\.velo-editor\s+\.footnote-ref\s+a\s*\{[^}]*color:\s*inherit/)
+      expect(css).toMatch(/\.velo-editor\s+\.footnote-ref\s+a\s*\{[^}]*text-decoration:\s*none/)
+      // 反例:footnote.css 必须保留编辑器侧的 .footnote-ref-node 规则,
       // 两套规则共享视觉但分头定义(导出侧不需要 contentEditable 专有样式)
-      expect(scss).toMatch(/\.velo-editor\s+\.footnote-ref-node\s*\{/)
+      expect(css).toMatch(/\.velo-editor\s+\.footnote-ref-node\s*\{/)
     })
 
     it('slugifies non-ASCII footnote labels consistently for ref + def', async () => {
@@ -232,12 +231,12 @@ describe('htmlRenderer', () => {
     // editor 的 `.velo-code-block:not(.velo-code-has-header)` 会画一条预留
     // header(::before + padding-top),与仅 editor 存在的 CodeHighlightWidget
     // 共用高度保持两态外框等高;导出 walker 只输出裸 <pre>,这条就是纯空条。
-    // 断言 exportStyles.scss 末尾有 export-only 覆盖(同 footnote 的源断言)。
-    const scss = readFileSync(resolvePath(__dirname, '../exportStyles.scss'), 'utf8')
-    expect(scss).toMatch(
+    // 断言 exportStyles.css 末尾有 export-only 覆盖(同 footnote 的源断言)。
+    const css = readFileSync(resolvePath(__dirname, '../exportStyles.css'), 'utf8')
+    expect(css).toMatch(
       /\.velo-editor\s+pre\.velo-code-block:not\(\.velo-code-has-header\):not\(\[data-language='mermaid'\]\)\s*\{[^}]*padding-top:\s*0\.75em/s,
     )
-    expect(scss).toMatch(/&::before\s*\{[^}]*display:\s*none/s)
+    expect(css).toMatch(/&::before\s*\{[^}]*display:\s*none/s)
   })
 
   it('renders GitHub-flavored alerts ([!TYPE]) as velo-alert divs', async () => {

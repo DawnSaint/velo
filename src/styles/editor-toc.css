@@ -1,14 +1,14 @@
-// TOC (Table of Contents) 目录渲染样式
-//
-// 结构:
-//   .velo-toc (position: relative, hover 时显示删除按钮)
-//     ul.velo-toc-list
-//       li.velo-toc-item (--toc-level CSS 变量控制缩进)
-//         span.velo-toc-link
-//         ul.velo-toc-list (children)
-//
-// 动画:
-//   .velo-toc-highlight — 点击 TOC 项跳转后 heading 闪烁反馈(1.5s)
+/* TOC (Table of Contents) 目录渲染样式 */
+/* */
+/* 结构: */
+/*   .velo-toc (position: relative, hover 时显示删除按钮) */
+/*     ul.velo-toc-list */
+/*       li.velo-toc-item (--toc-level CSS 变量控制缩进) */
+/*         span.velo-toc-link */
+/*         ul.velo-toc-list (children) */
+/* */
+/* 动画: */
+/*   .velo-toc-highlight — 点击 TOC 项跳转后 heading 闪烁反馈(1.5s) */
 
 .velo-editor {
   .velo-toc {
@@ -53,9 +53,9 @@
     color: var(--editor-text-muted);
   }
 
-  // 删除按钮 —— .velo-icon-btn + .velo-icon-btn--danger(红色 hover)
-  // + .velo-icon-btn--hidden(默认隐藏)提供全部基础,这里只写差异——
-  // 绝对定位、父级 hover 显现。
+  /* 删除按钮 —— .velo-icon-btn + .velo-icon-btn--danger(红色 hover) */
+  /* + .velo-icon-btn--hidden(默认隐藏)提供全部基础,这里只写差异—— */
+  /* 绝对定位、父级 hover 显现。 */
   .velo-toc-delete-btn {
     position: absolute;
     top: 0.5em;
@@ -72,11 +72,11 @@
   }
 }
 
-// 点击 TOC 项跳转后 heading 闪烁反馈
-// 原本写 :global(.velo-toc-highlight) 是 CSS Modules 语法,但本文件是普通
-// SCSS partial(走 @forward 复用,不是 .module.scss),CSS Modules 不生效,
-// :global() 被原样输出给 lightningcss → 'global' is not a valid pseudo-class
-// 警告(也不影响功能,只是 prod build 噪)。这里不做 scope,直接写类名。
+/* 点击 TOC 项跳转后 heading 闪烁反馈 */
+/* 原本写 :global(.velo-toc-highlight) 是 CSS Modules 语法,但本文件是普通 */
+/* SCSS partial(走 @forward 复用,不是 .module.scss),CSS Modules 不生效, */
+/* :global() 被原样输出给 lightningcss → 'global' is not a valid pseudo-class */
+/* 警告(也不影响功能,只是 prod build 噪)。这里不做 scope,直接写类名。 */
 .velo-toc-highlight {
   animation: toc-flash 1.5s ease-out;
 }
@@ -86,7 +86,7 @@
   100%{ background-color: transparent; color: inherit; }
 }
 
-// 暗色模式
+/* 暗色模式 */
 :is(.dark .velo-editor, .velo-editor.dark) {
   .velo-toc {
     background: var(--surface-1);

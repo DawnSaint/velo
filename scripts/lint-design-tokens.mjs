@@ -1,4 +1,4 @@
-// lint:design-tokens — 检测 SCSS / Vue <style> 中的硬编码颜色
+// lint:design-tokens — 检测 CSS / SCSS / Vue <style> 中的硬编码颜色
 //
 // 规则（见 docs/architecture/styles.md）：
 // - UI chrome 背景色应走海拔变量 var(--surface-N)，不硬编码
@@ -8,7 +8,7 @@
 // - 允许：rgba(0,0,0,0.08) 等海拔配套叠加层（--surface-border / --surface-hover 等
 //   已定义为变量，但部分局部覆盖仍用直写 rgba，属存量技术债，baseline 记录）
 //
-// 检测对象：src/**/*.scss + src/**/*.vue 的 <style> 块
+// 检测对象：src/**/*.css + src/**/*.scss + src/**/*.vue 的 <style> 块
 // 退出码：0 = 通过（或仅 baseline 内的违规），1 = 发现 baseline 外的新违规
 //
 // 初次运行用 --baseline 生成 baseline 文件，后续运行对比 baseline 防新增
@@ -33,13 +33,14 @@ const COLOR_PATTERNS = [
 ]
 
 // ── 文件收集 ──────────────────────────────────────────────
-function collectFiles(dir, ext) {
+function collectFiles(dir, exts) {
+  const extList = Array.isArray(exts) ? exts : [exts]
   const results = []
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) {
-      results.push(...collectFiles(full, ext))
-    } else if (entry.isFile() && full.endsWith(ext)) {
+      results.push(...collectFiles(full, extList))
+    } else if (entry.isFile() && extList.some((ext) => full.endsWith(ext))) {
       results.push(full)
     }
   }
@@ -96,50 +97,76 @@ function isInsideVar(pos, varRanges) {
   return varRanges.some(([start, end]) => pos >= start && pos < end)
 }
 
-// 检查某位置是否在注释中
-function isInComment(line, pos) {
-  const before = line.substring(0, pos)
-  // 行内注释 /* ... */ 或 //
-  const blockComment = before.lastIndexOf('/*')
-  if (blockComment !== -1 && before.indexOf('*/', blockComment) === -1) return true
-  const lineComment = before.lastIndexOf('//')
-  if (lineComment !== -1) return true
-  return false
+// 剥离单行中的注释（支持跨行 /* ... */ 与 //），返回等长掩码字符串及更新后的块注释状态
+function maskComments(line, inBlockComment) {
+  let out = ''
+  let i = 0
+  let inBlock = inBlockComment
+  while (i < line.length) {
+    if (inBlock) {
+      if (line[i] === '*' && line[i + 1] === '/') {
+        out += '  '
+        i += 2
+        inBlock = false
+      } else {
+        out += ' '
+        i += 1
+      }
+      continue
+    }
+    if (line[i] === '/' && line[i + 1] === '*') {
+      out += '  '
+      i += 2
+      inBlock = true
+      continue
+    }
+    if (line[i] === '/' && line[i + 1] === '/') {
+      out += ' '.repeat(line.length - i)
+      break
+    }
+    out += line[i]
+    i += 1
+  }
+  return { masked: out, inBlockComment: inBlock }
+}
+
+function scanLines(lines, relPath, startLine, violations) {
+  let inBlockComment = false
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i]
+    const commentResult = maskComments(rawLine, inBlockComment)
+    inBlockComment = commentResult.inBlockComment
+    const { stripped, ranges } = stripVarCalls(commentResult.masked)
+
+    for (const { regex, label } of COLOR_PATTERNS) {
+      const localRegex = new RegExp(regex.source, regex.flags)
+      let match
+      while ((match = localRegex.exec(stripped)) !== null) {
+        const pos = match.index
+        if (isInsideVar(pos, ranges)) continue
+        violations.push({
+          file: relPath,
+          line: startLine + i,
+          col: pos + 1,
+          color: match[0],
+          type: label,
+          content: rawLine.trim(),
+        })
+      }
+    }
+  }
 }
 
 // ── 主逻辑 ────────────────────────────────────────────────
 function findViolations() {
   const violations = []
 
-  // 扫描 SCSS 文件
-  const scssFiles = collectFiles(srcDir, '.scss')
-  for (const file of scssFiles) {
+  // 扫描 CSS / SCSS 样式表
+  const styleFiles = collectFiles(srcDir, ['.css', '.scss'])
+  for (const file of styleFiles) {
     const content = fs.readFileSync(file, 'utf8')
-    const lines = content.split('\n')
     const relPath = path.relative(projectRoot, file).replace(/\\/g, '/')
-
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]
-      const { stripped, ranges } = stripVarCalls(line)
-
-      for (const { regex, label } of COLOR_PATTERNS) {
-        const localRegex = new RegExp(regex.source, regex.flags)
-        let match
-        while ((match = localRegex.exec(stripped)) !== null) {
-          const pos = match.index
-          if (isInsideVar(pos, ranges)) continue
-          if (isInComment(line, pos)) continue
-          violations.push({
-            file: relPath,
-            line: i + 1,
-            col: pos + 1,
-            color: match[0],
-            type: label,
-            content: line.trim(),
-          })
-        }
-      }
-    }
+    scanLines(content.split('\n'), relPath, 1, violations)
   }
 
   // 扫描 Vue <style> 块
@@ -150,29 +177,7 @@ function findViolations() {
     const relPath = path.relative(projectRoot, file).replace(/\\/g, '/')
 
     for (const block of blocks) {
-      const lines = block.content.split('\n')
-      for (let i = 0; i < lines.length; i++) {
-        const line = lines[i]
-        const { stripped, ranges } = stripVarCalls(line)
-
-        for (const { regex, label } of COLOR_PATTERNS) {
-          const localRegex = new RegExp(regex.source, regex.flags)
-          let match
-          while ((match = localRegex.exec(stripped)) !== null) {
-            const pos = match.index
-            if (isInsideVar(pos, ranges)) continue
-            if (isInComment(line, pos)) continue
-            violations.push({
-              file: relPath,
-              line: block.startLine + i,
-              col: pos + 1,
-              color: match[0],
-              type: label,
-              content: line.trim(),
-            })
-          }
-        }
-      }
+      scanLines(block.content.split('\n'), relPath, block.startLine, violations)
     }
   }
 

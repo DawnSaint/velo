@@ -198,8 +198,8 @@
 }
 
 
-// mermaid 按钮浮在暗色 SVG 图上调灰色调可见;亮色 color gray-400 已由公共类覆盖,
-// 暗色 hover 浅灰底已由公共类暗色规则覆盖,这里只写颜色差异。
+/* mermaid 按钮浮在暗色 SVG 图上调灰色调可见;亮色 color gray-400 已由公共类覆盖, */
+/* 暗色 hover 浅灰底已由公共类暗色规则覆盖,这里只写颜色差异。 */
 .dark .mermaid-btn,
 .dark .velo-editor .mermaid-btn {
   color: var(--chrome-text-secondary);

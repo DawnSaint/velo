@@ -2,9 +2,24 @@ import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'vite'
 
+// Lightning CSS 目标版本编码：(major << 16) | (minor << 8)
+// 覆盖 Tauri 2 三端 WebView 基线：Windows WebView2 (Chrome/Edge 111+)、
+// macOS WKWebView / Linux WebKitGTK (Safari 16.0+)，降级 CSS Nesting 与静态 color-mix()
+const cssVer = (major: number, minor = 0) => (major << 16) | (minor << 8)
+
 export default defineConfig({
   base: './',
   plugins: [vue(), tailwindcss()],
+  css: {
+    transformer: 'lightningcss',
+    lightningcss: {
+      targets: {
+        chrome: cssVer(111),
+        edge: cssVer(111),
+        safari: cssVer(16, 0),
+      },
+    },
+  },
   resolve: {
     tsconfigPaths: true,
     // C1: decode-named-character-reference（remark-parse 传递依赖）有条件导出:
@@ -57,6 +72,8 @@ export default defineConfig({
   },
   build: {
     cssCodeSplit: false,
+    cssMinify: 'lightningcss',
+    cssTarget: ['chrome111', 'edge111', 'safari16.0'],
     chunkSizeWarningLimit: 20000,
   },
 })

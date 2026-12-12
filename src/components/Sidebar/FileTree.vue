@@ -947,7 +947,7 @@ function displaySuffix(node: TreeNode): string {
   />
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 /* sticky 目录头:最后一行底部加浅 shadow,模拟"浮起"层级分隔。
  * 亮色用淡墨色,暗色用淡黑,与 splitter shadow 同色系。 */
 .sticky-shadow {

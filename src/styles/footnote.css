@@ -116,7 +116,7 @@
   border-radius: 2px;
   padding: 0 2px;
   transition: background-color 0.15s;
-  // 去掉浏览器默认 <dt> 边距,避免与 flex 排版冲突
+  /* 去掉浏览器默认 <dt> 边距,避免与 flex 排版冲突 */
   margin: 0;
 
   &:hover {

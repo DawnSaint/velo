@@ -1,25 +1,26 @@
 # Styles Architecture
 
-> **本文件负责**：样式系统的分工规约 —— SCSS / Tailwind / Vue scoped style / TS 行内样式各自的使用边界、暗色模式策略、CSS 变量、class 命名与公共样式类。
+> **本文件负责**：样式系统的分工规约 —— 原生 CSS 模块 / `@layer` 层叠治理 / Tailwind / Vue scoped style / TS 行内样式各自的使用边界、暗色模式策略、CSS 变量、class 命名与公共样式类。
 >
 > **何时阅读**：新增 / 修改任何样式来源、加 CSS 变量、加 / 删 class 名、处理暗色模式、判断"这个样式该写在哪"时。
 >
-> **代码入口**：`src/styles/index.scss`（入口 + `@layer base`）、`src/styles/_*.scss`、`src/styles/tailwind.css`、`src/lib/export/exportStyles.scss`、`src/directives/veloScroll.ts`、`public/theme-boot.js`。
+> **代码入口**：`src/styles/index.css`（`@layer` 声明 + 入口）、`src/styles/*.css`、`src/styles/tailwind.css`、`src/lib/export/exportStyles.css`、`src/directives/veloScroll.ts`、`public/theme-boot.js`。
 >
 > **相关文档**：[架构入口](../ARCHITECTURE.md) · [编辑器架构](./editor.md) · [导出架构](./export.md)
 
 ## 红线
 
-- **禁止新增 Sass（全面转向现代原生 CSS）**：严禁新建 `.scss` / `.sass` 文件；所有新建 `.vue` 组件严禁使用 `<style lang="scss">`，统一使用原生 `<style scoped>` 或 `<style>`；严禁新增 `$变量`、`@mixin`、`@include`、`@extend`、`@use`、`@forward`、`@import` 及 Sass 颜色函数（`darken()`、`lighten()`、`rgba($var, 0.2)` 等）。
-- **DOM 由谁创建决定样式写在哪**：Vue 模板 → Tailwind / scoped；PM 命令式 DOM → TS 设 class + 样式文件写规则；全局 → `index.scss` `@layer base`；导出 → `exportStyles.scss`。
+- **禁止新增 Sass（全面转向现代原生 CSS）**：全库 `.scss` / `.sass` 与 `<style lang="scss">` 已清零；严禁新建 `.scss` / `.sass` 文件、`<style lang="scss">` 块或任何 Sass 专属语法（`$变量`、`@mixin`、`@include`、`@extend`、`@use`、`@forward` 及 Sass 颜色函数）。
+- **DOM 由谁创建决定样式写在哪**：Vue 模板 → Tailwind / scoped；PM 命令式 DOM → TS 设 class + 原生 CSS 模块写规则；全局 → `index.css` `@layer base`；导出 → `exportStyles.css`。
 - **UI chrome 背景一律走海拔变量** `bg-[var(--surface-N)]`，不写 `bg-white dark:bg-[#xxx]` 硬编码；文字走 `--chrome-text-*`。
 - **不要定义"看起来可自定义但从未被注入"的变量**；不需要运行时切换的颜色直接写硬编码。
 - **海拔灰阶里不混强调色**：`--surface-*` 保持中性微冷，主题色只点交互 / 选中 / 标题。
 - **Vue 组件暗色优先 Tailwind `dark:` variant**；scoped style 里无法用 Tailwind 表达时才 `:global(.dark ...)`。
-- **SCSS 编辑器内容的暗色保持三路写法**（`html.dark` / `.dark` / `.velo-editor.dark`），用 `:is()` 折叠；不要集中到 `_editor-dark.scss`（那里只放跨模块通用规则）。
+- **编辑器内容的暗色保持三路写法**（`html.dark` / `.dark` / `.velo-editor.dark`），用 `:is()` 折叠；不要集中到 `editor-dark.css`（那里只放跨模块通用规则）。
 - **不写"有 class 名但无 CSS 规则"的幽灵 class**；需要 JS 选择器 / 语义标记一律用 `data-` 属性（或 `data-testid`）。
 - **scoped style 里不硬编码与 Tailwind 调色板重复的 RGB 值**，改用 `var(--color-gray-100)`（Tailwind v4 暴露）或在注释标明对应色阶。
-- **不要把 Tailwind import 合并进 SCSS**：Sass 会拦截 `@import`，Tailwind 入口必须是独立的 `tailwind.css`。
+- **Tailwind 保持独立入口 `tailwind.css`**：避免编辑 `src/styles/*.css` 时触发 Tailwind 扫描重算，同时由 `index.css` 顶部的 `@layer` 声明统一协调层叠顺序。
+- **CodeMirror 6 覆写（`editor-cm.css`）不得入 `@layer`**：CM6 `style-mod` 运行时向 `<head>` 注入无层 `<style>`，CSS 规范中无层规则恒高于任意 `@layer`，因此 `editor-cm.css` 必须以无层方式引入，靠选择器特异性压过 CM6 `baseTheme`。
 
 ## 架构
 
@@ -27,12 +28,13 @@
 
 | 场景 | 用什么 | 位置 |
 | --- | --- | --- |
-| PM 编辑器内容（NodeView / Decoration 创建的 DOM） | SCSS partials | `src/styles/_*.scss` → `index.scss` |
-| Vue 组件布局 / 间距 / 简单状态色 | Tailwind v4 工具类 | `tailwind.css` + 模板 `class=""` |
-| Vue 组件复杂交互（伪元素 / 动画 / 多层选择器） | `<style scoped>` | 各 `.vue` |
-| 跨组件全局样式（scrollbar / reset） | SCSS `@layer base` | `index.scss` |
-| TS 命令式 DOM 的 class 定义 | SCSS partials | `src/styles/_*.scss` |
-| 导出 HTML 独立样式表 | `exportStyles.scss` | `src/lib/export/` |
+| PM 编辑器内容（NodeView / Decoration 创建的 DOM） | 原生 CSS 模块（`@layer editor`） | `src/styles/*.css` → `index.css` |
+| CM6 源码模式覆写 | 原生 CSS 模块（无层） | `src/styles/editor-cm.css` → `index.css` |
+| Vue 组件布局 / 间距 / 简单状态色 | Tailwind v4 工具类（`@layer utilities`） | `tailwind.css` + 模板 `class=""` |
+| Vue 组件复杂交互（伪元素 / 动画 / 多层选择器） | `<style scoped>`（无层） | 各 `.vue` |
+| 跨组件全局样式（scrollbar / reset） | 原生 CSS `@layer base` | `index.css` |
+| TS 命令式 DOM 的 class 定义 | 原生 CSS 模块（`@layer editor` / `components`） | `src/styles/*.css` |
+| 导出 HTML 独立样式表 | `exportStyles.css` | `src/lib/export/` |
 
 决策树：
 
@@ -40,30 +42,45 @@
 这个样式服务的 DOM 是谁创建的？
 ├─ Vue 模板 → 能用 Tailwind 表达？ → class=""
 │            → 需要伪元素 / 动画 / 复杂选择器？ → <style scoped>
-├─ PM NodeView / Decoration → TS 设 className，SCSS partial 写规则
-├─ 全局（scrollbar / reset）→ index.scss @layer base
-└─ 导出 HTML → exportStyles.scss
+├─ PM NodeView / Decoration → TS 设 className，src/styles/*.css 写规则
+├─ 全局（scrollbar / reset）→ index.css @layer base
+└─ 导出 HTML → exportStyles.css
 ```
 
-### SCSS partials
+### 原生 CSS 模块与 `@layer` 层叠治理
 
-`index.scss` 统一 `@forward`。命名：编辑器 DOM 用 `_editor-<功能>.scss`，独立组件（math / mermaid / footnote / context-menu / settings）不带前缀。
+`index.css` 顶部统一声明层叠顺序：
 
-| partial | 覆盖 |
-| --- | --- |
-| `_fonts.scss` | 内嵌字体 `@font-face`（Google Sans / Google Sans Code / JetBrains Mono 等）+ `--font-mono` fallback |
-| `_editor-base.scss` | PM 壳 / 选区 / find 高亮 / drop-cursor / 专注模式 / 阅读模式 / 公共 icon 按钮 |
-| `_editor-typography.scss` | 标题 / 段落 / 引用 / 链接 / kbd / mark / details |
-| `_editor-lists.scss` | ul / ol / li + 任务列表 checkbox |
-| `_editor-code.scss` | 行内 code + shiki 双主题 + 代码块 header + 语言下拉 + CM6 源码模式 |
-| `_editor-tables.scss`、`_editor-image.scss`、`_editor-html-blocks.scss`、`_editor-alerts.scss`、`_editor-toc.scss`、`_editor-fold.scss`、`_editor-hr.scss`、`_editor-frontmatter.scss` | 同名功能 |
-| `_editor-dark.scss` | 跨模块通用暗色规则（非 alert / 非 image） |
-| `_editor-diff.scss` | WYSIWYG diff 装饰 |
-| `_math.scss`、`_mermaid.scss`、`_footnote.scss` | 独立 NodeView |
-| `_context-menu.scss` | 右键菜单通用项 + `.velo-kbd` |
-| `_settings.scss` | 设置页共享控件（row / switch / select / slider） |
+```css
+@layer theme, tokens, base, components, editor, utilities;
+```
 
-新增编辑器节点样式：建 partial → `index.scss` 加 `@forward` → 暗色规则写在同一 partial 内。
+- **`theme`**：Tailwind v4 调色板与设计变量
+- **`tokens`**：`fonts.css`（`@font-face`）与 Velo 海拔 / 文字 / 滚动条变量
+- **`base`**：Tailwind Preflight + `index.css` 全局 reset 与原生滚动条
+- **`components`**：跨组件共享语义类（`context-menu.css`、`settings.css`、`.velo-scroll*`、`.velo-splitter*`），位于 `utilities` 之下，允许组件侧 Tailwind 工具类直接覆盖尺寸/间距
+- **`editor`**：ProseMirror 编辑器内容样式，位于 `base` 之上避免被 Preflight 重置，位于 `utilities` 之下允许容器外壳工具类生效
+- **`utilities`**：Tailwind v4 工具类
+- **无层（高于所有 `@layer`）**：`editor-cm.css`（对抗 CM6 `style-mod` 运行时注入的无层 `<style>`）、`body.velo-dragging-sidebar .velo-editor` 与 Vue `<style scoped>`
+
+命名：编辑器 DOM 用 `editor-<功能>.css`，独立组件（math / mermaid / footnote / context-menu / settings）不带前缀，由 `index.css` 通过 `@import './xxx.css' layer(...);` 引入。
+
+| 模块 | 所属层 | 覆盖 |
+| --- | --- | --- |
+| `fonts.css` | `tokens` | 内嵌字体 `@font-face`（Google Sans / Google Sans Code / JetBrains Mono 等）+ `--font-mono` fallback |
+| `editor-base.css` | `editor` | PM 壳 / 选区 / find 高亮 / drop-cursor / 专注模式 / 阅读模式 / 公共 icon 按钮 |
+| `editor-typography.css` | `editor` | 标题 / 段落 / 引用 / 链接 / kbd / mark / details |
+| `editor-lists.css` | `editor` | ul / ol / li + 任务列表 checkbox |
+| `editor-code.css` | `editor` | 行内 code + shiki 双主题 + 代码块 header + 语言下拉 |
+| `editor-cm.css` | 无层 | CM6 源码模式覆写（未引入 `exportStyles.css`，避免导出 HTML 冗余） |
+| `editor-tables.css`、`editor-image.css`、`editor-html-blocks.css`、`editor-alerts.css`、`editor-toc.css`、`editor-fold.css`、`editor-hr.css`、`editor-emoji.css`、`editor-frontmatter.css` | `editor` | 同名功能 |
+| `editor-dark.css` | `editor` | 跨模块通用暗色规则（非 alert / 非 image） |
+| `editor-diff.css` | `editor` | WYSIWYG diff 装饰 |
+| `math.css`、`mermaid.css`、`footnote.css` | `editor` | 独立 NodeView |
+| `context-menu.css` | `components` | 右键菜单通用项 + `.velo-kbd` |
+| `settings.css` | `components` | 设置页共享控件（row / switch / select / slider） |
+
+新增编辑器节点样式：建 `src/styles/<name>.css` → `index.css` 加 `@import './<name>.css' layer(editor);` → 暗色规则写在同一文件内。
 
 ### Tailwind v4
 
@@ -74,7 +91,7 @@
 
 ### Vue scoped style
 
-大部分带 `<style scoped>` 的组件已为纯 CSS，仅存量 `TabBar.vue` / `FileTree.vue` 仍保留 `lang="scss"`。
+全库 Vue 组件 `<style scoped>` 均已为纯原生 CSS（Phase 3 完成，`lang="scss"` 已清零）。
 
 ### 现代原生 CSS 编写约束（Sass 出清规范）
 
@@ -89,7 +106,16 @@
   - 错误：`.card { &-header { ... } }`
 - **编辑器 DOM 与层叠权重**：编写 ProseMirror / CodeMirror 相关的 `:deep()` 样式时保持选择器尽量扁平，避免多层嵌套引发原生 `:is()` 权重漂移。
 - **存量 `.scss` 只减不增**：在已有 `.scss` 或 `lang="scss"` 中做局部修改时，新增代码必须使用纯原生 CSS 语法；若修改的组件已无任何 Sass 专属语法，可顺手移除 `lang="scss"` 并验证浅色 / 暗黑主题表现。
-- **提交前校验**：涉及样式变动时执行 `npm run lint:sass` 与 `npm run lint:design-tokens`。
+- **提交前校验**：涉及样式变动时执行 `npm run lint:design-tokens`。
+
+#### Sass 出清已完成（Phase 0–5）
+
+- **全库零 Sass**：全部 `.scss` / `.sass` 与 `<style lang="scss">` 已清零，`package.json` 已卸载 `sass` 依赖（原过渡期 `lint:sass` 脚手架已同步移除，由 Vite + Lightning CSS 直接兜底），架构决策见 [DECISIONS.md](../DECISIONS.md)。
+- **层叠治理**：`src/styles/index.css` 显式声明 `@layer theme, tokens, base, components, editor, utilities;`，以 `@import ... layer(...)` 归类各模块；`editor-cm.css` 刻意不入层以对抗 CM6 `style-mod` 运行时注入的无层样式。
+- **兼容层与工具链**：
+  - `vite.config.ts` 已启用 Lightning CSS（`css.transformer: 'lightningcss'`、`build.cssMinify: 'lightningcss'`），目标 WebView 基线锁定 `chrome111` / `edge111` / `safari16.0`（覆盖 Windows WebView2、macOS WKWebView 与 Linux WebKitGTK），构建与开发期自动降级原生 CSS Nesting 与静态 `color-mix()`。
+  - `scripts/lint-design-tokens.mjs` 已支持 `.css`、`.scss` 与 `.vue` `<style>` 块（含跨行 `/* ... */` 块注释），baseline 已同步更新为 `.css` 路径。
+  - `htmlRenderer.ts` 与 `pdfPreview/fragmentBuilder.ts` 通过 `?inline` 引入 `exportStyles.css`，`htmlRenderer.test.ts` 已同步改为读取 `exportStyles.css` 与 `footnote.css`。
 
 ### TS 行内样式
 
@@ -135,7 +161,7 @@
 
 ### 颜色门禁
 
-`lint:design-tokens`（`scripts/lint-design-tokens.mjs`）检测 SCSS / Vue `<style>` 中的硬编码颜色（`#hex` / `rgb()` / `rgba()` / `hsl()`），baseline 棘轮模式防新增。baseline 在 `scripts/lint-design-tokens-baseline.json`（168 条，按 `file:color` 记录，行号变动不漂移），**机器可读的存量清单以此为准**。
+`lint:design-tokens`（`scripts/lint-design-tokens.mjs`）检测 CSS / SCSS / Vue `<style>` 中的硬编码颜色（`#hex` / `rgb()` / `rgba()` / `hsl()`），baseline 棘轮模式防新增。baseline 在 `scripts/lint-design-tokens-baseline.json`（按 `file:color` 记录，行号变动不漂移），**机器可读的存量清单以此为准**。
 
 规则：UI chrome 背景走海拔变量、主题色走 `var(--md-primary-color)`；`var(--xxx, #fallback)` 的 fallback 与注释里的颜色放行。新增颜色先确认能否复用，确需新增再跑 `npm run lint-design-tokens:baseline` 更新 baseline。
 

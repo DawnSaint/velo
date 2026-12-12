@@ -1,6 +1,6 @@
-// 列表:ul / ol / li / 任务列表 checkbox
-// 4 层属性链(.velo-editor li[data-item-type="task"][data-checked="true"] > .task-checkbox::after)
-// 不再 nest 一次,保持 flat 写法可读
+/* 列表:ul / ol / li / 任务列表 checkbox */
+/* 4 层属性链(.velo-editor li[data-item-type="task"][data-checked="true"] > .task-checkbox::after) */
+/* 不再 nest 一次,保持 flat 写法可读 */
 
 .velo-editor {
   ul,
@@ -26,7 +26,7 @@
     margin: 0.25em 0;
   }
 
-  // 任务列表
+  /* 任务列表 */
   li[data-item-type="task"] {
     list-style: none;
     position: relative;

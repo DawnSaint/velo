@@ -1,11 +1,11 @@
-// 设置面板共享样式（#settings-panel 重做）
-//
-// 从旧 EditorSettings.vue 的 scoped style 抽出,供 SettingsPage + 各分组组件复用。
-// 跨多个分组组件共用同一套行 / 开关 / 下拉 / 滑块 / 颜色圆样式,走全局 partial
-// (同 _context-menu.scss 跨 4 份右键菜单共用的范式)。
-//
-// class 一律 velo- 前缀,避免与 Tailwind / 第三方冲突(见 styles.md 命名约定)。
-// 暗色走 .dark 父级选择器(App.vue 根 div 绑 .dark)。
+/* 设置面板共享样式（#settings-panel 重做） */
+/* */
+/* 从旧 EditorSettings.vue 的 scoped style 抽出,供 SettingsPage + 各分组组件复用。 */
+/* 跨多个分组组件共用同一套行 / 开关 / 下拉 / 滑块 / 颜色圆样式,走全局 partial */
+/* (同 _context-menu.scss 跨 4 份右键菜单共用的范式)。 */
+/* */
+/* class 一律 velo- 前缀,避免与 Tailwind / 第三方冲突(见 styles.md 命名约定)。 */
+/* 暗色走 .dark 父级选择器(App.vue 根 div 绑 .dark)。 */
 
 /* 次要文本按钮(「检查更新」/「设为默认…」等) */
 .velo-text-btn {
@@ -57,9 +57,9 @@
 }
 
 /* ---------- 自定义下拉(VeloSelect) ---------- */
-// 替代原生 <select>,支持色块预览(代码块主题)、自定义 chevron、
-// 统一深浅色外观。面板 Teleport 到 body(fixed 定位,防 overflow 裁切),
-// 故样式走全局 partial(同 _context-menu.scss 范式)。
+/* 替代原生 <select>,支持色块预览(代码块主题)、自定义 chevron、 */
+/* 统一深浅色外观。面板 Teleport 到 body(fixed 定位,防 overflow 裁切), */
+/* 故样式走全局 partial(同 _context-menu.scss 范式)。 */
 
 /* 触发按钮:Antigravity 风格柔和圆角控件(浅灰底 + 极细描边,hover 微抬) */
 .velo-select-trigger {

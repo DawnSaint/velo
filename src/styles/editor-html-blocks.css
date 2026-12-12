@@ -1,0 +1,72 @@
+/* HTML 透传容器 + inline source edit 视觉指示 */
+/* */
+/* nodes/HtmlNodeView.ts 创建的 div / span,DOMPurify sanitize 后的 HTML 写在 innerHTML。 */
+/* 这里只给容器加微弱视觉边界,让用户区分"这是 HTML 块"。 */
+
+.velo-editor {
+  .velo-html-block {
+    position: relative;
+    border-radius: 4px;
+    /* ProseMirror 根元素设了 white-space: break-spaces，会继承进 HTML 透传块， */
+    /* 导致 HTML 源码中的换行与缩进被渲染为字面换行和大段空白。还原为标准 */
+    /* HTML 的 normal（内部 <pre> 仍由 UA 默认 white-space: pre 保留空白）。 */
+    white-space: normal;
+
+    /* Tailwind v4 Preflight (@layer base) 全局设了 img { display: block }，会把 */
+    /* HTML 块内并排的 <img>（如 shields.io badge）强制拆成多行。还原为 inline-block */
+    /* 使徽章同行并排，同时在 <div align="center"> 下正常居中。 */
+    img {
+      display: inline-block;
+      vertical-align: middle;
+    }
+
+    /* 选中态(NodeSelection 直接选中 + 鼠标拖蓝跨越),与 image / hr / math_block 同范式 */
+    &.selected {
+      outline: 0.1em solid var(--md-doc-primary-color, #1F71D9);
+      outline-offset: 2px;
+    }
+
+    /* 源码切换按钮:code-xml 图标,hover 显现 */
+    > .html-source-toggle-btn {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      z-index: 2;
+    }
+
+    &:hover > .html-source-toggle-btn {
+      opacity: 0.5;
+      visibility: visible;
+      pointer-events: auto;
+
+      &:hover {
+        opacity: 0.8;
+      }
+    }
+  }
+
+  .velo-html-inline {
+    /* 行内容器本身不加视觉装饰,样式靠具体标签规则;但仍需还原被 .ProseMirror */
+    /* 与 Tailwind Preflight 覆盖的标准 HTML 行为(同 .velo-html-block)。 */
+    white-space: normal;
+
+    img {
+      display: inline-block;
+      vertical-align: middle;
+    }
+  }
+}
+
+/* html 源码编辑态视觉指示(htmlSourceEditPlugin) */
+/* 等宽字体 + 浅灰底,与正文区分开 */
+.velo-html-source-edit {
+  font-family: var(--font-mono);
+  background-color: var(--surface-hover);
+  border-radius: 3px;
+  padding: 0 3px;
+  color: #666;
+}
+
+:is(.dark .velo-editor, .velo-editor.dark) .velo-html-source-edit {
+  color: var(--editor-text-muted);
+}

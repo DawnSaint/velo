@@ -205,7 +205,7 @@ export async function buildExportHtml(opts: ExportOptions): Promise<ExportResult
 
   // editor stylesheet 通过 ?inline 拿到编译后 CSS 字符串(同 _editor-base.scss 等所有 partials)
   // 走 Vite ?inline 静态 import 编译时 inline 进 bundle,运行时是字符串变量
-  const editorCss = (await import('./exportStyles.scss?inline')).default
+  const editorCss = (await import('./exportStyles.css?inline')).default
   // KaTeX CSS 单独处理 —— 见 ./katexCss.ts:走 Vite ?raw 拿 katex.min.css
   // 原文(注意是 ?raw 不是 ?inline —— Vite 的 ?inline 在 dev/SSR 走 CSS 插件
   // 改写 url()、在 prod build 把 url() 变成 `new URL(...,import.meta.url).href`

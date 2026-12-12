@@ -1,10 +1,10 @@
-// 暗色模式(非 alert / 非 image 部分)
-//
-// 两种触发源:外层 <html.dark>(全局 dark) / 编辑器自带 .dark(props.darkMode)。
-// 用 :is() 把两个父选择器折叠成一个 prefix,避免每条规则都写两遍选择器。
-//
-// alert 暗色 / image-inline 暗色分别在 _editor-alerts.scss / _editor-image.scss 内
-// (alert 与主题一体;image-inline 保持 flat 选择器)。
+/* 暗色模式(非 alert / 非 image 部分) */
+/* */
+/* 两种触发源:外层 <html.dark>(全局 dark) / 编辑器自带 .dark(props.darkMode)。 */
+/* 用 :is() 把两个父选择器折叠成一个 prefix,避免每条规则都写两遍选择器。 */
+/* */
+/* alert 暗色 / image-inline 暗色分别在 _editor-alerts.scss / _editor-image.scss 内 */
+/* (alert 与主题一体;image-inline 保持 flat 选择器)。 */
 
 :is(.dark .velo-editor, .velo-editor.dark) {
   color: #d4d4d4;
@@ -14,7 +14,7 @@
     background: #264f78;
   }
 
-  // CellSelection 激活时隐藏原生文本选区(同 _editor-base.scss,暗色版)。
+  /* CellSelection 激活时隐藏原生文本选区(同 _editor-base.scss,暗色版)。 */
   .ProseMirror.ProseMirror-hideselection ::selection {
     background: transparent;
   }
@@ -52,9 +52,9 @@
     border-top-color: var(--surface-border);
   }
 
-  // 标题在暗色下用亮化后的主色,避免深色主色与暗背景融为一体。
-  // color-mix 把主色掺 30% 白;themeColorAffectsDoc 关闭时 fallback 到 #e0e0e0,
-  // 掺白后接近纯白,保证暗色下标题始终可读。
+  /* 标题在暗色下用亮化后的主色,避免深色主色与暗背景融为一体。 */
+  /* color-mix 把主色掺 30% 白;themeColorAffectsDoc 关闭时 fallback 到 #e0e0e0, */
+  /* 掺白后接近纯白,保证暗色下标题始终可读。 */
   :is(h1, h2, h3, h4, h5, h6) {
     color: color-mix(in srgb, var(--md-doc-primary-color, #e0e0e0) 70%, white);
   }
@@ -62,7 +62,7 @@
     border-bottom-color: color-mix(in srgb, var(--md-doc-primary-color, #555) 40%, transparent);
   }
 
-  // 暗色模式链接颜色:亮模式的 #576b95 在暗色画布上对比度低,改用淡蓝
+  /* 暗色模式链接颜色:亮模式的 #576b95 在暗色画布上对比度低,改用淡蓝 */
   a,
   .velo-md-link {
     color: #7aa6d8;
@@ -71,7 +71,7 @@
     color: #93b9e0;
   }
 
-  // 任务列表 checkbox / 完成态文本
+  /* 任务列表 checkbox / 完成态文本 */
   li[data-item-type="task"] {
     > .task-checkbox {
       background: var(--surface-1);

@@ -35,532 +35,540 @@
     "color": "rgba(255",
     "type": "rgb"
   },
-  "src/lib/export/exportStyles.scss:#1a1a1a": {
+  "src/lib/export/exportStyles.css:#1a1a1a": {
     "color": "#1a1a1a",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#1f1f1f": {
+  "src/lib/export/exportStyles.css:#1f1f1f": {
     "color": "#1f1f1f",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#2a2a2a": {
+  "src/lib/export/exportStyles.css:#2a2a2a": {
     "color": "#2a2a2a",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#333333": {
+  "src/lib/export/exportStyles.css:#333333": {
     "color": "#333333",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#555555": {
+  "src/lib/export/exportStyles.css:#555555": {
     "color": "#555555",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#6aa3e0": {
+  "src/lib/export/exportStyles.css:#6aa3e0": {
     "color": "#6aa3e0",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#888": {
+  "src/lib/export/exportStyles.css:#888": {
     "color": "#888",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#999999": {
+  "src/lib/export/exportStyles.css:#999999": {
     "color": "#999999",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#aaa": {
+  "src/lib/export/exportStyles.css:#aaa": {
     "color": "#aaa",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#c9c9c9": {
+  "src/lib/export/exportStyles.css:#c9c9c9": {
     "color": "#c9c9c9",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#e5e5e5": {
+  "src/lib/export/exportStyles.css:#e5e5e5": {
     "color": "#e5e5e5",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#f77878": {
+  "src/lib/export/exportStyles.css:#f77878": {
     "color": "#f77878",
     "type": "hex"
   },
-  "src/lib/export/exportStyles.scss:#ffffff": {
+  "src/lib/export/exportStyles.css:#ffffff": {
     "color": "#ffffff",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#0969da": {
+  "src/styles/editor-alerts.css:#0969da": {
     "color": "#0969da",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#1a7f37": {
+  "src/styles/editor-alerts.css:#1a7f37": {
     "color": "#1a7f37",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#3fb950": {
+  "src/styles/editor-alerts.css:#3fb950": {
     "color": "#3fb950",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#58a6ff": {
+  "src/styles/editor-alerts.css:#58a6ff": {
     "color": "#58a6ff",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#8250df": {
+  "src/styles/editor-alerts.css:#8250df": {
     "color": "#8250df",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#a371f7": {
+  "src/styles/editor-alerts.css:#a371f7": {
     "color": "#a371f7",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#bf8700": {
+  "src/styles/editor-alerts.css:#bf8700": {
     "color": "#bf8700",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#cf222e": {
+  "src/styles/editor-alerts.css:#cf222e": {
     "color": "#cf222e",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#d29922": {
+  "src/styles/editor-alerts.css:#d29922": {
     "color": "#d29922",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:#f85149": {
+  "src/styles/editor-alerts.css:#f85149": {
     "color": "#f85149",
     "type": "hex"
   },
-  "src/styles/_editor-alerts.scss:rgba(255": {
+  "src/styles/editor-alerts.css:rgba(255": {
     "color": "rgba(255",
     "type": "rgb"
   },
-  "src/styles/_editor-base.scss:#adb5bd": {
+  "src/styles/editor-base.css:#adb5bd": {
     "color": "#adb5bd",
     "type": "hex"
   },
-  "src/styles/_editor-base.scss:#b4d5ff": {
+  "src/styles/editor-base.css:#b4d5ff": {
     "color": "#b4d5ff",
     "type": "hex"
   },
-  "src/styles/_editor-base.scss:#cf222e": {
+  "src/styles/editor-base.css:#cf222e": {
     "color": "#cf222e",
     "type": "hex"
   },
-  "src/styles/_editor-base.scss:#f85149": {
+  "src/styles/editor-base.css:#f85149": {
     "color": "#f85149",
     "type": "hex"
   },
-  "src/styles/_editor-base.scss:rgba(0": {
+  "src/styles/editor-base.css:rgba(0": {
     "color": "rgba(0",
     "type": "rgb"
   },
-  "src/styles/_editor-base.scss:rgba(207": {
+  "src/styles/editor-base.css:rgba(207": {
     "color": "rgba(207",
     "type": "rgb"
   },
-  "src/styles/_editor-base.scss:rgba(248": {
+  "src/styles/editor-base.css:rgba(248": {
     "color": "rgba(248",
     "type": "rgb"
   },
-  "src/styles/_editor-base.scss:rgba(255": {
+  "src/styles/editor-base.css:rgba(255": {
     "color": "rgba(255",
     "type": "rgb"
   },
-  "src/styles/_editor-code.scss:#0d1117": {
-    "color": "#0d1117",
-    "type": "hex"
-  },
-  "src/styles/_editor-code.scss:#24292e": {
+  "src/styles/editor-cm.css:#24292e": {
     "color": "#24292e",
     "type": "hex"
   },
-  "src/styles/_editor-code.scss:#2da44e": {
+  "src/styles/editor-cm.css:#fff": {
+    "color": "#fff",
+    "type": "hex"
+  },
+  "src/styles/editor-cm.css:rgba(15": {
+    "color": "rgba(15",
+    "type": "rgb"
+  },
+  "src/styles/editor-cm.css:rgba(255": {
+    "color": "rgba(255",
+    "type": "rgb"
+  },
+  "src/styles/editor-code.css:#0d1117": {
+    "color": "#0d1117",
+    "type": "hex"
+  },
+  "src/styles/editor-code.css:#24292e": {
+    "color": "#24292e",
+    "type": "hex"
+  },
+  "src/styles/editor-code.css:#2da44e": {
     "color": "#2da44e",
     "type": "hex"
   },
-  "src/styles/_editor-code.scss:#30363d": {
+  "src/styles/editor-code.css:#30363d": {
     "color": "#30363d",
     "type": "hex"
   },
-  "src/styles/_editor-code.scss:#c9d1d9": {
+  "src/styles/editor-code.css:#c9d1d9": {
     "color": "#c9d1d9",
     "type": "hex"
   },
-  "src/styles/_editor-code.scss:#e1e4e8": {
+  "src/styles/editor-code.css:#e1e4e8": {
     "color": "#e1e4e8",
     "type": "hex"
   },
-  "src/styles/_editor-code.scss:#f7f8fa": {
+  "src/styles/editor-code.css:#f7f8fa": {
     "color": "#f7f8fa",
     "type": "hex"
   },
-  "src/styles/_editor-code.scss:#fff": {
-    "color": "#fff",
-    "type": "hex"
-  },
-  "src/styles/_editor-code.scss:rgba(144": {
+  "src/styles/editor-code.css:rgba(144": {
     "color": "rgba(144",
     "type": "rgb"
   },
-  "src/styles/_editor-code.scss:rgba(15": {
-    "color": "rgba(15",
-    "type": "rgb"
-  },
-  "src/styles/_editor-code.scss:rgba(255": {
+  "src/styles/editor-code.css:rgba(255": {
     "color": "rgba(255",
     "type": "rgb"
   },
-  "src/styles/_editor-dark.scss:#264f78": {
+  "src/styles/editor-dark.css:#264f78": {
     "color": "#264f78",
     "type": "hex"
   },
-  "src/styles/_editor-dark.scss:#5d4d00": {
+  "src/styles/editor-dark.css:#5d4d00": {
     "color": "#5d4d00",
     "type": "hex"
   },
-  "src/styles/_editor-dark.scss:#6a6a6a": {
+  "src/styles/editor-dark.css:#6a6a6a": {
     "color": "#6a6a6a",
     "type": "hex"
   },
-  "src/styles/_editor-dark.scss:#7aa6d8": {
+  "src/styles/editor-dark.css:#7aa6d8": {
     "color": "#7aa6d8",
     "type": "hex"
   },
-  "src/styles/_editor-dark.scss:#93b9e0": {
+  "src/styles/editor-dark.css:#93b9e0": {
     "color": "#93b9e0",
     "type": "hex"
   },
-  "src/styles/_editor-dark.scss:#c9d1d9": {
+  "src/styles/editor-dark.css:#c9d1d9": {
     "color": "#c9d1d9",
     "type": "hex"
   },
-  "src/styles/_editor-dark.scss:#d4d4d4": {
+  "src/styles/editor-dark.css:#d4d4d4": {
     "color": "#d4d4d4",
     "type": "hex"
   },
-  "src/styles/_editor-dark.scss:#f0d96f": {
+  "src/styles/editor-dark.css:#f0d96f": {
     "color": "#f0d96f",
     "type": "hex"
   },
-  "src/styles/_editor-diff.scss:#389e6d": {
+  "src/styles/editor-diff.css:#389e6d": {
     "color": "#389e6d",
     "type": "hex"
   },
-  "src/styles/_editor-diff.scss:#52b486": {
+  "src/styles/editor-diff.css:#52b486": {
     "color": "#52b486",
     "type": "hex"
   },
-  "src/styles/_editor-diff.scss:#be5863": {
+  "src/styles/editor-diff.css:#be5863": {
     "color": "#be5863",
     "type": "hex"
   },
-  "src/styles/_editor-diff.scss:#d2767e": {
+  "src/styles/editor-diff.css:#d2767e": {
     "color": "#d2767e",
     "type": "hex"
   },
-  "src/styles/_editor-fold.scss:#264f78": {
+  "src/styles/editor-fold.css:#264f78": {
     "color": "#264f78",
     "type": "hex"
   },
-  "src/styles/_editor-fold.scss:#6a6a6a": {
+  "src/styles/editor-fold.css:#6a6a6a": {
     "color": "#6a6a6a",
     "type": "hex"
   },
-  "src/styles/_editor-fold.scss:#b0b0b0": {
+  "src/styles/editor-fold.css:#b0b0b0": {
     "color": "#b0b0b0",
     "type": "hex"
   },
-  "src/styles/_editor-fold.scss:#b4d5ff": {
+  "src/styles/editor-fold.css:#b4d5ff": {
     "color": "#b4d5ff",
     "type": "hex"
   },
-  "src/styles/_editor-html-blocks.scss:#666": {
+  "src/styles/editor-html-blocks.css:#666": {
     "color": "#666",
     "type": "hex"
   },
-  "src/styles/_editor-image.scss:#666": {
+  "src/styles/editor-image.css:#666": {
     "color": "#666",
     "type": "hex"
   },
-  "src/styles/_editor-image.scss:rgba(0": {
+  "src/styles/editor-image.css:rgba(0": {
     "color": "rgba(0",
     "type": "rgb"
   },
-  "src/styles/_editor-image.scss:rgba(255": {
+  "src/styles/editor-image.css:rgba(255": {
     "color": "rgba(255",
     "type": "rgb"
   },
-  "src/styles/_editor-lists.scss:#aaa": {
+  "src/styles/editor-lists.css:#aaa": {
     "color": "#aaa",
     "type": "hex"
   },
-  "src/styles/_editor-lists.scss:#fff": {
+  "src/styles/editor-lists.css:#fff": {
     "color": "#fff",
     "type": "hex"
   },
-  "src/styles/_editor-tables.scss:#4d8eff": {
+  "src/styles/editor-tables.css:#4d8eff": {
     "color": "#4d8eff",
     "type": "hex"
   },
-  "src/styles/_editor-tables.scss:#5c6066": {
+  "src/styles/editor-tables.css:#5c6066": {
     "color": "#5c6066",
     "type": "hex"
   },
-  "src/styles/_editor-tables.scss:#c0c4cc": {
+  "src/styles/editor-tables.css:#c0c4cc": {
     "color": "#c0c4cc",
     "type": "hex"
   },
-  "src/styles/_editor-tables.scss:#ffffff": {
+  "src/styles/editor-tables.css:#ffffff": {
     "color": "#ffffff",
     "type": "hex"
   },
-  "src/styles/_editor-tables.scss:rgba(144": {
+  "src/styles/editor-tables.css:rgba(144": {
     "color": "rgba(144",
     "type": "rgb"
   },
-  "src/styles/_editor-tables.scss:rgba(255": {
+  "src/styles/editor-tables.css:rgba(255": {
     "color": "rgba(255",
     "type": "rgb"
   },
-  "src/styles/_editor-tables.scss:rgba(51": {
+  "src/styles/editor-tables.css:rgba(51": {
     "color": "rgba(51",
     "type": "rgb"
   },
-  "src/styles/_editor-toc.scss:#666": {
+  "src/styles/editor-toc.css:#666": {
     "color": "#666",
     "type": "hex"
   },
-  "src/styles/_editor-toc.scss:#fff": {
+  "src/styles/editor-toc.css:#fff": {
     "color": "#fff",
     "type": "hex"
   },
-  "src/styles/_editor-typography.scss:#24292f": {
+  "src/styles/editor-typography.css:#24292f": {
     "color": "#24292f",
     "type": "hex"
   },
-  "src/styles/_editor-typography.scss:#333": {
+  "src/styles/editor-typography.css:#333": {
     "color": "#333",
     "type": "hex"
   },
-  "src/styles/_editor-typography.scss:#576b95": {
+  "src/styles/editor-typography.css:#576b95": {
     "color": "#576b95",
     "type": "hex"
   },
-  "src/styles/_editor-typography.scss:#666": {
+  "src/styles/editor-typography.css:#666": {
     "color": "#666",
     "type": "hex"
   },
-  "src/styles/_editor-typography.scss:#ccc": {
+  "src/styles/editor-typography.css:#ccc": {
     "color": "#ccc",
     "type": "hex"
   },
-  "src/styles/_editor-typography.scss:#ddd": {
+  "src/styles/editor-typography.css:#ddd": {
     "color": "#ddd",
     "type": "hex"
   },
-  "src/styles/_editor-typography.scss:#fff3a3": {
+  "src/styles/editor-typography.css:#fff3a3": {
     "color": "#fff3a3",
     "type": "hex"
   },
-  "src/styles/_footnote.scss:#d14": {
+  "src/styles/footnote.css:#d14": {
     "color": "#d14",
     "type": "hex"
   },
-  "src/styles/_footnote.scss:#f56c6c": {
+  "src/styles/footnote.css:#f56c6c": {
     "color": "#f56c6c",
     "type": "hex"
   },
-  "src/styles/_footnote.scss:#fff": {
+  "src/styles/footnote.css:#fff": {
     "color": "#fff",
     "type": "hex"
   },
-  "src/styles/_footnote.scss:#fff8dc": {
+  "src/styles/footnote.css:#fff8dc": {
     "color": "#fff8dc",
     "type": "hex"
   },
-  "src/styles/_math.scss:#e5534b": {
-    "color": "#e5534b",
-    "type": "hex"
-  },
-  "src/styles/_math.scss:#f77878": {
-    "color": "#f77878",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#1a1a1a": {
-    "color": "#1a1a1a",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#1f1f1f": {
-    "color": "#1f1f1f",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#2a2a2a": {
-    "color": "#2a2a2a",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#333333": {
-    "color": "#333333",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#555": {
-    "color": "#555",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#555555": {
-    "color": "#555555",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#5b7bd5": {
-    "color": "#5b7bd5",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#666": {
-    "color": "#666",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#6aa3e0": {
-    "color": "#6aa3e0",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#6e6e6e": {
-    "color": "#6e6e6e",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#8a8a8a": {
-    "color": "#8a8a8a",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#999999": {
-    "color": "#999999",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#c9c9c9": {
-    "color": "#c9c9c9",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#e45756": {
-    "color": "#e45756",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#e5534b": {
-    "color": "#e5534b",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#e5e5e5": {
-    "color": "#e5e5e5",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#e6e6e6": {
-    "color": "#e6e6e6",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#f3f3f3": {
-    "color": "#f3f3f3",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#f77878": {
-    "color": "#f77878",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:#ffffff": {
-    "color": "#ffffff",
-    "type": "hex"
-  },
-  "src/styles/_mermaid.scss:rgb(34": {
-    "color": "rgb(34",
-    "type": "rgb"
-  },
-  "src/styles/_settings.scss:rgba(0": {
-    "color": "rgba(0",
-    "type": "rgb"
-  },
-  "src/styles/index.scss:#101215": {
+  "src/styles/index.css:#101215": {
     "color": "#101215",
     "type": "hex"
   },
-  "src/styles/index.scss:#111317": {
+  "src/styles/index.css:#111317": {
     "color": "#111317",
     "type": "hex"
   },
-  "src/styles/index.scss:#111827": {
+  "src/styles/index.css:#111827": {
     "color": "#111827",
     "type": "hex"
   },
-  "src/styles/index.scss:#151820": {
+  "src/styles/index.css:#151820": {
     "color": "#151820",
     "type": "hex"
   },
-  "src/styles/index.scss:#181b22": {
+  "src/styles/index.css:#181b22": {
     "color": "#181b22",
     "type": "hex"
   },
-  "src/styles/index.scss:#1f2937": {
+  "src/styles/index.css:#1f2937": {
     "color": "#1f2937",
     "type": "hex"
   },
-  "src/styles/index.scss:#20242d": {
+  "src/styles/index.css:#20242d": {
     "color": "#20242d",
     "type": "hex"
   },
-  "src/styles/index.scss:#374151": {
+  "src/styles/index.css:#374151": {
     "color": "#374151",
     "type": "hex"
   },
-  "src/styles/index.scss:#3b82f6": {
+  "src/styles/index.css:#3b82f6": {
     "color": "#3b82f6",
     "type": "hex"
   },
-  "src/styles/index.scss:#60a5fa": {
+  "src/styles/index.css:#60a5fa": {
     "color": "#60a5fa",
     "type": "hex"
   },
-  "src/styles/index.scss:#6b7280": {
+  "src/styles/index.css:#6b7280": {
     "color": "#6b7280",
     "type": "hex"
   },
-  "src/styles/index.scss:#888": {
+  "src/styles/index.css:#888": {
     "color": "#888",
     "type": "hex"
   },
-  "src/styles/index.scss:#8b93a1": {
+  "src/styles/index.css:#8b93a1": {
     "color": "#8b93a1",
     "type": "hex"
   },
-  "src/styles/index.scss:#aaa": {
+  "src/styles/index.css:#aaa": {
     "color": "#aaa",
     "type": "hex"
   },
-  "src/styles/index.scss:#d1d5db": {
+  "src/styles/index.css:#d1d5db": {
     "color": "#d1d5db",
     "type": "hex"
   },
-  "src/styles/index.scss:#f3f4f6": {
+  "src/styles/index.css:#f3f4f6": {
     "color": "#f3f4f6",
     "type": "hex"
   },
-  "src/styles/index.scss:#f7f8fa": {
+  "src/styles/index.css:#f7f8fa": {
     "color": "#f7f8fa",
     "type": "hex"
   },
-  "src/styles/index.scss:#f9fafc": {
+  "src/styles/index.css:#f9fafc": {
     "color": "#f9fafc",
     "type": "hex"
   },
-  "src/styles/index.scss:#ffffff": {
+  "src/styles/index.css:#ffffff": {
     "color": "#ffffff",
     "type": "hex"
   },
-  "src/styles/index.scss:rgba(0": {
+  "src/styles/index.css:rgba(0": {
     "color": "rgba(0",
     "type": "rgb"
   },
-  "src/styles/index.scss:rgba(144": {
+  "src/styles/index.css:rgba(144": {
     "color": "rgba(144",
     "type": "rgb"
   },
-  "src/styles/index.scss:rgba(15": {
+  "src/styles/index.css:rgba(15": {
     "color": "rgba(15",
     "type": "rgb"
   },
-  "src/styles/index.scss:rgba(255": {
+  "src/styles/index.css:rgba(255": {
     "color": "rgba(255",
+    "type": "rgb"
+  },
+  "src/styles/math.css:#e5534b": {
+    "color": "#e5534b",
+    "type": "hex"
+  },
+  "src/styles/math.css:#f77878": {
+    "color": "#f77878",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#1a1a1a": {
+    "color": "#1a1a1a",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#1f1f1f": {
+    "color": "#1f1f1f",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#2a2a2a": {
+    "color": "#2a2a2a",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#333333": {
+    "color": "#333333",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#555": {
+    "color": "#555",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#555555": {
+    "color": "#555555",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#5b7bd5": {
+    "color": "#5b7bd5",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#666": {
+    "color": "#666",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#6aa3e0": {
+    "color": "#6aa3e0",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#6e6e6e": {
+    "color": "#6e6e6e",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#8a8a8a": {
+    "color": "#8a8a8a",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#999999": {
+    "color": "#999999",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#c9c9c9": {
+    "color": "#c9c9c9",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#e45756": {
+    "color": "#e45756",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#e5534b": {
+    "color": "#e5534b",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#e5e5e5": {
+    "color": "#e5e5e5",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#e6e6e6": {
+    "color": "#e6e6e6",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#f3f3f3": {
+    "color": "#f3f3f3",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#f77878": {
+    "color": "#f77878",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:#ffffff": {
+    "color": "#ffffff",
+    "type": "hex"
+  },
+  "src/styles/mermaid.css:rgb(34": {
+    "color": "rgb(34",
+    "type": "rgb"
+  },
+  "src/styles/settings.css:rgba(0": {
+    "color": "rgba(0",
     "type": "rgb"
   }
 }

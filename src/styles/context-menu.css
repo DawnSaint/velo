@@ -1,12 +1,12 @@
-// 右键菜单通用样式 —— 跨组件全局样式，由所有 *ContextMenu.vue 组件共用。
-// 配套 ContextMenuShell.vue（壳）+ useContextMenu.ts（listener 管理）。
-//
-// 暗色走 html.dark 选择器（.dark class 挂在 <html> 上，Teleport 到 body
-// 的元素仍是 html 的后代，匹配有效）。
+/* 右键菜单通用样式 —— 跨组件全局样式，由所有 *ContextMenu.vue 组件共用。 */
+/* 配套 ContextMenuShell.vue（壳）+ useContextMenu.ts（listener 管理）。 */
+/* */
+/* 暗色走 html.dark 选择器（.dark class 挂在 <html> 上，Teleport 到 body */
+/* 的元素仍是 html 的后代，匹配有效）。 */
 
-// ── 统一快捷键文本 ──
-// 跨组件共享：右键菜单 / 文件菜单 / 命令面板等所有需要展示快捷键的地方。
-// 继承 UI 正文字体（非等宽）、无底色次要灰字，亮暗自适应。
+/* ── 统一快捷键文本 ── */
+/* 跨组件共享：右键菜单 / 文件菜单 / 命令面板等所有需要展示快捷键的地方。 */
+/* 继承 UI 正文字体（非等宽）、无底色次要灰字，亮暗自适应。 */
 .velo-kbd {
   flex: 0 0 auto;
   font-size: 0.75rem;

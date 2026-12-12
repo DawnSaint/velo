@@ -16,10 +16,8 @@
 - **修 bug 先读红线**：先查对应架构模块的「红线 / 关键取舍」，很多看似 bug 的行为是有意设计（如 mermaid 走 widget、echo 哨兵、写盘前推进 `lastSavedContent`）。
 - **克制注释**：只在「非显然的设计取舍」处写注释，不解释代码本身在做什么。
 - **类型与测试**：TypeScript strict 模式；开发中只跑改动相关的测试文件，不主动跑全量测试或 `type-check`（commit 前建议跑 `npm run type-check && npm run test`）。
-- **样式红线（Sass 只减不增）**：
-  - 严禁新增 `.scss` / `.sass` 文件、`<style lang="scss">` 块或任何 Sass 专属语法（`$变量` / `@mixin` / `@extend` / Sass 颜色函数）。
   - 改动样式前必读 [`docs/architecture/styles.md`](./docs/architecture/styles.md)。
-  - 涉及样式变动后跑 `npm run lint:sass` 与 `npm run lint:design-tokens`。
+  - 涉及样式变动后跑 `npm run lint:design-tokens`。
 - **新增 Markdown 语法**：按 [`docs/architecture/editor.md`](./docs/architecture/editor.md)「新增语法支持 checklist」逐层核对。
 
 ## 文档同步触发条件

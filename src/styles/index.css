@@ -1,0 +1,280 @@
+/* 显式层叠优先级治理（与 Tailwind v4 的 theme / base / components / utilities 对齐）：
+ * - theme      Tailwind v4 调色板与设计变量
+ * - tokens     Velo 海拔系统、文字/强调色、字体栈与 @font-face
+ * - base       Tailwind Preflight + 全局 reset / 滚动条
+ * - components 跨组件共享语义类（右键菜单、设置控件、浮动滚动条、分隔条）
+ * - editor     ProseMirror 编辑器内容样式（高于 base 避免被 Preflight 重置，低于 utilities 允许外壳工具类覆盖）
+ * - utilities  Tailwind v4 工具类
+ * - (unlayered) CodeMirror 6 源码模式覆写（对抗 CM6 style-mod 运行时注入的无层 <style>）、
+ *               侧栏拖拽宽冻结覆写、Vue <style scoped> */
+@layer theme, tokens, base, components, editor, utilities;
+
+/* 字体(@font-face): 必须在其它样式之前，让后续 font-family 引用命中。 */
+@import './fonts.css' layer(tokens);
+
+/* Editor 内容样式（基础 → 排版 → 列表 → 代码 → 表格 → 图像 → HTML 块 → 警告框 → 暗色 → Diff → 独立节点） */
+@import './editor-base.css' layer(editor);
+@import './editor-typography.css' layer(editor);
+@import './editor-lists.css' layer(editor);
+@import './editor-code.css' layer(editor);
+@import './editor-tables.css' layer(editor);
+@import './editor-image.css' layer(editor);
+@import './editor-html-blocks.css' layer(editor);
+@import './editor-alerts.css' layer(editor);
+@import './editor-toc.css' layer(editor);
+@import './editor-fold.css' layer(editor);
+@import './editor-hr.css' layer(editor);
+@import './editor-emoji.css' layer(editor);
+@import './editor-frontmatter.css' layer(editor);
+@import './editor-dark.css' layer(editor);
+@import './editor-diff.css' layer(editor);
+@import './math.css' layer(editor);
+@import './mermaid.css' layer(editor);
+@import './footnote.css' layer(editor);
+
+/* 跨组件共享语义类 */
+@import './context-menu.css' layer(components);
+@import './settings.css' layer(components);
+
+/* CodeMirror 6 源码模式覆写：故意不入 @layer，
+ * 因 CM6 style-mod 运行时向 <head> 注入无层 <style>，无层规则高于任意 @layer。 */
+@import './editor-cm.css';
+
+/* ── 海拔系统 (elevation system) ──
+   四级 surface 变量 + 配套 border / hover / pressed / shadow。
+   亮暗各一份，组件只管「我是第几层」(bg-[var(--surface-N)])，
+   不关心当前是亮是暗——切换时改的是这张变量表。
+
+   **设计原则**:
+   - 暗色靠「填色叠白」做台阶(每层 ~5% 白)，阴影退役；亮色靠
+     「阴影 + 边框」做浮起，填色退到灰里把舞台让给白纸。两套引擎
+     镜像但手段相反，不可简单取反。
+   - 全程微冷色相(B 通道略高于 R)，亮暗共用同一条中性轴，切换时
+     只是「同一条轴滑到另一端」，不会像换了一层皮。
+   - 海拔灰阶里不混强调色——主题色只点交互 / 选中 / 标题。
+
+   **变量语义**:
+   --surface-0  chrome 根(活动栏 / 顶栏 / 状态栏)——最深(暗)/ 最灰(亮)
+   --surface-1  侧栏——抬一档
+   --surface-2  编辑区画布——基准面(步进 0 点)
+   --surface-3  浮起(卡片 / popover / dialog)——最高档
+   --surface-border   层间发丝线(暗 ≤ .08，亮带蓝调墨色)
+   --surface-hover    行 hover 叠加(4–6% 白/黑)
+   --surface-pressed  pressed / 选中叠加(8–12%)
+   --shadow-card      卡片浮起阴影(亮色有值，暗色 none)
+   --shadow-popover   遮罩级浮层阴影(亮暗都有，暗色更重) */
+@layer tokens {
+  :root {
+    --surface-0: #f7f8fa;
+    --surface-1: #f9fafc;
+    --surface-2: #ffffff;
+    --surface-3: #ffffff;
+    --surface-border: rgba(15, 23, 42, 0.065);
+    --surface-hover: rgba(15, 23, 42, 0.045);
+    --surface-pressed: rgba(15, 23, 42, 0.075);
+    --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.03);
+    --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.1);
+    --editor-text-muted: #888;
+    --chrome-text-secondary: #6b7280;   /* gray-500 */
+    --chrome-text-primary: #374151;     /* gray-700 */
+    --chrome-text-active: #111827;      /* gray-900 */
+    --chrome-accent-blue: #3b82f6;      /* blue-500 */
+    --font-chrome-mono: 'Google Sans Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
+    --code-header-dark-bg: #1f2937;     /* gray-800 */
+    --code-dark-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+    --scrollbar-thumb: rgba(144, 146, 152, 0.3);
+    --scrollbar-thumb-hover: rgba(144, 146, 152, 0.5);
+  }
+  .dark {
+    --surface-0: #111317;
+    --surface-1: #151820;
+    --surface-2: #181b22;
+    --surface-3: #20242d;
+    --surface-border: rgba(255, 255, 255, 0.07);
+    --surface-hover: rgba(255, 255, 255, 0.05);
+    --surface-pressed: rgba(255, 255, 255, 0.1);
+    --shadow-card: none;
+    --shadow-popover: 0 14px 32px rgba(0, 0, 0, 0.55);
+    --editor-text-muted: #aaa;
+    --chrome-text-secondary: #8b93a1;
+    --chrome-text-primary: #d1d5db;     /* gray-300 */
+    --chrome-text-active: #f3f4f6;      /* gray-100 */
+    --chrome-accent-blue: #60a5fa;      /* blue-400 */
+    --scrollbar-thumb: rgba(255, 255, 255, 0.2);
+    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.35);
+  }
+  [data-layout="zen"] {
+    --surface-0: #ffffff;
+    --surface-2: #ffffff;
+  }
+  [data-layout="zen"].dark {
+    --surface-0: #101215;
+    --surface-2: #101215;
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #app {
+    width: 100vw;
+    height: 100vh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  body {
+    font-family: 'Google Sans', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+    background-color: var(--surface-0);
+    color: var(--chrome-text-active);
+  }
+
+  .dark body,
+  body.dark {
+    background-color: var(--surface-0);
+    color: var(--chrome-text-active);
+  }
+
+  /* Tailwind preflight 不重置 button 的 cursor,UA 默认是 default(箭头)。
+     全局补齐,避免每个组件各自写 scoped style。 */
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+    background-color: transparent;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+    border-radius: 6px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    border-radius: 6px;
+    background-color: var(--scrollbar-thumb);
+    &:hover {
+      background-color: var(--scrollbar-thumb-hover);
+    }
+  }
+}
+
+/* 工作区浮动滚动条(.velo-scroll):
+   原生滚动条隐藏(width:0 不占布局空间),由 JS(v-velo-scroll 指令 /
+   attachVeloScroll)创建 position:fixed 的 .velo-scroll-thumb 浮在内容右侧。
+   thumb 默认 opacity:0,mouseenter 容器时 JS 给 thumb 加
+   .velo-scroll-thumb-visible → opacity 淡入;mouseleave 淡出。
+   transition: opacity 0.18s ease。
+
+   **为什么不用纯 CSS ::-webkit-scrollbar**:① 原生自定义滚动条是 classic
+   模式(占布局宽度),整行高亮无法紧贴右侧 border;② thumb 默认 transparent
+   时容器 :hover 不驱动重绘(WebView2 quirk),transition 也不稳定。浮动 thumb
+   + JS class 切换同时解决"不占空间"和"可靠淡入淡出"两个问题。
+
+   thumb 作为滚动容器的子元素(命令式 appendChild),position:fixed 使其
+   不随内容滚动、不被 overflow 裁剪(前提:容器及祖先无 transform)。 */
+@layer components {
+  .velo-scroll {
+    &::-webkit-scrollbar { width: 0; height: 0; }
+    scrollbar-width: none;
+    /* 关闭浏览器原生 scroll-anchoring：这些容器的滚动位置由 JS 程序化管理
+       (切标签 restoreScrollTop / resetScrollToTop / 打字机居中等)，浏览器在
+       布局阶段按锚点元素补偿 scrollTop 会覆盖 JS 设定的值 —— 典型场景是 PM
+       切标签 view.updateState 整体替换文档 DOM 后，浏览器选了新锚点并调整
+       scrollTop，把 restoreScrollTop 的正确值冲掉。CM6 的 .cm-scroller 内置
+       了 overflow-anchor:none，PM 侧滚动容器缺这条导致切标签偶发位置偏移。 */
+    overflow-anchor: none;
+  }
+
+  .velo-scroll-thumb {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 6px;
+    height: 0;
+    border-radius: 3px;
+    background-color: var(--scrollbar-thumb);
+    opacity: 0;
+    transition: opacity 0.18s ease;
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  .velo-scroll-thumb-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .velo-scroll-thumb:hover,
+  .velo-scroll-thumb-dragging {
+    background-color: var(--scrollbar-thumb-hover);
+  }
+
+  /* 侧栏分隔条:绝对定位贴合在分界边线上(不占额外布局宽度),
+   * Island 模式下挂在画布卡片左边线并避让上下 16px 圆角(rounded-2xl),
+   * Zen 模式下(.velo-splitter--zen)横跨悬浮卡片右边线中心(right:-5px + width:9px 对齐 1px 边框),
+   * hover / 拖拽时 ::after 浮现 3px 主题色细线作抓取反馈。 */
+  .velo-splitter {
+    position: absolute;
+    top: 16px;
+    bottom: 16px;
+    left: -4px;
+    width: 9px;
+    z-index: 10;
+  }
+
+  .velo-splitter--zen {
+    top: 16px;
+    bottom: 16px;
+    left: auto;
+    right: -5px;
+    width: 9px;
+  }
+
+  .velo-splitter::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 3px;
+    transform: translateX(-50%);
+    border-radius: 9999px;
+    pointer-events: none;
+    background-color: transparent;
+    transition: background-color 140ms ease;
+  }
+  .velo-splitter:hover::after,
+  .velo-splitter.velo-splitter-dragging::after {
+    background-color: var(--md-primary-color, #1F71D9);
+  }
+}
+
+/* 拖拽侧栏时冻结编辑器内容宽度(v0.7.8 大文档拖拽卡顿优化)。
+ *
+ * 问题:拖拽 splitter 时每帧(rAF)更新 aside 宽度 → flex 布局重算编辑器区域 →
+ * .velo-editor 宽度变化(当可用空间 < 64vw 时)→ 大文档所有可见段落 text reflow,
+ * 加上 ResizeObserver 回调(tableInsertHandle.repositionDots / veloScroll.updateThumb)
+ * 调 getBoundingClientRect() 强制同步 layout flush → 每帧 > 16ms → 卡顿。
+ *
+ * 修复:拖拽开始时 JS 测量 .velo-editor 当前像素宽度,设到 --velo-drag-editor-width
+ * CSS 变量 + 加 body.velo-dragging-sidebar class。此规则用固定宽度覆盖 w-full +
+ * max-w-[64vw],阻止 text reflow;flex-shrink:0 防止 flex 容器压缩。拖拽结束后
+ * JS 移除 class + 变量,编辑器宽度一次性适配新容器宽度(单次 reflow 可接受)。
+ *
+ * .velo-editor 宽度不变 → .ProseMirror 宽度不变 → content-visibility:auto 子元素
+ * 无需 re-layout,ResizeObserver 回调的 getBoundingClientRect() 也因 layout 变小而
+ * 更快返回。外层滚动容器用 justify-center-safe(justify-content: safe center),
+ * 剩余空间足够时照常居中平移,空间小于冻结宽度时保住左对齐不裁切左缘,松手后不再
+ * 出现"左侧回弹右推"的视觉跳动。 */
+body.velo-dragging-sidebar .velo-editor {
+  width: var(--velo-drag-editor-width, auto) !important;
+  max-width: var(--velo-drag-editor-width, auto) !important;
+  flex-shrink: 0;
+}

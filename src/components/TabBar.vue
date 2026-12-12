@@ -427,7 +427,7 @@ onBeforeUnmount(() => {
   />
 </template>
 
-<style scoped lang="scss">
+<style scoped>
 
 /* tab 条溢出处理:tab 总宽超过可用空间时横向滚动,不溢出到窗口控制按钮区。
  * 隐藏原生滚动条(滚轮 / 触摸板横向滚动),不引入浮动 thumb —— tab 条高 36px,
