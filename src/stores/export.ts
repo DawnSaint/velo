@@ -96,7 +96,7 @@ function loadExportImage() {
  * 无则用 `untitled.<ext>`。补后缀是为了让 saveDialog 默认走对应类型 filter。
  */
 function defaultExportPath(fileName: string | null, type: ExportType): string {
-  const base = !fileName || fileName === '未命名'
+  const base = !fileName
     ? 'untitled'
     : fileName.replace(/\.[^.]+$/, '')
   return `${base}.${specOf(type).ext}`
@@ -142,9 +142,10 @@ export const useExportStore = defineStore('export', () => {
           { name: 'JPEG 图片', extensions: ['jpg', 'jpeg'] },
         ]
       : [{ name: spec.label, extensions: spec.exts }]
+    const effectiveName = name ?? (docStore.isUntitled ? null : docStore.fileName)
     const target = await saveDialog({
       filters,
-      defaultPath: defaultExportPath(name ?? docStore.fileName, type),
+      defaultPath: defaultExportPath(effectiveName, type),
     })
     if (!target) return false
     const lower = target.toLowerCase()
@@ -216,8 +217,9 @@ export const useExportStore = defineStore('export', () => {
 
   /** 打开 PDF 预览面板(导出面板确认 / 程序化调用共用)。 */
   function openPdfPreview(name: string | null = null): void {
-    const raw = name ?? useDocumentStore().fileName
-    previewFileName.value = !raw || raw === '未命名' ? '' : raw.replace(/\.[^.]+$/, '')
+    const docStore = useDocumentStore()
+    const raw = name ?? (docStore.isUntitled ? '' : docStore.fileName)
+    previewFileName.value = !raw ? '' : raw.replace(/\.[^.]+$/, '')
     previewOpen.value = true
   }
 

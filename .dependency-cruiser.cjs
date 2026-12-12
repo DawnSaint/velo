@@ -5,6 +5,7 @@
 // 分层模型（从下往上，上层可 import 下层，下层不可 import 上层）：
 //
 //   Layer 0 (leaf):     src/lib/          — 纯叶模块，不依赖框架 / UI / 状态
+//   Layer 0.5 (i18n):   src/i18n/         — 轻量国际化底座，仅依赖 vue 响应式原语
 //   Layer 1 (platform): src/tauri/        — Tauri API 薄封装
 //   Layer 2 (state):    src/stores/       — Pinia 状态层
 //   Layer 3 (UI):       src/components/   — Vue 组件
@@ -15,7 +16,8 @@
 // 规则：
 //   1. no-circular       — 全 src/ 禁止循环依赖
 //   2. leaf-no-upper     — src/lib/ 不允许 import stores / components / composables
-//   3. stores-no-ui      — src/stores/ 不允许 import components / composables
+//   3. i18n-no-upper     — src/i18n/ 不允许 import lib / tauri / stores / components / composables / utils / directives
+//   4. stores-no-ui      — src/stores/ 不允许 import components / composables
 //
 // 白名单：每条豁免必须带注释原因（参考 vmark .dependency-cruiser.cjs 做法）。
 // 理想状态是白名单为空——豁免项应随着重构逐步消除。
@@ -54,6 +56,28 @@ module.exports = {
       },
       to: {
         path: ['src/stores/', 'src/components/', 'src/composables/'],
+      },
+    },
+
+    // ── 规则 2.5：i18n 底座层（src/i18n/）不允许 import 业务/平台/UI/叶层 ──
+    {
+      name: 'i18n-no-upper',
+      comment:
+        'src/i18n/ 是基础底座层，仅允许依赖 vue 响应式原语，不允许 import lib / tauri / stores / components / composables / utils / directives',
+      severity: 'error',
+      from: {
+        path: 'src/i18n/',
+      },
+      to: {
+        path: [
+          'src/lib/',
+          'src/tauri/',
+          'src/stores/',
+          'src/components/',
+          'src/composables/',
+          'src/utils/',
+          'src/directives/',
+        ],
       },
     },
 

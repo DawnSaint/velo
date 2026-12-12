@@ -10,6 +10,7 @@ import {
   tauriOnly,
 } from '@/tauri/fs'
 import type { ActivityBarItem } from './editor'
+import type { LocalePreference } from '@/i18n/types'
 
 // `tauriOnly()` 来自 `@/tauri/fs` —— dev web 端 load 返回 null / save 是
 // noop,store 走默认值继续渲染,不阻塞 dev 体验。
@@ -30,6 +31,8 @@ export interface PersistedSettings {
     cjkFont?: string
     /** 等宽字体 key（fontStacks.mono 的键），默认按平台：macOS 'sfmono' / Windows 'cascadiacode'。 */
     monoFont?: string
+    /** 界面语言偏好：跟随系统 / 简体中文 / English。默认 'system'。 */
+    locale?: LocalePreference
     /** 主题模式：跟随系统 / 始终浅色 / 始终暗色。 */
     themeMode?: 'system' | 'light' | 'dark'
     /** 界面布局模式：Island ('island') / Zen ('zen')。默认 'island'。 */

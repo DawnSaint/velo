@@ -15,12 +15,12 @@
 
 ### Phase 0：基础设施搭建与架构红线解耦
 
-- [ ] 创建 `src/i18n/` 核心引擎（`index.ts`、`types.ts`、`detect.ts`、`formatters.ts`）与空骨架词条目录。
-- [ ] 更新 `.dependency-cruiser.cjs`，增加 `i18n-no-upper` 规则。
-- [ ] 重构 `src/stores/export.ts`（L99 / L220）及 `src/stores/document.ts`，**消除对 `'未命名'` 字符串的业务逻辑依赖**。
-- [ ] 接入持久化（`persistence.ts` 新增 `editor.locale`、`editor.ts` 桥接、`public/theme-boot.js` 首帧同步 `html[lang]`）。
-- [ ] 在 `GeneralGroup.vue` 增加「语言 / Language」设置项，验证中英热切换链路打通。
-- [ ] 搭建 `scripts/lint-i18n.mjs`（含 baseline 模式）并接入 `npm run ci`；在 `src/test/setup.ts` 锁定测试默认语言为 `zh-CN`，补齐 `src/i18n/__tests__/`。
+- [x] 创建 `src/i18n/` 核心引擎（`index.ts`、`types.ts`、`detect.ts`、`formatters.ts`）与空骨架词条目录。
+- [x] 更新 `.dependency-cruiser.cjs`，增加 `i18n-no-upper` 规则。
+- [x] 重构 `src/stores/export.ts`（L99 / L220）及 `src/stores/document.ts`，**消除对 `'未命名'` 字符串的业务逻辑依赖**。
+- [x] 接入持久化（`persistence.ts` 新增 `editor.locale`、`editor.ts` 桥接、`public/theme-boot.js` 首帧同步 `html[lang]`）。
+- [x] 在 `GeneralGroup.vue` 增加「语言 / Language」设置项，验证中英热切换链路打通。
+- [x] 搭建 `scripts/lint-i18n.mjs`（含 baseline 模式）并接入 `npm run ci`；在 `src/test/setup.ts` 锁定测试默认语言为 `zh-CN`，补齐 `src/i18n/__tests__/`。
 
 ### Phase 1：壳层、设置页、侧栏、通用组件与 Stores
 

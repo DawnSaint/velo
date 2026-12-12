@@ -38,10 +38,11 @@
 
 ### 测试分层与规模
 
-143 个测试文件，按「越便宜越优先」分布：
+145 个测试文件，按「越便宜越优先」分布：
 
 | 位置 | 数量 | 覆盖重点 |
 | --- | --- | --- |
+| `src/i18n/__tests__/` | 2 | 国际化核心引擎（翻译、插值、复数、回落、系统探测、格式化器）与中英词条键/占位符完整性 |
 | `src/components/ProseMirrorEditor/__tests__/` | 62 | 编辑器核心：markdownIO round-trip / 块级增量序列化 / 语法实时转换 / Enter·Backspace·Shift+Enter 键位链 / 数学·emoji·char_ref·escape·HTML 图片源码会话与行内展开态装饰 / 表格 CellSelection 与剪贴板 / 折叠占位符 / CJK 排版三件套 / diff 语义化装饰 / 代码高亮 |
 | `src/utils/__tests__/` | 17 | 纯函数：fuzzy / outline / quickCommand / commandPalette / quickOpenIndex / workspaceSearch(JS + Rust) / lineDiff / diffAnchors / imageSrc / imagePath / markdownPath / documentStats / statusPath / breadcrumbs / revealHeading / shortcuts |
 | `src/components/__tests__/` | 18 | 组件：QuickCommandPanel / WorkspaceSearchPanel / FileTree / Sidebar / SidebarSegmentedNav / StatusCapsule / SourceModeEditor / DiffView / DiffOverviewRuler / VeloConfirmDialog / TabContextMenu / FileMenuButton / crossModeSync / treeUtils / MermaidContextMenu / ImagePreviewLightbox / TableSizePicker / ShortcutsGroup |
@@ -79,7 +80,7 @@
 
 **jsdom polyfill**：`Element.prototype.scrollIntoView`、`document.elementFromPoint`（返回 null）、`CSS.escape`（ASCII 子集）、`Blob.prototype.stream`（基于 `arrayBuffer()` + `ReadableStream`，供 `shiki` 4.6+ 解压内联 gzip wasm）。
 
-**全局指令**：`setup.ts` 全局注册 `v-velo-scroll`（`src/directives/veloScroll.ts`），避免每个 mount 用到它的组件测试单独传 `global.directives`。
+**全局指令与默认语言**：`setup.ts` 全局注册 `v-velo-scroll`（`src/directives/veloScroll.ts`），避免每个 mount 用到它的组件测试单独传 `global.directives`；并在全局及 `beforeEach` 中锁定测试默认语言为 `'zh-CN'`（`setLocalePreference('zh-CN')`），防止存量中文断言受宿主机 `navigator.language` 或跨用例切语言污染。
 
 **确认弹窗**：单测不挂载 `VeloConfirmDialog`，`useConfirmStore().ask()` 会留下永不 resolve 的 promise。触发确认决策的用例（`document.test.ts` / `FileTree.test.ts`）在各自文件内 `vi.mock('@/stores/confirm')` 把 `ask` 换成 `vi.fn()` 桩 —— `vi.resetAllMocks()` 后桩返回 undefined（falsy = 取消），放行时 `mockResolvedValue(true)`。测弹窗本身 / 失效清理的用例（`confirm.test.ts` / `VeloConfirmDialog.test.ts` / `useStaleEntry.test.ts` / `QuickCommandPanel.test.ts`）用真实 store，通过 `store.current` 断言文案、`store.confirm()` / `store.cancel()` 结算。
 
@@ -103,7 +104,7 @@
 
 ## CI 集成
 
-- `.github/workflows/ci.yml`：`workflow_dispatch`（发版前手动）+ tag push `v*` 触发；步骤 checkout → setup-node（Node 22）→ `npm ci` → type-check → lint:deps（dependency-cruiser）→ lint:console → lint:design-tokens → knip（死码检测）→ `eslint . --quiet`（仅卡 error）→ `npm test` → `npm run build`。
+- `.github/workflows/ci.yml`：`workflow_dispatch`（发版前手动）+ tag push `v*` 触发；步骤 checkout → setup-node（Node 22）→ `npm ci` → type-check → lint:deps（dependency-cruiser）→ lint:console → lint:design-tokens → lint:i18n → knip（死码检测）→ `eslint . --quiet`（仅卡 error）→ `npm test` → `npm run build`。
 - 不在每次 push master 时触发 —— 独立开发 + AI 驱动下每次 push 跑 CI 太慢。
 - 不挂覆盖率阈值，只挂「测试通过」门；ESLint warnings 不阻断 CI，通过 CLAUDE.md 约定引导 coding agent 在接触文件时顺手修复。
 

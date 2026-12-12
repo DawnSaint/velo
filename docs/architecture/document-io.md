@@ -73,6 +73,7 @@
 
 `appDataDir/{velo-settings.json, velo-outline-state.json, velo-workspaces.json, velo-recent-files.json, drafts/, versions/}`，失败降级不阻塞 UI。
 
+- **`velo-settings.json` 的语言偏好与首帧镜像**：`editor.locale`（`'system' | 'zh-CN' | 'en-US'`，缺省视为 `'system'`，不改变 `SETTINGS_VERSION = 1`）由 `editorStore.locale` 双向桥接 `src/i18n/`；同时写入 `localStorage['velo.locale']` 供 `public/theme-boot.js` 首帧同步设置 `html[lang]`、`src/i18n/index.ts` 首帧同步解析初始语言，避免异步读盘前的首屏语言闪烁。
 - **`velo-workspaces.json`**：main 冷启动 active hint + 每个根的 `expandedDirs` / `lastFile` / `sidebarTab` / `recentFiles` / `openTabs` / `activeTab`。多窗口下 `active` 不代表全局唯一当前工作区，动态窗口只加载 known roots 与 per-root 状态，保存时按当前窗口 active workspace 做 patch merge，不全量覆盖其它窗口新写入的 roots。
 - **`sidebarWidth`** 已从 per-workspace 迁到全局 `velo-settings.json`（走 `editorStore`）；`WorkspaceState.sidebarWidth` 字段已删除，旧 JSON 中的 per-workspace 值由启动期 `migrateWorkspacesIfNeeded` 迁移。
 - **`WorkspacePatch.active` 三态语义**：`string` = 有 active workspace，正常覆盖磁盘；`null` = 用户显式关闭工作区（`activeExplicitlyCleared` 标记），覆盖磁盘为 null，下次冷启动不恢复；`undefined` = 动态窗口 / watcher 误触发（无 `activeRoot` 但非用户主动关闭），保留磁盘已有 `active` 不覆盖。`snapshotActiveForPersistence` = `active ?? (activeExplicitlyCleared ? null : undefined)`；`setActiveRoot(非 null)` 与 `loadFrom` 重置标记。

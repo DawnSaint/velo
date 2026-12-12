@@ -63,6 +63,7 @@ velo/
 ├── src/
 │   ├── App.vue                  应用根组件：Island / Zen 双布局壳层（通栏顶栏 + 推挤分栏/覆盖抽屉侧栏 + 画布 + 悬浮状态胶囊）
 │   ├── main.ts                  应用入口
+│   ├── i18n/                    轻量强类型国际化底座（核心引擎 / 探测 / 格式化器 / zh-CN & en-US 词条目录）
 │   ├── stores/                  Pinia stores（editor / document / outline / folding / workspace / recentFiles / confirm / export / persistence / versionHistory / shortcuts / system）
 │   ├── tauri/                   Tauri API 薄封装层（fs / dialog / path / window / git / workspace / fonts），业务侧只 import 这里
 │   ├── lib/markdown/            引擎无关 Markdown 解析管线（parseProcessor / markdownWorker / extractLangs / escapeUtils / remark 插件链）

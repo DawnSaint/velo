@@ -188,6 +188,11 @@ export const useDocumentStore = defineStore('document', () => {
     const d = activeDoc()
     return d ? docFileName(d) : '未命名'
   })
+  /** 业务逻辑判空依据：无磁盘路径且无虚拟文件名即为未命名文档，禁止用展示文案 '未命名' 比对。 */
+  const isUntitled = computed(() => {
+    const d = activeDoc()
+    return !d || (!d.currentFilePath && !d.virtualFileName)
+  })
 
   /** 标签条 UI 用的标签列表(插入序);每项含 id / 标题 / dirty / 只读锁 / 是否激活 */
   const tabs = computed(() => {
@@ -1573,6 +1578,7 @@ export const useDocumentStore = defineStore('document', () => {
     readOnlyLocked,
     virtualFileName,
     fileName,
+    isUntitled,
     focusRequestToken,
     // 生命周期 / IO
     init,

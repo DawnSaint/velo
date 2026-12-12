@@ -1,12 +1,22 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from '@/i18n'
 import { useEditorStore } from '@/stores/editor'
 import { useDocumentStore } from '@/stores/document'
 import SettingsItem from '../SettingsItem.vue'
 import SettingsSection from '../SettingsSection.vue'
 import VeloSelect from '../VeloSelect.vue'
 
+const { t } = useI18n()
 const store = useEditorStore()
 const documentStore = useDocumentStore()
+
+// 简体中文与 English 始终以原语言名称显示，防止误切外语后找不到切回入口
+const localeOptions = computed(() => [
+  { value: 'system', label: t('settings.general.languageSystem') },
+  { value: 'zh-CN', label: '简体中文' }, // i18n-ignore
+  { value: 'en-US', label: 'English' },
+])
 
 const startupModeOptions = [
   { value: 'last-file', label: '上次打开的文件' },
@@ -16,6 +26,20 @@ const startupModeOptions = [
 
 <template>
   <div class="space-y-6">
+    <SettingsSection :title="t('settings.general.languageSection')">
+      <SettingsItem
+        :label="t('settings.general.language')"
+        :hint="t('settings.general.languageHint')"
+        :keywords="['language', 'locale', 'i18n', '语言', '中文', '英文', 'english']"
+      >
+        <VeloSelect
+          v-model="store.locale"
+          :options="localeOptions"
+          :aria-label="t('settings.general.language')"
+        />
+      </SettingsItem>
+    </SettingsSection>
+
     <SettingsSection title="启动与保存">
       <SettingsItem
         label="启动时打开"

@@ -10,20 +10,36 @@
 (function () {
   var THEME_KEY = 'velo.theme-mode'
   var LAYOUT_KEY = 'velo.shell-layout'
+  var LOCALE_KEY = 'velo.locale'
   var mode = 'system'
   var layout = 'island'
+  var localePref = 'system'
   try {
     var storedMode = localStorage.getItem(THEME_KEY)
     if (storedMode === 'system' || storedMode === 'light' || storedMode === 'dark') mode = storedMode
     var storedLayout = localStorage.getItem(LAYOUT_KEY)
     if (storedLayout === 'island' || storedLayout === 'zen') layout = storedLayout
+    var storedLocale = localStorage.getItem(LOCALE_KEY)
+    if (storedLocale === 'system' || storedLocale === 'zh-CN' || storedLocale === 'en-US') localePref = storedLocale
   } catch { /* localStorage 不可用：按默认偏好走 */ }
+
+  var resolvedLocale = localePref
+  if (resolvedLocale === 'system') {
+    var langs = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language]
+    resolvedLocale = 'en-US'
+    for (var i = 0; i < langs.length; i++) {
+      var lower = (langs[i] || '').toLowerCase()
+      if (lower.indexOf('zh') === 0) { resolvedLocale = 'zh-CN'; break }
+      if (lower.indexOf('en') === 0) { resolvedLocale = 'en-US'; break }
+    }
+  }
 
   var systemDark = typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-color-scheme: dark)').matches
   var dark = mode === 'dark' || (mode === 'system' && systemDark)
 
   var root = document.documentElement
+  root.lang = resolvedLocale
   root.classList.toggle('dark', dark)
   root.dataset.layout = layout
   // CSS 还没加载时给 html 一层不透明兜底背景，颜色 = index.scss 的 dark × layout 对应 --surface-0。

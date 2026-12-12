@@ -38,6 +38,9 @@ jobs:
       - name: Design tokens lint
         run: npm run lint:design-tokens
 
+      - name: I18n lint
+        run: npm run lint:i18n
+
       - name: Dead code check
         run: npm run knip
 

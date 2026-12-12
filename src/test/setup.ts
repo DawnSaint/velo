@@ -1,7 +1,7 @@
 // 阶段 2 引入:在所有测试运行前注册 Tauri mock。
 // vi.mock 会被 hoist 到文件顶部,所以即使业务代码 import 这些模块,
 // 拿到的也是这里的 stub。
-import { vi } from 'vitest'
+import { beforeEach, vi } from 'vitest'
 
 // jsdom 不实现 Element.prototype.scrollIntoView(规格上是 HTMLElement 方法,
 // 但 jsdom 团队没补)。FileTree 在行内 input 出现时调用,生产是浏览器原生支持。
@@ -183,3 +183,11 @@ vi.mock('@tauri-apps/api/core', () => ({
 import { config } from '@vue/test-utils'
 import { vVeloScroll } from '@/directives/veloScroll'
 config.global.directives['velo-scroll'] = vVeloScroll
+
+// 锁定测试默认语言为 zh-CN，防止存量中文断言受宿主机 navigator.language
+// 或前一个用例切语言污染。需要测英文行为的用例在自身内调 setLocalePreference('en-US')。
+import { setLocalePreference } from '@/i18n'
+setLocalePreference('zh-CN')
+beforeEach(() => {
+  setLocalePreference('zh-CN')
+})

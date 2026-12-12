@@ -18,8 +18,9 @@ import {
   writeSidebarOpenMirror,
   type ShellLayout,
 } from '@/utils/themeBoot'
+import { localePreference, setLocalePreference, type LocalePreference } from '@/i18n'
 
-export type { ShellLayout }
+export type { ShellLayout, LocalePreference }
 
 // ========== 侧栏宽度常量(v0.5.5) ==========
 // canonical home 在 editorStore(全局 UI 偏好);workspace.ts re-export 保持
@@ -109,6 +110,13 @@ export const useEditorStore = defineStore('editor', () => {
   const darkMode = computed(() =>
     themeMode.value === 'system' ? systemDarkMode.value : themeMode.value === 'dark',
   )
+  /** 界面语言偏好：'system' | 'zh-CN' | 'en-US'。双向桥接 src/i18n，驱动热切换、localStorage 镜像与磁盘持久化。 */
+  const locale = computed<LocalePreference>({
+    get: () => localePreference.value,
+    set: (val) => {
+      setLocalePreference(val)
+    },
+  })
   /** 界面布局模式：Island ('island'，默认) / Zen ('zen')。全局持久化偏好，初值读首帧镜像防闪。 */
   const shellLayout = ref<ShellLayout>(readShellLayoutMirror())
   /** 代码块浅色主题 id(sloth shiki bundledThemesInfo 的 id 字段)。 */
@@ -210,6 +218,9 @@ export const useEditorStore = defineStore('editor', () => {
     if (typeof e.latinFont === 'string') latinFont.value = e.latinFont
     if (typeof e.cjkFont === 'string') cjkFont.value = e.cjkFont
     if (typeof e.monoFont === 'string') monoFont.value = e.monoFont
+    if (e.locale === 'system' || e.locale === 'zh-CN' || e.locale === 'en-US') {
+      setLocalePreference(e.locale)
+    }
     if (e.themeMode === 'system' || e.themeMode === 'light' || e.themeMode === 'dark') {
       themeMode.value = e.themeMode
       // 磁盘是权威数据源：hydrate 成功后立刻把最终值回写镜像，纠正
@@ -275,6 +286,7 @@ export const useEditorStore = defineStore('editor', () => {
       cjkFont: cjkFont.value,
       monoFont: monoFont.value,
       themeMode: themeMode.value,
+      locale: locale.value,
       shellLayout: shellLayout.value,
       codeLightTheme: codeLightTheme.value,
       codeDarkTheme: codeDarkTheme.value,
@@ -300,6 +312,7 @@ export const useEditorStore = defineStore('editor', () => {
     fontFamily,
     fontMono,
     themeMode,
+    locale,
     shellLayout,
     systemDarkMode,
     darkMode,

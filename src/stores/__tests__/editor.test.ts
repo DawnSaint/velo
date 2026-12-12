@@ -79,6 +79,28 @@ describe('editor store 默认值', () => {
     expect(store.shellLayout).toBe('zen')
   })
 
+  it('locale 支持桥接切换与 hydrate / snapshot，非法值静默跳过', () => {
+    const store = useEditorStore()
+    store.locale = 'en-US'
+    expect(store.locale).toBe('en-US')
+    expect(store.snapshotSettings().locale).toBe('en-US')
+
+    store.hydrateSettings({
+      fontSize: '16px',
+      primaryColor: '#1F71D9',
+      locale: 'system',
+    })
+    expect(store.locale).toBe('system')
+    expect(store.snapshotSettings().locale).toBe('system')
+
+    store.hydrateSettings({
+      fontSize: '16px',
+      primaryColor: '#1F71D9',
+      locale: 'fr-FR' as unknown as 'system',
+    })
+    expect(store.locale).toBe('system')
+  })
+
   it('darkMode computed：themeMode=light 时 false，themeMode=dark 时 true', () => {
     const store = useEditorStore()
     store.themeMode = 'light'

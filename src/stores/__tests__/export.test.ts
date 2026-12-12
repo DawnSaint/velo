@@ -273,4 +273,20 @@ describe('useExportStore 内置导出面板', () => {
     expect(EXPORT_TYPES[3].ext).toBe('png')
     expect(EXPORT_TYPES[3].exts).toEqual(['png', 'jpg', 'jpeg'])
   })
+
+  it('untitled document uses untitled.<ext> and empty previewFileName via isUntitled (no display-string coupling)', async () => {
+    vi.mocked(saveDialog).mockResolvedValueOnce(null as any)
+    const docStore = useDocumentStore()
+    docStore.init('# draft')
+    expect(docStore.isUntitled).toBe(true)
+
+    const store = useExportStore()
+    await store.exportDocument('html')
+    expect(saveDialog).toHaveBeenCalledWith(expect.objectContaining({
+      defaultPath: 'untitled.html',
+    }))
+
+    store.openPdfPreview()
+    expect(store.previewFileName).toBe('')
+  })
 })
