@@ -9,6 +9,7 @@
 
 import { shallowRef } from 'vue'
 import { defineStore } from 'pinia'
+import { t } from '@/i18n'
 
 type ConfirmKind = 'warning' | 'danger'
 
@@ -46,8 +47,8 @@ export const useConfirmStore = defineStore('confirm', () => {
         title: options.title,
         message: options.message,
         detail: options.detail,
-        confirmText: options.confirmText ?? '确定',
-        cancelText: options.cancelText ?? '取消',
+        confirmText: options.confirmText ?? t('common.confirm'),
+        cancelText: options.cancelText ?? t('common.cancel'),
         kind: options.kind ?? 'warning',
       }
     })

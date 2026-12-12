@@ -12,6 +12,7 @@
 //     且静默清理不弹框(冷启动弹窗会吓到用户)。
 
 import { exists } from '@/tauri/fs'
+import { t } from '@/i18n'
 import { useConfirmStore } from '@/stores/confirm'
 
 /** exists 明确返回 false 才算失效;抛错按有效处理,避免误删记录。 */
@@ -50,8 +51,8 @@ export function useStaleEntry() {
       title,
       message,
       detail: path,
-      confirmText: '从列表移除',
-      cancelText: '取消',
+      confirmText: t('commands.staleEntry.removeFromList'),
+      cancelText: t('common.cancel'),
       kind: 'warning',
     })
   }

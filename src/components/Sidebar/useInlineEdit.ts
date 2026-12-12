@@ -8,6 +8,7 @@
 //  - 文件后缀(.md 隐藏 / 图片等浅灰显示)固定,input 只含主名 —— 用户不可编辑后缀
 
 import { ref, nextTick, type Ref } from 'vue'
+import { t } from '@/i18n'
 import { mkdir as fsMkdir, rename as fsRename, writeTextFile } from '@/tauri/fs'
 import { join } from '@/tauri/path'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -118,7 +119,7 @@ export function useInlineEdit(options: UseInlineEditOptions) {
     if (inlineNew.value) {
       const { parentDir, kind, value } = inlineNew.value
       // 空名校验必须落在 input 原值上,不能在 finalName 上(.md 拼接后非空)
-      if (!value.trim()) { inlineNew.value.error = '名称不能为空'; return }
+      if (!value.trim()) { inlineNew.value.error = t('sidebar.fileTree.errorEmptyName'); return }
       const fullName = finalName(value, { kind })
       const err = validateName(fullName, siblingNamesOf(parentDir), null)
       if (err) { inlineNew.value.error = err; return }
@@ -134,7 +135,7 @@ export function useInlineEdit(options: UseInlineEditOptions) {
         created = true
       }
       catch (e) {
-        inlineNew.value.error = formatFsError(e, kind === 'newFile' ? '新建文件失败' : '新建目录失败')
+        inlineNew.value.error = formatFsError(e, kind === 'newFile' ? t('sidebar.fileTree.createFileFailed') : t('sidebar.fileTree.createDirFailed'))
       }
       // 新建文件后自动打开;放在 try 外,打开失败不能落入 catch(此时 inlineNew 已清空)
       if (created && kind === 'newFile' && await documentStore.openPathInTab(targetPath)) {
@@ -145,7 +146,7 @@ export function useInlineEdit(options: UseInlineEditOptions) {
     // 2) 行内重命名
     if (inlineRename.value) {
       const { node, value } = inlineRename.value
-      if (!value.trim()) { inlineRename.value.error = '名称不能为空'; return }
+      if (!value.trim()) { inlineRename.value.error = t('sidebar.fileTree.errorEmptyName'); return }
       const fullName = node.isDir
         ? finalName(value, { kind: 'renameDir' })
         : finalName(value, { kind: 'renameFile', ext: splitFileName(node.name).ext })
@@ -166,7 +167,7 @@ export function useInlineEdit(options: UseInlineEditOptions) {
         cancelInline()
       }
       catch (e) {
-        inlineRename.value.error = formatFsError(e, '重命名失败')
+        inlineRename.value.error = formatFsError(e, t('sidebar.fileTree.renameFailed'))
       }
     }
   }

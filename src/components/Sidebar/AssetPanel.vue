@@ -18,6 +18,7 @@
 
 import { computed, onMounted, ref, watch } from 'vue'
 import { Image as ImageIcon, ImageOff, ExternalLink, Unlink, ChevronRight } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import { exists, remove, copyFile, tauriOnly } from '@/tauri/fs'
@@ -45,6 +46,7 @@ const emit = defineEmits<{
   'reorganize-asset': [payload: { oldAbsPath: string; newSrc: string; mode: 'copy' | 'move' }]
 }>()
 
+const { t } = useI18n()
 const workspaceStore = useWorkspaceStore()
 const notify = useNotifyStore()
 
@@ -234,7 +236,9 @@ function isBroken(e: ImageEntry): boolean {
 }
 
 function brokenReason(e: ImageEntry): string {
-  return e.absPath !== null && missingPaths.value.has(e.absPath) ? '文件不存在' : '无法加载'
+  return e.absPath !== null && missingPaths.value.has(e.absPath)
+    ? t('sidebar.assets.reasonMissing')
+    : t('sidebar.assets.reasonLoadFailed')
 }
 
 const brokenImages = computed(() => localImages.value.filter(isBroken))
@@ -344,7 +348,7 @@ async function onCopyImage() {
   }
   catch (e) {
     console.error('复制图片失败', e)
-    notify.error(`复制图片失败:${e instanceof Error ? e.message : String(e)}`)
+    notify.error(t('sidebar.assets.copyImageFailed', { error: e instanceof Error ? e.message : String(e) }))
   }
 }
 
@@ -380,7 +384,7 @@ async function onRelink() {
   try {
     const picked = await dialogOpen({
       multiple: false,
-      filters: [{ name: '图片', extensions: [...IMAGE_EXTS] }],
+      filters: [{ name: t('sidebar.assets.imageFilter'), extensions: [...IMAGE_EXTS] }],
     })
     if (!picked || typeof picked !== 'string') return
     const newAbs = picked.replace(/\\/g, '/')
@@ -390,7 +394,7 @@ async function onRelink() {
     scheduleExistenceCheck()
   }
   catch (e) {
-    notify.error(`重新链接失败:${e instanceof Error ? e.message : String(e)}`)
+    notify.error(t('sidebar.assets.relinkFailed', { error: e instanceof Error ? e.message : String(e) }))
   }
 }
 
@@ -472,13 +476,13 @@ async function onDelete() {
   const fileName = basenameSync(absPath)
   closeContextMenu()
   const ok = await useConfirmStore().ask({
-    title: '确认删除',
+    title: t('sidebar.fileTree.confirmDeleteTitle'),
     message: src !== null
-      ? `确定要删除「${fileName}」吗？文档中引用该图片的位置也会一并移除。`
-      : `确定要删除「${fileName}」吗？删除后无法恢复。`,
+      ? t('sidebar.assets.deleteReferencedMessage', { name: fileName })
+      : t('sidebar.assets.deleteUnreferencedMessage', { name: fileName }),
     detail: absPath,
-    confirmText: '删除',
-    cancelText: '取消',
+    confirmText: t('sidebar.fileTree.delete'),
+    cancelText: t('common.cancel'),
     kind: 'danger',
   })
   if (!ok) return
@@ -491,7 +495,7 @@ async function onDelete() {
     scheduleExistenceCheck()
   }
   catch (e) {
-    notify.error(`删除失败:${e instanceof Error ? e.message : String(e)}`)
+    notify.error(t('sidebar.assets.deleteFailed', { error: e instanceof Error ? e.message : String(e) }))
   }
 }
 
@@ -526,7 +530,7 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
 
 <template>
   <div class="flex h-full min-w-0 flex-col overflow-hidden">
-    <SidebarPanelHeader title="资产" />
+    <SidebarPanelHeader :title="t('sidebar.assets.title')" />
 
     <div v-velo-scroll class="min-h-0 flex-1 overflow-y-auto px-2.5 pb-2">
       <!-- 空态 -->
@@ -535,7 +539,7 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
         class="flex h-full flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600"
       >
         <ImageIcon :size="32" :stroke-width="1.2" />
-        <span class="text-xs">当前文档没有图片</span>
+        <span class="text-xs">{{ t('sidebar.assets.empty') }}</span>
       </div>
 
       <template v-else>
@@ -553,7 +557,7 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
               :style="{ transform: brokenCollapsed ? 'rotate(0deg)' : 'rotate(90deg)' }"
             />
             <Unlink :size="12" />
-            <span>失效引用</span>
+            <span>{{ t('sidebar.assets.brokenSection') }}</span>
             <span class="asset-section__count asset-section__count--warn">{{ brokenImages.length }}</span>
           </button>
           <div v-if="!brokenCollapsed" class="asset-subgroup">
@@ -590,14 +594,14 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
               :style="{ transform: docImagesCollapsed ? 'rotate(0deg)' : 'rotate(90deg)' }"
             />
             <ImageIcon :size="12" />
-            <span>文档图片</span>
+            <span>{{ t('sidebar.assets.docImagesSection') }}</span>
             <span class="asset-section__count">{{ okLocalImages.length + externalImages.length }}</span>
           </button>
 
           <template v-if="!docImagesCollapsed">
             <!-- 本地图片 -->
             <div v-if="okLocalImages.length > 0" class="asset-subgroup">
-              <div class="asset-subgroup__label">本地 ({{ okLocalImages.length }})</div>
+              <div class="asset-subgroup__label">{{ t('sidebar.assets.localGroup', { count: okLocalImages.length }) }}</div>
               <button
                 v-for="img in okLocalImages"
                 :key="`local-${img.occurrence}-${img.src}`"
@@ -632,7 +636,7 @@ function onAssetDragStart(event: DragEvent, src: string, alt: string) {
             <div v-if="externalImages.length > 0" class="asset-subgroup">
               <div class="asset-subgroup__label">
                 <ExternalLink :size="11" />
-                外链 ({{ externalImages.length }})
+                {{ t('sidebar.assets.externalGroup', { count: externalImages.length }) }}
               </div>
               <button
                 v-for="img in externalImages"

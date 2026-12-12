@@ -1,5 +1,6 @@
 import { ref, computed, markRaw } from 'vue'
 import { defineStore } from 'pinia'
+import { t, interpolateSegments } from '@/i18n'
 import { open as openDialog, save as saveDialog } from '@/tauri/dialog'
 import { useConfirmStore } from '@/stores/confirm'
 import { readTextFile, writeTextFile, watch, type UnwatchFn } from '@/tauri/fs'
@@ -137,8 +138,8 @@ export const useDocumentStore = defineStore('document', () => {
   function docFileName(d: DocState): string {
     if (d.virtualFileName) return d.virtualFileName
     return d.currentFilePath
-      ? d.currentFilePath.split(/[\\/]/).pop() ?? '未命名'
-      : '未命名'
+      ? d.currentFilePath.split(/[\\/]/).pop() ?? t('common.untitled')
+      : t('common.untitled')
   }
 
   // ===== 向后兼容的 computed 代理(指向 active doc)=====
@@ -186,7 +187,7 @@ export const useDocumentStore = defineStore('document', () => {
   })
   const fileName = computed(() => {
     const d = activeDoc()
-    return d ? docFileName(d) : '未命名'
+    return d ? docFileName(d) : t('common.untitled')
   })
   /** 业务逻辑判空依据：无磁盘路径且无虚拟文件名即为未命名文档，禁止用展示文案 '未命名' 比对。 */
   const isUntitled = computed(() => {
@@ -242,7 +243,7 @@ export const useDocumentStore = defineStore('document', () => {
 
   function syncTitle() {
     const d = activeDoc()
-    const name = d ? docFileName(d) : '未命名'
+    const name = d ? docFileName(d) : t('common.untitled')
     // 自动保存模式下不在标题栏显示 dirty 标记 —— save() 同步推进 lastSavedContent
     // 导致 dirty 反复横跳,标题栏 • 忽闪忽闪割裂感强。
     const isDirty = (d && !autoSaveEnabled.value) ? d.content !== d.lastSavedContent : false
@@ -344,15 +345,15 @@ export const useDocumentStore = defineStore('document', () => {
       if (!isDirty) {
         // 干净：直接重载，不打扰用户
         loadContentInto(d, disk, path)
-        useNotifyStore().info(`「${docFileName(d)}」已在外部更新，已自动重新加载`)
+        useNotifyStore().info(t('shell.document.externalReloaded', { name: docFileName(d) }))
         return
       }
       const reload = await useConfirmStore().ask({
-        title: '文件已在外部被修改',
-        message: '磁盘上的内容比编辑器中的版本更新，重新载入会丢弃本地未保存的修改。',
+        title: t('shell.document.externalModifiedTitle'),
+        message: t('shell.document.externalModifiedMessage'),
         detail: path,
-        confirmText: '重新载入',
-        cancelText: '保留当前',
+        confirmText: t('shell.document.reload'),
+        cancelText: t('shell.document.keepCurrent'),
         kind: 'danger',
       })
       if (reload) loadContentInto(d, disk, path)
@@ -464,22 +465,22 @@ export const useDocumentStore = defineStore('document', () => {
     const d = activeDoc()
     if (!d || d.content === d.lastSavedContent) return true
     return await useConfirmStore().ask({
-      title: '未保存的修改',
-      message: `「${docFileName(d)}」有未保存的修改，放弃后本次编辑内容无法恢复。`,
+      title: t('shell.document.unsavedChangesTitle'),
+      message: t('shell.document.discardMessage', { name: docFileName(d) }),
       detail: d.currentFilePath ?? undefined,
-      confirmText: '放弃修改',
-      cancelText: '继续编辑',
+      confirmText: t('shell.document.discardChanges'),
+      cancelText: t('shell.document.continueEditing'),
       kind: 'danger',
     })
   }
 
   /** 只读提示:提供快捷「另存为」入口 */
   function notifyReadOnly(d: DocState) {
-    useNotifyStore().warning([
-      '示例文档为只读，请使用"',
-      { label: '另存为', onClick: () => { void saveAsDoc(d) } },
-      '"保存到工作区后再编辑。',
-    ])
+    useNotifyStore().warning(
+      interpolateSegments(t('shell.document.readOnlySampleToast'), {
+        saveAs: { label: t('shell.fileMenu.saveAs'), onClick: () => { void saveAsDoc(d) } },
+      }),
+    )
   }
 
   /** 只读模式下禁止写入磁盘 */
@@ -512,7 +513,7 @@ export const useDocumentStore = defineStore('document', () => {
     }
     catch (e) {
       console.error('打开文件失败', path, e)
-      useNotifyStore().error(`无法打开 ${path}:${formatError(e)}`)
+      useNotifyStore().error(t('shell.document.openFailed', { path, error: formatError(e) }))
       return false
     }
   }
@@ -546,11 +547,11 @@ export const useDocumentStore = defineStore('document', () => {
       if (saved) return true
     }
     const ok = await useConfirmStore().ask({
-      title: '未保存的修改',
-      message: `「${docFileName(d)}」有未保存的修改，切换后这些内容将丢失。`,
+      title: t('shell.document.unsavedChangesTitle'),
+      message: t('shell.document.switchDiscardMessage', { name: docFileName(d) }),
       detail: d.currentFilePath ?? undefined,
-      confirmText: '放弃修改',
-      cancelText: '继续编辑',
+      confirmText: t('shell.document.discardChanges'),
+      cancelText: t('shell.document.continueEditing'),
       kind: 'danger',
     })
     return !!ok
@@ -621,7 +622,7 @@ export const useDocumentStore = defineStore('document', () => {
         }
         else {
           console.error('打开文件失败', path, e)
-          useNotifyStore().error(`无法打开 ${path}:${formatError(e)}`)
+          useNotifyStore().error(t('shell.document.openFailed', { path, error: formatError(e) }))
         }
         return false
       }
@@ -649,7 +650,7 @@ export const useDocumentStore = defineStore('document', () => {
       }
       else {
         console.error('打开文件失败', path, e)
-        useNotifyStore().error(`无法打开 ${path}:${formatError(e)}`)
+        useNotifyStore().error(t('shell.document.openFailed', { path, error: formatError(e) }))
       }
       return false
     }
@@ -724,7 +725,7 @@ export const useDocumentStore = defineStore('document', () => {
         }
         else {
           console.error('打开文件失败', p, err)
-          useNotifyStore().error(`无法打开 ${p}:${formatError(err)}`)
+          useNotifyStore().error(t('shell.document.openFailed', { path: p, error: formatError(err) }))
         }
         continue
       }
@@ -858,7 +859,7 @@ export const useDocumentStore = defineStore('document', () => {
         }
         else {
           console.error('打开文件失败', p, diskErr)
-          useNotifyStore().error(`无法打开 ${p}:${formatError(diskErr)}`)
+          useNotifyStore().error(t('shell.document.openFailed', { path: p, error: formatError(diskErr) }))
         }
         continue
       }
@@ -905,7 +906,7 @@ export const useDocumentStore = defineStore('document', () => {
     }
     catch (e) {
       console.error('打开文件失败', path, e)
-      useNotifyStore().error(`无法打开 ${path}:${formatError(e)}`)
+      useNotifyStore().error(t('shell.document.openFailed', { path, error: formatError(e) }))
       return false
     }
     // 与 openPathInTab 复用同一规则:活动标签非干净空白 → 新开一个空白标签再激活。
@@ -1010,7 +1011,7 @@ export const useDocumentStore = defineStore('document', () => {
       // 写盘失败必须给用户可见反馈 —— 仅 console.error 用户根本看不到。
       // 自动保存 / Ctrl+S / 关闭拦截都会走这里;任一场景下"以为保存成功"
       // 都会丢数据。Toast error 显式告知失败原因。
-      useNotifyStore().error(`保存失败:${formatError(e)}`)
+      useNotifyStore().error(t('shell.document.saveFailed', { error: formatError(e) }))
       return false
     }
   }
@@ -1063,7 +1064,7 @@ export const useDocumentStore = defineStore('document', () => {
     }
     catch (e) {
       console.error('另存为失败', e)
-      useNotifyStore().error(`另存为失败:${formatError(e)}`)
+      useNotifyStore().error(t('shell.document.saveAsFailed', { error: formatError(e) }))
       return false
     }
   }
@@ -1125,11 +1126,11 @@ export const useDocumentStore = defineStore('document', () => {
     if (!d) return false
     if (d.content !== d.lastSavedContent) {
       const ok = await useConfirmStore().ask({
-        title: '未保存的修改',
-        message: `「${docFileName(d)}」有未保存的修改，关闭后这些内容将丢失。`,
+        title: t('shell.document.unsavedChangesTitle'),
+        message: t('shell.document.closeDiscardMessage', { name: docFileName(d) }),
         detail: d.currentFilePath ?? undefined,
-        confirmText: '关闭标签',
-        cancelText: '继续编辑',
+        confirmText: t('shell.document.closeTab'),
+        cancelText: t('shell.document.continueEditing'),
         kind: 'danger',
       })
       if (!ok) return false

@@ -9,6 +9,7 @@
 
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { ChevronDown, Settings } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import EditorOutline from './EditorOutline.vue'
 import FileTree from './FileTree.vue'
 import AssetPanel from './AssetPanel.vue'
@@ -54,16 +55,17 @@ const emit = defineEmits<{
   'set-active-root': [root: string | null]
 }>()
 
+const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const fileTreeRef = ref<InstanceType<typeof FileTree> | null>(null)
 
 // ===== 底部工作区切换浮层 =====
 const workspaceMenuOpen = ref(false)
 const workspaceLabel = computed(() =>
-  workspace.activeRoot ? basenameOfPath(workspace.activeRoot) : '无工作区',
+  workspace.activeRoot ? basenameOfPath(workspace.activeRoot) : t('sidebar.footer.noWorkspace'),
 )
 const workspaceTitle = computed(() =>
-  workspace.activeRoot ? normalizeDisplayPath(workspace.activeRoot) : '未打开工作区',
+  workspace.activeRoot ? normalizeDisplayPath(workspace.activeRoot) : t('sidebar.footer.noWorkspaceTitle'),
 )
 
 function closeWorkspaceMenu() {
@@ -202,12 +204,12 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
       <button
         type="button"
         class="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
-        title="设置 (Ctrl+,)"
-        aria-label="设置"
+        :title="t('sidebar.footer.settingsTitle')"
+        :aria-label="t('sidebar.footer.settings')"
         @click="emit('select-settings')"
       >
         <Settings :size="14" aria-hidden="true" />
-        <span>设置</span>
+        <span>{{ t('sidebar.footer.settings') }}</span>
       </button>
 
       <div
@@ -245,10 +247,10 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
             @click="selectRoot(root)"
           >
             <span class="truncate">{{ normalizeDisplayPath(root) }}</span>
-            <span v-if="root === workspace.activeRoot" class="shrink-0 text-[10px] opacity-65">当前</span>
+            <span v-if="root === workspace.activeRoot" class="shrink-0 text-[10px] opacity-65">{{ t('sidebar.footer.current') }}</span>
           </button>
         </div>
-        <div v-else class="px-3 py-2 text-[var(--chrome-text-secondary)]">暂无历史工作区</div>
+        <div v-else class="px-3 py-2 text-[var(--chrome-text-secondary)]">{{ t('sidebar.footer.noHistoryWorkspaces') }}</div>
         <div class="my-1 border-t border-[var(--surface-border)]" />
         <button
           type="button"
@@ -256,7 +258,7 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
           role="menuitem"
           @click="pickWorkspace"
         >
-          打开文件夹…
+          {{ t('sidebar.footer.openFolderEllipsis') }}
         </button>
         <button
           type="button"
@@ -265,7 +267,7 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
           :disabled="!workspace.activeRoot"
           @click="selectRoot(null)"
         >
-          关闭工作区
+          {{ t('sidebar.footer.closeWorkspace') }}
         </button>
       </div>
     </div>

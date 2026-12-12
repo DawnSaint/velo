@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
+import { useI18n } from '@/i18n'
 import { useEditorStore } from '@/stores/editor'
 import {
   BUNDLED_THEMES,
@@ -14,13 +15,14 @@ import SettingsItem from '../SettingsItem.vue'
 import SettingsSection from '../SettingsSection.vue'
 import VeloSelect, { type VeloSelectOption } from '../VeloSelect.vue'
 
+const { t } = useI18n()
 const store = useEditorStore()
 
-const themeModeOptions: { value: 'system' | 'light' | 'dark', label: string }[] = [
-  { value: 'system', label: '跟随系统' },
-  { value: 'light', label: '浅色' },
-  { value: 'dark', label: '深色' },
-]
+const themeModeOptions = computed<{ value: 'system' | 'light' | 'dark', label: string }[]>(() => [
+  { value: 'system', label: t('common.followSystem') },
+  { value: 'light', label: t('settings.appearance.themeLight') },
+  { value: 'dark', label: t('settings.appearance.themeDark') },
+])
 
 const shellLayoutOptions: {
   value: 'island' | 'zen'
@@ -79,13 +81,13 @@ const latinFontOptions = buildFontOptions('latin', {
   segoe: 'Segoe UI',
 })
 
-const cjkFontOptions = buildFontOptions('cjk', {
+const cjkFontOptions = computed(() => buildFontOptions('cjk', {
   pingfang: 'PingFang SC',
-  songti: '宋体',
-  kaiti: '楷体',
-  yahei: '微软雅黑',
-  sourcehans: '思源黑体',
-})
+  songti: t('settings.appearance.cjkFontSongti'),
+  kaiti: t('settings.appearance.cjkFontKaiti'),
+  yahei: t('settings.appearance.cjkFontYahei'),
+  sourcehans: t('settings.appearance.cjkFontSourceHans'),
+}))
 
 const monoFontOptions = buildFontOptions('mono', {
   googlesanscode: 'Google Sans Code',
@@ -111,7 +113,10 @@ function themeSwatches(id: string): string[] {
   return [p.keyword, p.string, p.func, p.comment].filter(c => c)
 }
 
-const NO_THEME_OPTION: VeloSelectOption = { value: NO_THEME, label: '无主题' }
+const noThemeOption = computed<VeloSelectOption>(() => ({
+  value: NO_THEME,
+  label: t('settings.appearance.codeNoTheme'),
+}))
 const CUSTOM_PAIR_VALUE = '__custom__'
 
 const isCustomCodeTheme = computed(() => {
@@ -168,7 +173,7 @@ const codeThemePairValue = computed<string>({
 const pairThemeOptions = computed<VeloSelectOption[]>(() => {
   const isDark = store.darkMode
   return [
-    NO_THEME_OPTION,
+    noThemeOption.value,
     ...CODE_THEME_PAIRS.map(p => ({
       value: p.id,
       label: p.label,
@@ -176,7 +181,7 @@ const pairThemeOptions = computed<VeloSelectOption[]>(() => {
     })),
     {
       value: CUSTOM_PAIR_VALUE,
-      label: '自定义',
+      label: t('common.custom'),
       swatches: isCustomCodeTheme.value
         ? themeSwatches(isDark ? store.codeDarkTheme : store.codeLightTheme)
         : undefined,
@@ -185,19 +190,19 @@ const pairThemeOptions = computed<VeloSelectOption[]>(() => {
 })
 
 const lightThemeOptions = computed<VeloSelectOption[]>(() => [
-  NO_THEME_OPTION,
-  ...BUNDLED_THEMES.filter(t => t.type === 'light').map(t => ({
-    value: t.id,
-    label: t.displayName || t.id,
-    swatches: themeSwatches(t.id),
+  noThemeOption.value,
+  ...BUNDLED_THEMES.filter(th => th.type === 'light').map(th => ({
+    value: th.id,
+    label: th.displayName || th.id,
+    swatches: themeSwatches(th.id),
   })),
 ])
 const darkThemeOptions = computed<VeloSelectOption[]>(() => [
-  NO_THEME_OPTION,
-  ...BUNDLED_THEMES.filter(t => t.type === 'dark').map(t => ({
-    value: t.id,
-    label: t.displayName || t.id,
-    swatches: themeSwatches(t.id),
+  noThemeOption.value,
+  ...BUNDLED_THEMES.filter(th => th.type === 'dark').map(th => ({
+    value: th.id,
+    label: th.displayName || th.id,
+    swatches: themeSwatches(th.id),
   })),
 ])
 </script>
@@ -205,9 +210,9 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
 <template>
   <div class="space-y-6">
     <!-- 界面布局：Antigravity 风格双卡片单选 -->
-    <SettingsSection title="界面布局" :card="false">
+    <SettingsSection :title="t('settings.appearance.layoutSection')" :card="false">
       <SettingsItem
-        label="界面布局"
+        :label="t('settings.appearance.layoutSection')"
         variant="block"
         :keywords="['layout', 'shell', 'island', 'zen', '布局', '界面']"
       >
@@ -268,16 +273,16 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
     </SettingsSection>
 
     <!-- 主题与配色 -->
-    <SettingsSection title="主题与配色">
+    <SettingsSection :title="t('settings.appearance.themeSection')">
       <SettingsItem
-        label="主题模式"
-        hint="在浅色、暗色或跟随系统外观之间切换"
+        :label="t('settings.appearance.themeMode')"
+        :hint="t('settings.appearance.themeModeHint')"
         :keywords="['dark', 'mode', '夜间', '深色', '浅色', 'theme', 'system', '系统', '跟随']"
       >
         <div
           class="inline-flex items-center rounded-full border border-[var(--surface-border)] bg-[var(--surface-1)] p-0.5 dark:bg-[var(--surface-0)]"
           role="radiogroup"
-          aria-label="主题模式"
+          :aria-label="t('settings.appearance.themeMode')"
         >
           <button
             v-for="opt in themeModeOptions"
@@ -297,8 +302,8 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
       </SettingsItem>
 
       <SettingsItem
-        label="主色"
-        hint="控制侧栏高亮、开关与交互元素的强调色"
+        :label="t('settings.appearance.primaryColor')"
+        :hint="t('settings.appearance.primaryColorHint')"
         :keywords="['primary', 'color', '主题色', 'accent', '主色']"
       >
         <span class="flex items-center gap-2.5">
@@ -306,15 +311,15 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
           <input
             v-model="store.primaryColor"
             type="color"
-            aria-label="主色"
+            :aria-label="t('settings.appearance.primaryColor')"
             class="velo-color-circle h-6 w-6 cursor-pointer rounded-full border border-[var(--surface-border)] p-0"
           >
         </span>
       </SettingsItem>
 
       <SettingsItem
-        label="主题色影响文档颜色"
-        hint="开启后文档内的标题、列表符号与强调元素同步跟随主色"
+        :label="t('settings.appearance.themeColorAffectsDoc')"
+        :hint="t('settings.appearance.themeColorAffectsDocHint')"
         :keywords="['primary', 'color', '文档', '主题色', '标题', '影响']"
         clickable
       >
@@ -328,81 +333,81 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
     </SettingsSection>
 
     <!-- 字体选配 -->
-    <SettingsSection title="字体选配">
+    <SettingsSection :title="t('settings.appearance.fontsSection')">
       <SettingsItem
-        label="西文字体"
-        hint="用于正文中的英文字符与数字渲染"
+        :label="t('settings.appearance.latinFont')"
+        :hint="t('settings.appearance.latinFontHint')"
         :keywords="['font', '字体', 'latin', '西文', '正文', 'serif', '衬线', 'google', 'sans']"
       >
         <VeloSelect
           v-model="store.latinFont"
           :options="latinFontOptions"
-          aria-label="西文字体"
+          :aria-label="t('settings.appearance.latinFont')"
         />
       </SettingsItem>
 
       <SettingsItem
-        label="中文字体"
-        hint="用于正文中的中文字符渲染"
+        :label="t('settings.appearance.cjkFont')"
+        :hint="t('settings.appearance.cjkFontHint')"
         :keywords="['font', '字体', 'cjk', '中文', '汉字', '黑体', '宋体', '楷体', '雅黑']"
       >
         <VeloSelect
           v-model="store.cjkFont"
           :options="cjkFontOptions"
-          aria-label="中文字体"
+          :aria-label="t('settings.appearance.cjkFont')"
         />
       </SettingsItem>
 
       <SettingsItem
-        label="等宽字体"
-        hint="用于代码块、行内代码与按键标签"
+        :label="t('settings.appearance.monoFont')"
+        :hint="t('settings.appearance.monoFontHint')"
         :keywords="['font', '字体', 'mono', '等宽', '代码', 'code', 'google', 'jetbrains', 'consolas', 'firacode', 'source', 'dejavu']"
       >
         <VeloSelect
           v-model="store.monoFont"
           :options="monoFontOptions"
-          aria-label="等宽字体"
+          :aria-label="t('settings.appearance.monoFont')"
         />
       </SettingsItem>
     </SettingsSection>
 
     <!-- 代码块主题 -->
     <div ref="codeThemeSectionRef">
-      <SettingsSection title="代码块主题">
+      <SettingsSection :title="t('settings.appearance.codeThemeSection')">
         <SettingsItem
-          label="代码主题"
-          hint="代码块的语法高亮配色，自动适配浅色与深色外观"
+          :label="t('settings.appearance.codeTheme')"
+          :hint="t('settings.appearance.codeThemeHint')"
           :keywords="['code', 'theme', 'light', 'dark', 'shiki', 'custom', '代码', '主题', '高亮', '配色', '自定义']"
         >
           <VeloSelect
             v-model="codeThemePairValue"
             :options="pairThemeOptions"
-            aria-label="代码主题"
+            :aria-label="t('settings.appearance.codeTheme')"
           />
         </SettingsItem>
 
         <template v-if="customCodeThemeOpen || isCustomCodeTheme">
           <SettingsItem
-            label="浅色代码主题"
-            hint="浅色外观下代码块的语法高亮配色方案"
+            :label="t('settings.appearance.codeLightTheme')"
+            :hint="t('settings.appearance.codeLightThemeHint')"
             :keywords="['code', 'theme', 'light', 'shiki', '代码', '主题', '浅色']"
           >
             <VeloSelect
               v-model="store.codeLightTheme"
               :options="lightThemeOptions"
-              aria-label="代码块浅色主题"
+              :aria-label="t('settings.appearance.codeLightThemeAria')"
             />
           </SettingsItem>
 
           <SettingsItem
-            label="深色代码主题"
-            hint="暗色外观下代码块的语法高亮配色方案"
+            :label="t('settings.appearance.codeDarkTheme')"
+            :hint="t('settings.appearance.codeDarkThemeHint')"
             :keywords="['code', 'theme', 'dark', 'shiki', '代码', '主题', '深色']"
           >
             <VeloSelect
               v-model="store.codeDarkTheme"
               :options="darkThemeOptions"
-              aria-label="代码块深色主题"
+              :aria-label="t('settings.appearance.codeDarkThemeAria')"
             />
           </SettingsItem>
         </template>

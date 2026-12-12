@@ -7,6 +7,7 @@
 
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch, type CSSProperties } from 'vue'
 import { ChevronRight } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { remove as fsRemove } from '@/tauri/fs'
 import { join, sep } from '@/tauri/path'
@@ -40,6 +41,7 @@ import {
   splitFileName,
 } from './treeUtils'
 
+const { t } = useI18n()
 const workspace = useWorkspaceStore()
 const recentFiles = useRecentFilesStore()
 const documentStore = useDocumentStore()
@@ -415,20 +417,20 @@ async function confirmAndDelete(node: TreeNode) {
   let message: string
   if (isDir) {
     message = dirtyOpen > 0
-      ? `「${name}」中有 ${dirtyOpen} 个正在编辑且未保存的文件，删除后修改将丢失。`
-      : `确定要删除目录「${name}」及其所有内容吗？`
+      ? t('sidebar.fileTree.deleteDirDirtyMessage', { name, count: dirtyOpen })
+      : t('sidebar.fileTree.deleteDirMessage', { name })
   }
   else {
     message = dirtyOpen > 0
-      ? `「${name}」有未保存修改，删除后修改将丢失。`
-      : `确定要删除「${name}」吗？`
+      ? t('sidebar.fileTree.deleteFileDirtyMessage', { name })
+      : t('sidebar.fileTree.deleteFileMessage', { name })
   }
   const ok = await useConfirmStore().ask({
-    title: '确认删除',
+    title: t('sidebar.fileTree.confirmDeleteTitle'),
     message,
     detail: node.fullPath,
-    confirmText: dirtyOpen > 0 ? '仍要删除' : '删除',
-    cancelText: '取消',
+    confirmText: dirtyOpen > 0 ? t('sidebar.fileTree.deleteAnyway') : t('sidebar.fileTree.delete'),
+    cancelText: t('common.cancel'),
     kind: 'danger',
   })
   if (!ok) return
@@ -448,7 +450,7 @@ async function confirmAndDelete(node: TreeNode) {
     closeContextMenu()
   }
   catch (e) {
-    notify.error(formatFsError(e, '删除失败'))
+    notify.error(formatFsError(e, t('sidebar.fileTree.deleteFailed')))
   }
 }
 
@@ -457,7 +459,7 @@ async function confirmAndDelete(node: TreeNode) {
 async function revealInExplorer(node: TreeNode) {
   try { await revealItemInDir(node.fullPath) }
   catch (e) {
-    notify.error(formatFsError(e, '打开文件管理器失败'))
+    notify.error(formatFsError(e, t('shell.tabBar.revealInExplorerFailed')))
   }
   finally { closeContextMenu() }
 }
@@ -465,18 +467,18 @@ async function revealInExplorer(node: TreeNode) {
 async function copyPathToClipboard(text: string, what: string) {
   const ok = await writeClipboardText(text)
   if (!ok) {
-    notify.error(`复制${what}失败,请检查剪贴板权限`)
+    notify.error(t('shell.tabBar.copyFailed', { what }))
   }
   closeContextMenu()
 }
 
 function onCopyPath(node: TreeNode) {
-  void copyPathToClipboard(node.fullPath, '路径')
+  void copyPathToClipboard(node.fullPath, t('shell.tabBar.copyWhatPath'))
 }
 
 function onCopyRelativePath(node: TreeNode) {
   const rel = relativePathWithinRoot(node.fullPath, workspace.activeRoot) ?? basename(node.fullPath)
-  void copyPathToClipboard(rel, '相对路径')
+  void copyPathToClipboard(rel, t('shell.tabBar.copyWhatRelativePath'))
 }
 
 // ========== 外部 reveal:在文件树中高亮某文件(v0.6.x 标签菜单用)==========
@@ -699,12 +701,12 @@ function displaySuffix(node: TreeNode): string {
   <!-- min-w-0(v0.5.5):替换原 min-w-64,允许 splitter 拉到 200px。行内 truncate 由
        各 row 自己处理。overflow-hidden 防窄态溢出。 -->
   <div ref="treeRootRef" class="flex h-full min-w-0 flex-col overflow-hidden" @mouseenter="workspaceHovered = true" @mouseleave="workspaceHovered = false">
-    <SidebarPanelHeader title="工作区" />
+    <SidebarPanelHeader :title="t('sidebar.fileTree.title')" />
 
     <div class="relative flex min-h-0 flex-1 flex-col">
       <!-- 骨架屏:启动工作区恢复中 或 目录树加载中 -->
       <div v-if="showSkeleton" class="select-none px-3.5 py-1.5" role="status" aria-live="polite">
-        <span class="sr-only">正在加载文件树…</span>
+        <span class="sr-only">{{ t('sidebar.fileTree.loading') }}</span>
         <div class="animate-pulse space-y-0.5" aria-hidden="true">
           <div
             v-for="(row, i) in skeletonRows"
@@ -724,7 +726,7 @@ function displaySuffix(node: TreeNode): string {
           class="rounded-md border border-dashed border-gray-300 px-3 py-2 text-xs text-gray-500 transition-colors hover:border-gray-400 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200"
           @click="chooseWorkspace"
         >
-          打开一个文件夹作为工作区
+          {{ t('sidebar.fileTree.openFolderPrompt') }}
         </button>
       </div>
 
@@ -745,7 +747,7 @@ function displaySuffix(node: TreeNode): string {
         @contextmenu.self="onContainerContextMenu"
       >
         <div v-if="rootNode?.error" class="px-4 py-0.5 text-xs text-red-500" :title="rootNode.error">
-          读取目录失败
+          {{ t('sidebar.fileTree.readDirFailed') }}
         </div>
         <div v-else>
         <!-- 虚拟滚动:上下 spacer 撑住总高度,中间只渲染可见行 -->
@@ -771,7 +773,7 @@ function displaySuffix(node: TreeNode): string {
               type="text"
               spellcheck="false"
               class="min-w-0 flex-1 bg-transparent p-0 text-[var(--chrome-text-active)] outline-none"
-              :placeholder="item.subKind === 'newFile' ? '未命名' : '未命名文件夹'"
+              :placeholder="item.subKind === 'newFile' ? t('sidebar.fileTree.untitledFile') : t('sidebar.fileTree.untitledFolder')"
               :title="inlineNew!.error ?? ''"
               @keydown.enter.prevent="submitInline"
               @keydown.esc.prevent="cancelInline"

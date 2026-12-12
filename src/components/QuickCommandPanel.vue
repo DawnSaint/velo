@@ -16,6 +16,7 @@
 // command 行:图标盒 + 标题命中加粗 + 副标 + 快捷键(原 CommandPalettePanel 视觉)。
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
+import { useI18n } from '@/i18n'
 import {
   AppWindowMac, AtSign, Code2, Download, File, FilePlusCorner, FileSearch, FileUp,
   FolderOpen, Folders, FolderX, Fullscreen, History, List, ListOrdered, Moon, PenOff, Pin, Replace, Save, Search, Settings, SunMoon, Terminal, TextCursorInput, Type, Upload,
@@ -61,6 +62,7 @@ const workspace = useWorkspaceStore()
 const documentStore = useDocumentStore()
 const staleEntry = useStaleEntry()
 
+const { t } = useI18n()
 const query = ref('')
 const parsed = computed(() => parseQuickCommand(query.value))
 const mode = computed(() => parsed.value.mode)
@@ -355,7 +357,7 @@ const sections = computed<UnifiedSection[]>(() => {
   if (recentFileRows.value.length) {
     out.push({
       key: 'recent',
-      label: '最近打开',
+      label: t('commands.quickCommand.sectionRecent'),
       rows: recentFileRows.value.map(r => ({
         key: r.entry.fullPath,
         primarySegments: r.nameSegments,
@@ -368,7 +370,7 @@ const sections = computed<UnifiedSection[]>(() => {
   if (otherFileRows.value.length) {
     out.push({
       key: 'other',
-      label: '其他',
+      label: t('commands.quickCommand.sectionOther'),
       rows: otherFileRows.value.map(r => ({
         key: r.entry.fullPath,
         primarySegments: r.nameSegments,
@@ -397,16 +399,16 @@ const totalRows = computed(() => flatRows.value.length)
 const isEmpty = computed(() => totalRows.value === 0)
 
 const emptyMessage = computed(() => {
-  if (mode.value === 'command') return '无匹配命令'
+  if (mode.value === 'command') return t('commands.quickCommand.noMatchingCommands')
   if (mode.value === 'symbol') {
-    return headingsTree.value.length === 0 ? '当前文档没有标题' : '无匹配项'
+    return headingsTree.value.length === 0 ? t('commands.quickCommand.noHeadings') : t('commands.quickCommand.noMatches')
   }
-  if (loading.value) return '正在扫描工作区...'
-  return allEntries.value.length === 0 ? '工作区内没有 .md 文件' : '无匹配项'
+  if (loading.value) return t('commands.quickCommand.scanningWorkspace')
+  return allEntries.value.length === 0 ? t('commands.quickCommand.noMarkdownFiles') : t('commands.quickCommand.noMatches')
 })
 
 // : 行号模式输入框右侧 hint(VSCode 风格,显示当前文档总行数)
-const lineHint = computed(() => `输入要跳转的行号(从 1 到 ${getLineCount(documentStore.content)})`)
+const lineHint = computed(() => t('commands.quickCommand.lineHint', { max: getLineCount(documentStore.content) }))
 
 interface SelectionCursor {
   section: number
@@ -510,8 +512,8 @@ async function openFileRow(entry: QuickOpenEntry) {
     close()
     invalidate(workspace.activeRoot)
     const remove = await staleEntry.confirmRemove(
-      '文件已失效',
-      '该文件已不存在，可能已被移动或删除。',
+      t('shell.app.staleFileTitle'),
+      t('shell.app.staleFileDesc'),
       entry.fullPath,
     )
     if (remove) workspace.removeRecentFiles([entry.fullPath])
@@ -532,24 +534,24 @@ function buildHelpRows(): UnifiedRow[] {
   return [
     {
       key: 'help-command',
-      primarySegments: [{ text: '命令模式', match: false }],
-      subtitle: '运行命令 · Ctrl+Shift+P',
+      primarySegments: [{ text: t('commands.quickCommand.modeCommand'), match: false }],
+      subtitle: t('commands.quickCommand.modeCommandSubtitle'),
       icon: Terminal,
       isHelp: true,
       run: () => switchToPrefix('>'),
     },
     {
       key: 'help-symbol',
-      primarySegments: [{ text: '标题跳转', match: false }],
-      subtitle: '跳转到当前文档标题',
+      primarySegments: [{ text: t('commands.quickCommand.modeHeading'), match: false }],
+      subtitle: t('commands.quickCommand.modeHeadingSubtitle'),
       icon: AtSign,
       isHelp: true,
       run: () => switchToPrefix('@'),
     },
     {
       key: 'help-line',
-      primarySegments: [{ text: '行号跳转', match: false }],
-      subtitle: '跳转到行号',
+      primarySegments: [{ text: t('commands.quickCommand.modeLine'), match: false }],
+      subtitle: t('commands.quickCommand.modeLineSubtitle'),
       icon: ListOrdered,
       isHelp: true,
       run: () => switchToPrefix(':'),
@@ -588,7 +590,7 @@ function buildCreateRow(): UnifiedRow | null {
   return {
     key: 'create',
     primarySegments: [
-      { text: '新建文件: ', match: false },
+      { text: t('commands.quickCommand.createFilePrefix'), match: false },
       { text: fullName, match: true },
     ],
     icon: FilePlusCorner,
@@ -704,7 +706,7 @@ onBeforeUnmount(() => {
               v-model="query"
               type="text"
               spellcheck="false"
-              :placeholder="mode === 'command' ? '输入命令...' : '按文件名模糊查找...'"
+              :placeholder="mode === 'command' ? t('commands.quickCommand.commandPlaceholder') : t('commands.quickCommand.filePlaceholder')"
               data-testid="quick-command-input"
               class="min-w-0 flex-1 bg-transparent text-sm text-gray-800 outline-none placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500"
               @keydown="onInputKeydown"

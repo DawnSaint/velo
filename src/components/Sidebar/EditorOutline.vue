@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onMounted, onUnmounted, onDeactivated, ref, watch, type CSSProperties } from 'vue'
 import { ChevronRight, ChevronsDownUp, List } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import SidebarPanelHeader from './SidebarPanelHeader.vue'
 import { useOutlineStore } from '@/stores/outline'
 import { useDocumentStore } from '@/stores/document'
@@ -12,6 +13,7 @@ const props = defineProps<{
   filePath: string | null
 }>()
 
+const { t } = useI18n()
 const outlineStore = useOutlineStore()
 const documentStore = useDocumentStore()
 
@@ -313,11 +315,11 @@ onUnmounted(detachScrollListener)
        防止窄态时子元素溢出。
   -->
   <div class="flex h-full min-w-0 flex-col overflow-hidden">
-    <SidebarPanelHeader title="大纲">
+    <SidebarPanelHeader :title="t('sidebar.outline.title')">
       <template v-if="!showSkeleton && !isDocEmpty" #actions>
         <button
           class="flex size-5.5 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          title="全部折叠"
+          :title="t('sidebar.outline.collapseAll')"
           @click.stop="collapseAll"
         >
           <ChevronsDownUp :size="13" :stroke-width="1.75" class="pointer-events-none" />
@@ -327,7 +329,7 @@ onUnmounted(detachScrollListener)
 
     <!-- 骨架屏:启动文档恢复 / 读盘中 -->
     <div v-if="showSkeleton" class="select-none px-3.5 py-1.5" role="status" aria-live="polite">
-      <span class="sr-only">正在加载大纲…</span>
+      <span class="sr-only">{{ t('sidebar.outline.loading') }}</span>
       <div class="animate-pulse space-y-0.5" aria-hidden="true">
         <div
           v-for="(row, i) in skeletonRows"
@@ -346,7 +348,7 @@ onUnmounted(detachScrollListener)
       class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600"
     >
       <List :size="32" :stroke-width="1.2" />
-      <span class="text-xs">暂无标题</span>
+      <span class="text-xs">{{ t('sidebar.outline.empty') }}</span>
     </div>
 
     <div v-else v-velo-scroll class="min-h-0 flex-1 overflow-y-auto pb-2">

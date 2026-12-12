@@ -3,6 +3,9 @@
 // 在普通根行和 sticky 目录头中复用,消除原先两处完全重复的模板。
 
 import { Check, ChevronsDownUp, FilePlus, FolderPlus, RefreshCw } from '@lucide/vue'
+import { useI18n } from '@/i18n'
+
+const { t } = useI18n()
 
 defineProps<{
   visible: boolean
@@ -25,7 +28,7 @@ defineEmits<{
   >
     <button
       class="flex size-5.5 items-center justify-center rounded text-gray-500 hover:bg-[var(--surface-pressed)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-      title="新建文件"
+      :title="t('sidebar.fileTree.newFile')"
       :data-testid="withTestIds ? 'root-action-new-file' : undefined"
       @click.stop="$emit('new-file')"
     >
@@ -33,7 +36,7 @@ defineEmits<{
     </button>
     <button
       class="flex size-5.5 items-center justify-center rounded text-gray-500 hover:bg-[var(--surface-pressed)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-      title="新建文件夹"
+      :title="t('sidebar.fileTree.newFolder')"
       :data-testid="withTestIds ? 'root-action-new-dir' : undefined"
       @click.stop="$emit('new-dir')"
     >
@@ -42,7 +45,7 @@ defineEmits<{
     <button
       class="flex size-5.5 items-center justify-center rounded text-gray-500 hover:bg-[var(--surface-pressed)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
       :class="{ 'text-green-600 dark:text-green-400': refreshState === 'success' }"
-      :title="refreshState === 'success' ? '已刷新' : '刷新'"
+      :title="refreshState === 'success' ? t('sidebar.fileTree.refreshed') : t('sidebar.fileTree.refresh')"
       :data-testid="withTestIds ? 'root-action-refresh' : undefined"
       :disabled="refreshState !== 'idle'"
       @click.stop="$emit('refresh')"
@@ -57,7 +60,7 @@ defineEmits<{
     </button>
     <button
       class="flex size-5.5 items-center justify-center rounded text-gray-500 hover:bg-[var(--surface-pressed)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-      title="全部折叠"
+      :title="t('sidebar.fileTree.collapseAll')"
       :data-testid="withTestIds ? 'root-action-collapse-all' : undefined"
       @click.stop="$emit('collapse-all')"
     >

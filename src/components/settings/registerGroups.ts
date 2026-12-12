@@ -21,32 +21,32 @@ export function registerBuiltinSettingsGroups(): void {
 
   registerSettingsGroup({
     id: 'general',
-    title: '常规',
-    description: '管理应用启动、文件保存与导航栏显示行为。',
+    titleKey: 'settings.groups.general.title',
+    descriptionKey: 'settings.groups.general.description',
     icon: SlidersHorizontal,
     order: 10,
     component: GeneralGroup,
   })
   registerSettingsGroup({
     id: 'appearance',
-    title: '外观',
-    description: '自定义界面布局、色彩主题、字体组合与代码高亮风格。',
+    titleKey: 'settings.groups.appearance.title',
+    descriptionKey: 'settings.groups.appearance.description',
     icon: Palette,
     order: 20,
     component: AppearanceGroup,
   })
   registerSettingsGroup({
     id: 'editor',
-    title: '编辑器',
-    description: '调整正文阅读尺度、排版细节与智能输入辅助规则。',
+    titleKey: 'settings.groups.editor.title',
+    descriptionKey: 'settings.groups.editor.description',
     icon: Type,
     order: 30,
     component: EditorGroup,
   })
   registerSettingsGroup({
     id: 'shortcuts',
-    title: '快捷键',
-    description: '查看与自定义全局和编辑器快捷键。',
+    titleKey: 'settings.groups.shortcuts.title',
+    descriptionKey: 'settings.groups.shortcuts.description',
     icon: Keyboard,
     order: 35,
     component: ShortcutsGroup,
@@ -57,8 +57,8 @@ export function registerBuiltinSettingsGroups(): void {
   if (isTauri()) {
     registerSettingsGroup({
       id: 'system',
-      title: '系统与关于',
-      description: '查看当前版本、管理自动更新与操作系统集成选项。',
+      titleKey: 'settings.groups.system.title',
+      descriptionKey: 'settings.groups.system.description',
       icon: Info,
       order: 40,
       component: SystemGroup,

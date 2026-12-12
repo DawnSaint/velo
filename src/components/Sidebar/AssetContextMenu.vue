@@ -8,7 +8,10 @@
 //  - 失效引用(broken):重新链接 / 移除引用 / 复制路径(文件已缺失,其余无意义)
 
 import { computed, ref } from 'vue'
+import { useI18n } from '@/i18n'
 import ContextMenuShell from '../ContextMenuShell.vue'
+
+const { t } = useI18n()
 
 defineProps<{
   /** 视口坐标(mouseEvent.clientX/Y) */
@@ -60,18 +63,18 @@ defineExpose({ rootEl })
     <!-- ========== 失效引用 ========== -->
     <template v-if="broken">
       <button v-if="isTauri" class="ctx-menu-item" data-testid="ctx-relink" @click="emit('relink')">
-        重新链接...
+        {{ t('sidebar.assetMenu.relink') }}
       </button>
       <button class="ctx-menu-item" data-testid="ctx-remove-reference" @click="emit('remove-reference')">
-        移除引用
+        {{ t('sidebar.assetMenu.removeReference') }}
       </button>
       <template v-if="isTauri || hasSrc">
         <div class="ctx-menu-separator" />
         <button v-if="isTauri" class="ctx-menu-item" data-testid="ctx-copy-path" @click="emit('copy-path')">
-          复制路径
+          {{ t('sidebar.assetMenu.copyPath') }}
         </button>
         <button v-if="hasSrc" class="ctx-menu-item" data-testid="ctx-copy-relative-path" @click="emit('copy-relative-path')">
-          复制相对路径
+          {{ t('sidebar.assetMenu.copyRelativePath') }}
         </button>
       </template>
     </template>
@@ -79,34 +82,34 @@ defineExpose({ rootEl })
     <!-- ========== 正常条目 ========== -->
     <template v-else>
       <button v-if="canPreview" class="ctx-menu-item" data-testid="ctx-preview" @click="emit('preview')">
-        预览
+        {{ t('sidebar.assetMenu.preview') }}
       </button>
 
       <!-- 剪贴板操作组 -->
       <template v-if="isTauri">
         <div v-if="canPreview" class="ctx-menu-separator" />
         <button class="ctx-menu-item" data-testid="ctx-copy-image" @click="emit('copy-image')">
-          复制图片
+          {{ t('sidebar.assetMenu.copyImage') }}
         </button>
         <button class="ctx-menu-item" data-testid="ctx-copy-path" @click="emit('copy-path')">
-          复制路径
+          {{ t('sidebar.assetMenu.copyPath') }}
         </button>
       </template>
       <button v-if="hasSrc" class="ctx-menu-item" data-testid="ctx-copy-relative-path" @click="emit('copy-relative-path')">
-        复制相对路径
+        {{ t('sidebar.assetMenu.copyRelativePath') }}
       </button>
 
       <!-- 文件操作组 -->
       <template v-if="canReorganize || isTauri">
         <div class="ctx-menu-separator" />
         <button v-if="canReorganize" class="ctx-menu-item" data-testid="ctx-copy-to-workspace" @click="emit('copy-to-workspace')">
-          复制到工作区/assets/{{ docName }}/
+          {{ t('sidebar.assetMenu.copyToWorkspace', { docName }) }}
         </button>
         <button v-if="canReorganize" class="ctx-menu-item" data-testid="ctx-move-to-workspace" @click="emit('move-to-workspace')">
-          移动到工作区/assets/{{ docName }}/
+          {{ t('sidebar.assetMenu.moveToWorkspace', { docName }) }}
         </button>
         <button v-if="isTauri" class="ctx-menu-item" data-testid="ctx-save-as" @click="emit('save-as')">
-          另存为...
+          {{ t('sidebar.assetMenu.saveAs') }}
         </button>
       </template>
 
@@ -114,7 +117,7 @@ defineExpose({ rootEl })
       <template v-if="isTauri">
         <div class="ctx-menu-separator" />
         <button class="ctx-menu-item ctx-menu-item--danger" @click="emit('delete')">
-          删除
+          {{ t('sidebar.assetMenu.delete') }}
         </button>
       </template>
 
@@ -122,7 +125,7 @@ defineExpose({ rootEl })
       <template v-if="isTauri">
         <div class="ctx-menu-separator" />
         <button class="ctx-menu-item" @click="emit('reveal')">
-          在资源管理器中显示
+          {{ t('sidebar.assetMenu.revealInExplorer') }}
         </button>
       </template>
     </template>

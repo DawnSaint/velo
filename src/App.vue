@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onBeforeUnmount, provide, computed, nextTick, defineAsyncComponent } from 'vue'
+import { useI18n } from '@/i18n'
 import { useEditorStore } from '@/stores/editor'
 import { useDocumentStore } from '@/stores/document'
 import { useSystemStore } from '@/stores/system'
@@ -71,6 +72,7 @@ const tauri = isTauri()
 const isMacOS = tauri && isMacOSPlatform
 const MAIN_WINDOW_LABEL = 'main'
 
+const { t } = useI18n()
 const store = useEditorStore()
 const documentStore = useDocumentStore()
 const systemStore = useSystemStore()
@@ -1002,8 +1004,8 @@ async function handleSetActiveRoot(root: string | null) {
     return
   }
   const remove = await staleEntry.confirmRemove(
-    '工作区目录已失效',
-    '该文件夹已不存在，可能已被移动或删除。',
+    t('shell.app.staleWorkspaceTitle'),
+    t('shell.app.staleWorkspaceDesc'),
     root,
   )
   if (remove) workspaceStore.removeRoot(root)
@@ -1020,8 +1022,8 @@ async function handleSetActiveRoot(root: string | null) {
 async function openRecentFile(path: string) {
   if (tauri && await staleEntry.isMissingPath(path)) {
     const remove = await staleEntry.confirmRemove(
-      '文件已失效',
-      '该文件已不存在，可能已被移动或删除。',
+      t('shell.app.staleFileTitle'),
+      t('shell.app.staleFileDesc'),
       path,
     )
     if (remove) recentFilesStore.removePaths([path])
@@ -1546,8 +1548,8 @@ watch(editorRef, (v) => {
                 type="button"
                 class="flex size-7 items-center justify-center rounded-lg text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
                 :class="{ 'bg-[var(--surface-hover)] text-[var(--chrome-text-primary)]': open }"
-                title="文件"
-                aria-label="文件"
+                :title="t('shell.app.fileMenuTitle')"
+                :aria-label="t('shell.app.fileMenuTitle')"
                 aria-haspopup="menu"
                 :aria-expanded="open"
                 @click="toggle"
@@ -1561,8 +1563,8 @@ watch(editorRef, (v) => {
             type="button"
             class="flex size-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
             :class="{ 'text-[var(--chrome-text-primary)]': isZen && sidebarVisible }"
-            :title="sidebarVisible ? '收起侧栏' : '展开侧栏'"
-            :aria-label="sidebarVisible ? '收起侧栏' : '展开侧栏'"
+            :title="sidebarVisible ? t('shell.app.collapseSidebar') : t('shell.app.expandSidebar')"
+            :aria-label="sidebarVisible ? t('shell.app.collapseSidebar') : t('shell.app.expandSidebar')"
             :aria-pressed="sidebarVisible"
             @click="toggleSidebar"
           >
@@ -1590,8 +1592,8 @@ watch(editorRef, (v) => {
             v-if="documentStore.dirty && !documentStore.autoSaveEnabled"
             type="button"
             class="mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-amber-500/15"
-            title="未保存修改 — 点击查看 diff"
-            aria-label="查看未保存修改的 diff"
+            :title="t('shell.app.unsavedDiffTitle')"
+            :aria-label="t('shell.app.unsavedDiffAria')"
             @click="() => void versionHistoryStore.openUnsavedDiff()"
           >
             <span class="size-1.5 rounded-full bg-amber-500 dark:bg-amber-400" />

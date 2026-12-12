@@ -13,10 +13,12 @@
 
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ChevronLeft, ChevronRight, ImageOff, Loader2, Minus, Plus, Scan, X } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { stat, tauriOnly } from '@/tauri/fs'
 import { useImagePreviewStore } from '@/stores/imagePreview'
 import { useConfirmStore } from '@/stores/confirm'
 
+const { t } = useI18n()
 const preview = useImagePreviewStore()
 
 const current = computed(() => preview.images[preview.index] ?? null)
@@ -408,9 +410,9 @@ onBeforeUnmount(() => {
           <!-- 加载失败 -->
           <div v-if="!isSvg && loadError" class="pointer-events-none flex flex-col items-center gap-3 px-8 text-center">
             <ImageOff :size="40" :stroke-width="1.2" class="text-gray-400 dark:text-white/30" />
-            <span class="text-sm text-[var(--chrome-text-primary)]">无法加载图片</span>
+            <span class="text-sm text-[var(--chrome-text-primary)]">{{ t('shell.lightbox.loadFailed') }}</span>
             <span class="max-w-[60vw] break-all font-mono text-[11px] text-[var(--chrome-text-secondary)]">{{ current.absPath ?? current.url }}</span>
-            <span class="text-[11px] text-gray-400 dark:text-gray-500">文件可能已被移动、删除,或网络不可达</span>
+            <span class="text-[11px] text-gray-400 dark:text-gray-500">{{ t('shell.lightbox.loadFailedHint') }}</span>
           </div>
         </div>
 
@@ -431,7 +433,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="lp-btn"
-              title="关闭 (Esc)"
+              :title="t('shell.lightbox.closeTitle')"
               data-testid="lp-close"
               @click="preview.close()"
             >
@@ -445,7 +447,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="lp-nav left-3"
-            title="上一张 (←)"
+            :title="t('shell.lightbox.prevTitle')"
             data-testid="lp-prev"
             @click="preview.step(-1)"
           >
@@ -454,7 +456,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="lp-nav right-3"
-            title="下一张 (→)"
+            :title="t('shell.lightbox.nextTitle')"
             data-testid="lp-next"
             @click="preview.step(1)"
           >
@@ -464,19 +466,19 @@ onBeforeUnmount(() => {
 
         <!-- 底部缩放工具条 -->
         <div class="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-0.5 rounded-xl border border-[var(--surface-border)] bg-[color-mix(in_srgb,var(--surface-3)_92%,transparent)] px-1.5 py-1 shadow-[var(--shadow-popover)] backdrop-blur-sm">
-          <button type="button" class="lp-btn" title="缩小 (-)" data-testid="lp-zoom-out" @click="zoomBy(0.8)">
+          <button type="button" class="lp-btn" :title="t('shell.lightbox.zoomOutTitle')" data-testid="lp-zoom-out" @click="zoomBy(0.8)">
             <Minus :size="15" />
           </button>
           <button
             type="button"
             class="lp-btn min-w-14 px-1 text-xs tabular-nums"
-            title="点击恢复适应窗口 (0)"
+            :title="t('shell.lightbox.resetFitTitle')"
             data-testid="lp-percent"
             @click="applyFit"
           >
             {{ percentLabel }}
           </button>
-          <button type="button" class="lp-btn" title="放大 (+)" data-testid="lp-zoom-in" @click="zoomBy(1.25)">
+          <button type="button" class="lp-btn" :title="t('shell.lightbox.zoomInTitle')" data-testid="lp-zoom-in" @click="zoomBy(1.25)">
             <Plus :size="15" />
           </button>
           <div class="mx-1 h-4 w-px bg-[var(--surface-border)]" />
@@ -484,18 +486,18 @@ onBeforeUnmount(() => {
             type="button"
             class="lp-btn gap-1 px-2 text-xs"
             :class="{ 'lp-btn--active': isFit }"
-            title="适应窗口 (0)"
+            :title="t('shell.lightbox.fitTitle')"
             data-testid="lp-fit"
             @click="applyFit"
           >
             <Scan :size="14" />
-            适应
+            {{ t('shell.lightbox.fit') }}
           </button>
           <button
             type="button"
             class="lp-btn px-2 text-xs tabular-nums"
             :class="{ 'lp-btn--active': !isFit && Math.abs(scale - 1) < 0.001 }"
-            title="实际大小 (1)"
+            :title="t('shell.lightbox.actualSizeTitle')"
             data-testid="lp-actual"
             @click="zoomTo(1, vw / 2, vh / 2)"
           >
@@ -505,7 +507,7 @@ onBeforeUnmount(() => {
 
         <!-- 快捷键提示 -->
         <div class="pointer-events-none absolute bottom-6 left-4 hidden text-[11px] text-gray-400 dark:text-white/30 md:block">
-          {{ hasMany ? '双击缩放 · 拖拽平移 · 滚轮缩放 · ← → 切换 · Esc 关闭' : '双击缩放 · 拖拽平移 · 滚轮缩放 · Esc 关闭' }}
+          {{ hasMany ? t('shell.lightbox.hintMany') : t('shell.lightbox.hintSingle') }}
         </div>
       </div>
     </Transition>

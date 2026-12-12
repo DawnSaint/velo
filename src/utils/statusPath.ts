@@ -1,3 +1,5 @@
+import { t } from '@/i18n'
+
 export function normalizeDisplayPath(path: string): string {
   return path.replace(/\\/g, '/')
 }
@@ -34,6 +36,6 @@ export function relativePathWithinRoot(filePath: string | null, root: string | n
 }
 
 export function displayFilePath(filePath: string | null, root: string | null): string {
-  if (!filePath) return '未命名'
+  if (!filePath) return t('common.untitled')
   return relativePathWithinRoot(filePath, root) ?? basenameOfPath(filePath)
 }

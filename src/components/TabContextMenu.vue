@@ -11,7 +11,10 @@
 //    处理,组件内不再二次 confirm。
 
 import { computed, ref } from 'vue'
+import { useI18n } from '@/i18n'
 import ContextMenuShell from './ContextMenuShell.vue'
+
+const { t } = useI18n()
 
 interface TabMenuPayload {
   /** 触发菜单的 tab id */
@@ -88,22 +91,22 @@ defineExpose({ rootEl })
   <ContextMenuShell ref="shellRef" :x="x" :y="y">
     <!-- 关闭组:关闭 / 关闭其他 / 关闭右侧 / 关闭已保存 / 全部关闭 / 保存 -->
     <button v-if="showClose" class="ctx-menu-item" data-testid="tab-ctx-close" @click="emit('close')">
-      关闭
+      {{ t('shell.tabMenu.close') }}
     </button>
     <button v-if="showCloseOthers" class="ctx-menu-item" data-testid="tab-ctx-close-others" @click="emit('close-others')">
-      关闭其他
+      {{ t('shell.tabMenu.closeOthers') }}
     </button>
     <button v-if="showCloseRight" class="ctx-menu-item" data-testid="tab-ctx-close-right" @click="emit('close-right')">
-      关闭右侧
+      {{ t('shell.tabMenu.closeRight') }}
     </button>
     <button v-if="showCloseSaved" class="ctx-menu-item" data-testid="tab-ctx-close-saved" @click="emit('close-saved')">
-      关闭已保存
+      {{ t('shell.tabMenu.closeSaved') }}
     </button>
     <button v-if="showCloseAll" class="ctx-menu-item" data-testid="tab-ctx-close-all" @click="emit('close-all')">
-      全部关闭
+      {{ t('shell.tabMenu.closeAll') }}
     </button>
     <button v-if="showSave" class="ctx-menu-item" data-testid="tab-ctx-save" @click="emit('save')">
-      保存
+      {{ t('shell.tabMenu.save') }}
     </button>
 
     <template v-if="hasFile">
@@ -111,23 +114,23 @@ defineExpose({ rootEl })
 
       <!-- 复制组:复制路径 / 复制文件名 / 复制相对路径 -->
       <button class="ctx-menu-item" data-testid="tab-ctx-copy-path" @click="emit('copy-path')">
-        复制路径
+        {{ t('shell.tabMenu.copyPath') }}
       </button>
       <button class="ctx-menu-item" data-testid="tab-ctx-copy-filename" @click="emit('copy-filename')">
-        复制文件名
+        {{ t('shell.tabMenu.copyFilename') }}
       </button>
       <button v-if="isInActiveRoot" class="ctx-menu-item" data-testid="tab-ctx-copy-relative" @click="emit('copy-relative-path')">
-        复制相对路径
+        {{ t('shell.tabMenu.copyRelativePath') }}
       </button>
 
       <div class="ctx-menu-separator" />
 
       <!-- 树 / 资源管理器组 -->
       <button v-if="isInActiveRoot" class="ctx-menu-item" data-testid="tab-ctx-reveal-in-tree" @click="emit('reveal-in-tree')">
-        在文件树中显示
+        {{ t('shell.tabMenu.revealInTree') }}
       </button>
       <button class="ctx-menu-item" data-testid="tab-ctx-reveal-in-explorer" @click="emit('reveal-in-explorer')">
-        在资源管理器中显示
+        {{ t('shell.tabMenu.revealInExplorer') }}
       </button>
     </template>
   </ContextMenuShell>

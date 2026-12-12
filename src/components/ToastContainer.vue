@@ -10,8 +10,10 @@
 // 挂在 scoped transition 类上）。
 
 import { Check, Info, AlertTriangle, XCircle, X } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { useNotifyStore, type Toast, type ToastAction, type ToastType } from '@/stores/notify'
 
+const { t } = useI18n()
 const notify = useNotifyStore()
 
 /** 点击操作:执行动作并关闭该条(避免浮层挡住 lightbox / 设置页)。 */
@@ -90,7 +92,7 @@ const iconColorFor: Record<ToastType, string> = {
         <button
           type="button"
           class="mt-0.5 shrink-0 rounded text-gray-400 transition-colors hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-          aria-label="关闭通知"
+          :aria-label="t('shell.toast.closeAria')"
           @click="notify.dismiss(toast.id)"
         >
           <X :size="14" aria-hidden="true" />

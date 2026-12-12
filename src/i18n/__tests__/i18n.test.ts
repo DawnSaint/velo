@@ -9,6 +9,7 @@ import {
   formatNumber,
   formatRelativeTime,
   formatDateTime,
+  interpolateSegments,
   type MessageKey,
 } from '../index'
 import { detectSystemLocale, resolveLocale, LOCALE_STORAGE_KEY } from '../detect'
@@ -72,6 +73,25 @@ describe('src/i18n 核心引擎', () => {
     setLocalePreference('en-US')
     expect(isZh.value).toBe(false)
     expect(locale.value).toBe('en-US')
+  })
+
+  it('interpolateSegments 按占位符顺序切分中英文不同语序的复合 Toast', () => {
+    const settingsSlot = { label: 'Settings > System' }
+    const installSlot = { label: 'Install Now' }
+
+    setLocalePreference('zh-CN')
+    const zhSegs = interpolateSegments(
+      t('updater.readyToInstall', { version: '1.0.0' }),
+      { settings: settingsSlot, install: installSlot },
+    )
+    expect(zhSegs).toEqual(['新版本 v1.0.0 已下载完成，可在「', settingsSlot, '」中', installSlot])
+
+    setLocalePreference('en-US')
+    const enSegs = interpolateSegments(
+      t('updater.readyToInstall', { version: '1.0.0' }),
+      { settings: settingsSlot, install: installSlot },
+    )
+    expect(enSegs).toEqual(['Version v1.0.0 is ready. Open ', settingsSlot, ' to ', installSlot, '.'])
   })
 })
 

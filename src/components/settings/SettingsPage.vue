@@ -13,6 +13,7 @@
 
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { X } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { getSettingsGroups } from './registry'
 import { registerBuiltinSettingsGroups } from './registerGroups'
 import SettingsGroupWrapper from './SettingsGroupWrapper.vue'
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   'update:activeGroupId': [id: string]
 }>()
 
+const { t } = useI18n()
 const groups = computed(() => getSettingsGroups())
 
 const activeGroup = computed(() =>
@@ -61,10 +63,10 @@ function onSelectGroup(id: string) {
 // 各 <SettingsItem>，SettingsItem 在 onMounted 时自动登记自身。
 const groupTitleMap = computed(() => {
   const m = new Map<string, string>()
-  for (const g of groups.value) m.set(g.id, g.title)
+  for (const g of groups.value) m.set(g.id, t(g.titleKey))
   return m
 })
-const { register, unregister, search } = useSettingsSearchIndex(groupTitleMap.value)
+const { register, unregister, search } = useSettingsSearchIndex(groupTitleMap)
 
 provide('settingsSearchRegister', register)
 provide('settingsSearchUnregister', unregister)
@@ -120,7 +122,7 @@ onBeforeUnmount(() => {
           class="velo-settings-dialog flex h-[min(680px,calc(100vh-72px))] w-[min(920px,calc(100vw-32px))] overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-2)] shadow-[var(--shadow-popover)]"
           role="dialog"
           aria-modal="true"
-          aria-label="设置"
+          :aria-label="t('settings.title')"
           data-testid="settings-modal-dialog"
         >
           <!-- 左侧浅底导航栏（外层不设 overflow-hidden，让搜索结果下拉可自然延展不被裁切） -->
@@ -132,12 +134,12 @@ onBeforeUnmount(() => {
 
             <!-- 导航分组列表 -->
             <div class="px-4 pt-2 pb-1 text-[11px] font-medium text-[var(--chrome-text-secondary)]">
-              设置
+              {{ t('settings.title') }}
             </div>
             <nav
               v-velo-scroll
               class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3"
-              aria-label="设置分类"
+              :aria-label="t('settings.categoriesAria')"
             >
               <button
                 v-for="group in groups"
@@ -158,7 +160,7 @@ onBeforeUnmount(() => {
                   :class="group.id === activeGroup?.id ? 'opacity-90' : 'opacity-65'"
                   aria-hidden="true"
                 />
-                <span class="truncate">{{ group.title }}</span>
+                <span class="truncate">{{ t(group.titleKey) }}</span>
               </button>
             </nav>
 
@@ -169,8 +171,8 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="absolute top-4 right-4 z-10 flex size-8 items-center justify-center rounded-lg text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-active)]"
-              title="关闭设置 (Esc)"
-              aria-label="关闭设置"
+              :title="t('settings.closeTitle')"
+              :aria-label="t('settings.closeAria')"
               @click="emit('close')"
             >
               <X :size="16" :stroke-width="1.75" aria-hidden="true" />
@@ -188,10 +190,10 @@ onBeforeUnmount(() => {
                 <!-- 页头：大标题 + 一行灰色描述 -->
                 <header v-if="activeGroup" class="mb-7 pr-8">
                   <h1 class="text-[22px] leading-tight font-semibold tracking-tight text-[var(--chrome-text-active)]">
-                    {{ activeGroup.title }}
+                    {{ t(activeGroup.titleKey) }}
                   </h1>
-                  <p v-if="activeGroup.description" class="mt-1.5 text-[13px] leading-relaxed text-[var(--chrome-text-secondary)]">
-                    {{ activeGroup.description }}
+                  <p v-if="activeGroup.descriptionKey" class="mt-1.5 text-[13px] leading-relaxed text-[var(--chrome-text-secondary)]">
+                    {{ t(activeGroup.descriptionKey) }}
                   </p>
                 </header>
 

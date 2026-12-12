@@ -20,6 +20,7 @@
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { t } from '@/i18n'
 import { save as saveDialog } from '@/tauri/dialog'
 import { writeTextFile, writeFile } from '@/tauri/fs'
 import { isTauri, convertFileSrc } from '@tauri-apps/api/core'
@@ -123,7 +124,7 @@ export const useExportStore = defineStore('export', () => {
     const notify = useNotifyStore()
     if (exporting.value) return false
     if (!isTauri()) {
-      notify.info('导出功能仅在桌面端可用')
+      notify.info(t('export.desktopOnly'))
       return false
     }
     // PDF 走分页预览面板,调参后由 PdfPreviewPanel 自行序列化并 writeFile。
@@ -138,8 +139,8 @@ export const useExportStore = defineStore('export', () => {
     // 可改文件类型);其余类型锁死单 filter,面板选什么就存什么。
     const filters = type === 'image'
       ? [
-          { name: 'PNG 图片', extensions: ['png'] },
-          { name: 'JPEG 图片', extensions: ['jpg', 'jpeg'] },
+          { name: t('export.types.pngFilter'), extensions: ['png'] },
+          { name: t('export.types.jpegFilter'), extensions: ['jpg', 'jpeg'] },
         ]
       : [{ name: spec.label, extensions: spec.exts }]
     const effectiveName = name ?? (docStore.isUntitled ? null : docStore.fileName)
@@ -173,7 +174,7 @@ export const useExportStore = defineStore('export', () => {
     }
     catch (e) {
       console.error('导出失败', e)
-      notify.error(`导出失败:${formatError(e)}`)
+      notify.error(t('export.failed', { error: formatError(e) }))
     }
     finally {
       exporting.value = false
@@ -181,14 +182,14 @@ export const useExportStore = defineStore('export', () => {
     // 成功才弹成功提示 —— 放在 catch 之外,免得 toast 本身抛错被当成"导出失败"。
     if (succeeded) {
       const revealAction = {
-        label: '在文件夹中显示',
+        label: t('export.revealInFolder'),
         onClick: () => { void revealItemInDir(target).catch(() => {}) },
       }
       // 图片导出同时提供「打开预览」与「在文件夹中显示」;其它类型提供「在文件夹中显示」。
       const actions = type === 'image'
-        ? [{ label: '打开预览', onClick: () => previewExportedImage(target) }, revealAction]
+        ? [{ label: t('export.openPreview'), onClick: () => previewExportedImage(target) }, revealAction]
         : [revealAction]
-      notify.success(`已导出:${target}`, undefined, actions)
+      notify.success(t('export.succeeded', { path: target }), undefined, actions)
       return true
     }
     return false
@@ -198,7 +199,7 @@ export const useExportStore = defineStore('export', () => {
   function openExportPanel(): void {
     if (exporting.value) return
     if (!isTauri()) {
-      useNotifyStore().info('导出功能仅在桌面端可用')
+      useNotifyStore().info(t('export.desktopOnly'))
       return
     }
     selectedType.value = null

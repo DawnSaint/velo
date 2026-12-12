@@ -8,6 +8,7 @@
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Search, X } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { buildCommandPaletteSegments, type HighlightSegment } from '@/utils/commandPalette'
 import type { SettingsSearchEntry, SettingsSearchResult } from '@/composables/useSettingsSearchIndex'
 
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   select: [entry: SettingsSearchEntry]
 }>()
 
+const { t, locale } = useI18n()
 const query = ref('')
 const inputRef = ref<HTMLInputElement | null>(null)
 const boxRef = ref<HTMLElement | null>(null)
@@ -57,6 +59,10 @@ function runSearch() {
 watch(query, () => {
   if (debounceTimer) clearTimeout(debounceTimer)
   debounceTimer = setTimeout(runSearch, 50)
+})
+
+watch(locale, () => {
+  if (query.value.trim()) runSearch()
 })
 
 function clampSelection() {
@@ -149,7 +155,7 @@ onBeforeUnmount(() => {
         v-model="query"
         data-settings-search-input
         type="text"
-        placeholder="搜索设置"
+        :placeholder="t('settings.searchPlaceholder')"
         class="h-8.5 w-full rounded-full border border-transparent bg-[var(--surface-hover)] pr-7 pl-8.5 text-[13px] text-[var(--chrome-text-active)] placeholder:text-[var(--chrome-text-secondary)] outline-none transition-colors focus:border-[var(--md-primary-color)] focus:bg-[var(--surface-2)]"
         @keydown="onKeydown"
         @focus="open = results.length > 0"
@@ -158,8 +164,8 @@ onBeforeUnmount(() => {
         v-if="query"
         type="button"
         class="absolute top-1/2 right-2 flex size-4.5 -translate-y-1/2 items-center justify-center rounded-full text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-pressed)] hover:text-[var(--chrome-text-active)]"
-        title="清空"
-        aria-label="清空搜索"
+        :title="t('common.clear')"
+        :aria-label="t('settings.clearSearchAria')"
         @click="clearQuery"
       >
         <X :size="11" :stroke-width="2.5" aria-hidden="true" />

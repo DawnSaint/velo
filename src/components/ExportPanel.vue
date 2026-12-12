@@ -14,8 +14,10 @@
 
 import { computed, onBeforeUnmount, onMounted } from 'vue'
 import { Loader2 } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { EXPORT_TYPES, useExportStore, type ExportType } from '@/stores/export'
 
+const { t } = useI18n()
 const exportStore = useExportStore()
 
 const open = computed(() => exportStore.panelOpen)
@@ -50,24 +52,24 @@ function pick(type: ExportType): void {
           class="velo-export-card w-[520px] max-w-[calc(100vw-32px)] rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-3)] p-6 shadow-[var(--shadow-popover)]"
           role="dialog"
           aria-modal="true"
-          aria-label="导出"
+          :aria-label="t('export.panel.title')"
         >
-          <span class="text-lg font-semibold text-[var(--chrome-text-active)]">导出</span>
+          <span class="text-lg font-semibold text-[var(--chrome-text-active)]">{{ t('export.panel.title') }}</span>
 
-          <div class="mt-5 grid grid-cols-2 gap-2" role="radiogroup" aria-label="导出类型">
+          <div class="mt-5 grid grid-cols-2 gap-2" role="radiogroup" :aria-label="t('export.panel.typeGroupAria')">
             <button
-              v-for="t in EXPORT_TYPES"
-              :key="t.type"
+              v-for="item in EXPORT_TYPES"
+              :key="item.type"
               type="button"
               role="radio"
-              :aria-checked="exportStore.selectedType === t.type"
+              :aria-checked="exportStore.selectedType === item.type"
               class="rounded-lg border px-3.5 py-3 text-left transition-colors"
-              :class="exportStore.selectedType === t.type
+              :class="exportStore.selectedType === item.type
                 ? 'border-[var(--chrome-accent-blue)] bg-[var(--surface-hover)]'
                 : 'border-[var(--surface-border)] hover:bg-[var(--surface-hover)]'"
-              @click="pick(t.type)"
+              @click="pick(item.type)"
             >
-              <span class="block text-sm font-medium text-[var(--chrome-text-primary)]">{{ t.label }}</span>
+              <span class="block text-sm font-medium text-[var(--chrome-text-primary)]">{{ item.type === 'image' ? t('export.types.image') : item.label }}</span>
             </button>
           </div>
 
@@ -78,7 +80,7 @@ function pick(type: ExportType): void {
               class="rounded-lg border border-[var(--surface-border)] px-4 text-base text-[var(--chrome-text-primary)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
               @click="exportStore.closeExportPanel()"
             >
-              取消
+              {{ t('common.cancel') }}
             </button>
             <button
               type="button"
@@ -87,7 +89,7 @@ function pick(type: ExportType): void {
               @click="void exportStore.confirmExportPanel()"
             >
               <Loader2 v-if="exportStore.exporting" class="h-4 w-4 animate-spin" />
-              {{ exportStore.exporting ? '导出中…' : '导出' }}
+              {{ exportStore.exporting ? t('export.panel.exporting') : t('export.panel.title') }}
             </button>
           </div>
         </div>

@@ -4,6 +4,7 @@
 // 任何需要状态机 / refs / fs 调用的逻辑留在 FileTree.vue 或对应 composable 里。
 
 import type { DirEntry } from '@/tauri/fs'
+import { t } from '@/i18n'
 import { isImageExt } from '@/utils/imagePath'
 import { MARKDOWN_EXT_RE } from '@/utils/markdownPath'
 
@@ -71,11 +72,11 @@ export function validateName(
   ignoreName: string | null,
 ): string | null {
   const name = raw.trim()
-  if (!name) return '名称不能为空'
-  if (name === '.' || name === '..') return '不能使用 . 或 ..'
-  if (FORBIDDEN_NAME_CHARS.test(name)) return '名称包含非法字符 (/ \\ : * ? " < > |)'
+  if (!name) return t('sidebar.fileTree.errorEmptyName')
+  if (name === '.' || name === '..') return t('sidebar.fileTree.errorDotName')
+  if (FORBIDDEN_NAME_CHARS.test(name)) return t('sidebar.fileTree.errorInvalidChars')
   if (siblingNames && name !== ignoreName && siblingNames.has(name)) {
-    return '已存在同名项'
+    return t('sidebar.fileTree.errorDuplicateName')
   }
   return null
 }
@@ -94,11 +95,12 @@ export function uniqueName(name: string, siblingNames: Set<string>): string {
   const ext = hasExt ? name.slice(dot) : '' // 含 leading dot,如 ".md"
 
   if (!siblingNames.has(name)) return name
-  const candidate = `${stem} 副本${ext}`
+  const suffix = t('sidebar.fileTree.copySuffix')
+  const candidate = `${stem} ${suffix}${ext}`
   if (!siblingNames.has(candidate)) return candidate
   let n = 2
-  while (siblingNames.has(`${stem} 副本 ${n}${ext}`)) n++
-  return `${stem} 副本 ${n}${ext}`
+  while (siblingNames.has(`${stem} ${suffix} ${n}${ext}`)) n++
+  return `${stem} ${suffix} ${n}${ext}`
 }
 
 /** 文件名拆成主名 + 后缀(含点);无后缀 / 点开头 / 点结尾时 ext 为空。 */

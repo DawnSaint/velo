@@ -8,6 +8,7 @@
 // 粘贴成功后刷新目标目录 children。clipboard 不清,支持多次粘贴(对齐 VSCode)。
 
 import { ref } from 'vue'
+import { t } from '@/i18n'
 import { copyFile as fsCopyFile, mkdir as fsMkdir, readDir as fsReadDir } from '@/tauri/fs'
 import { join } from '@/tauri/path'
 import { useNotifyStore } from '@/stores/notify'
@@ -64,7 +65,7 @@ export function useCopyPaste(options: UseCopyPasteOptions) {
 
     // 目录:不能贴入自身或子目录(同 move 的 ancestor 守卫)。
     if (clip.isDir && isAncestorOrSelf(clip.srcPath, dstDir)) {
-      notify.warning('不能将目录粘贴到自身或其子目录')
+      notify.warning(t('sidebar.fileTree.pasteIntoSelf'))
       return
     }
 
@@ -88,7 +89,7 @@ export function useCopyPaste(options: UseCopyPasteOptions) {
       }
     }
     catch (e) {
-      notify.error(formatFsError(e, '粘贴失败'))
+      notify.error(formatFsError(e, t('sidebar.fileTree.pasteFailed')))
       return
     }
 

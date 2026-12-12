@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useI18n } from '@/i18n'
 import ContextMenuShell from '../ContextMenuShell.vue'
 import { MD_EXT_RE, isImageName } from './treeUtils'
+
+const { t } = useI18n()
 
 interface ContextMenuNode {
   name: string
@@ -81,63 +84,63 @@ defineExpose({ rootEl })
     <!-- 文件:在编辑器中打开 / 图片:预览 / 目录:在新窗口中打开(顶部组) -->
     <template v-if="showOpenInEditor || showPreview || showOpenAsWorkspace">
       <button v-if="showOpenInEditor" class="ctx-menu-item" @click="emit('open-in-editor')">
-        在编辑器中打开
+        {{ t('sidebar.fileTreeMenu.openInEditor') }}
       </button>
       <button v-if="showPreview" class="ctx-menu-item" data-testid="ctx-preview-image" @click="emit('preview')">
-        预览
+        {{ t('sidebar.fileTreeMenu.preview') }}
       </button>
       <button v-if="showOpenAsWorkspace" class="ctx-menu-item" @click="emit('open-as-workspace')">
-        在新窗口中打开
+        {{ t('sidebar.fileTreeMenu.openAsWorkspace') }}
       </button>
       <button v-if="showSearchInFolder" class="ctx-menu-item" data-testid="ctx-search-in-folder" @click="emit('search-in-folder')">
-        在此文件夹中搜索
+        {{ t('sidebar.fileTreeMenu.searchInFolder') }}
       </button>
       <div class="ctx-menu-separator" />
     </template>
 
     <template v-if="showNew">
       <button class="ctx-menu-item" @click="emit('new-file')">
-        新建文件
+        {{ t('sidebar.fileTreeMenu.newFile') }}
       </button>
       <button class="ctx-menu-item" @click="emit('new-dir')">
-        新建文件夹
+        {{ t('sidebar.fileTreeMenu.newFolder') }}
       </button>
       <button v-if="canPaste" class="ctx-menu-item" data-testid="ctx-paste" @click="emit('paste')">
-        粘贴
+        {{ t('sidebar.fileTreeMenu.paste') }}
       </button>
       <div v-if="showRenameAndDelete" class="ctx-menu-separator" />
     </template>
     <!-- 复制 / 粘贴 / 复制路径 / 重命名 / 删除(仅非根节点显示) -->
     <template v-if="showRenameAndDelete">
       <button class="ctx-menu-item" data-testid="ctx-copy" @click="emit('copy')">
-        复制
+        {{ t('sidebar.fileTreeMenu.copy') }}
       </button>
       <button v-if="!showNew && canPaste" class="ctx-menu-item" data-testid="ctx-paste" @click="emit('paste')">
-        粘贴
+        {{ t('sidebar.fileTreeMenu.paste') }}
       </button>
       <template v-if="showCopyPath">
         <div class="ctx-menu-separator" />
         <button class="ctx-menu-item" data-testid="ctx-copy-path" @click="emit('copy-path')">
-          复制路径
+          {{ t('sidebar.fileTreeMenu.copyPath') }}
         </button>
         <button class="ctx-menu-item" data-testid="ctx-copy-relative-path" @click="emit('copy-relative-path')">
-          复制相对路径
+          {{ t('sidebar.fileTreeMenu.copyRelativePath') }}
         </button>
       </template>
       <div class="ctx-menu-separator" />
       <button class="ctx-menu-item" @click="emit('rename')">
-        重命名
+        {{ t('sidebar.fileTreeMenu.rename') }}
       </button>
       <button class="ctx-menu-item ctx-menu-item--danger" @click="emit('delete')">
-        删除
+        {{ t('sidebar.fileTreeMenu.delete') }}
       </button>
     </template>
     <div class="ctx-menu-separator" />
     <button v-if="rootContext" class="ctx-menu-item" data-testid="ctx-copy-path" @click="emit('copy-path')">
-      复制路径
+      {{ t('sidebar.fileTreeMenu.copyPath') }}
     </button>
     <button class="ctx-menu-item" @click="emit('reveal')">
-      在资源管理器中显示
+      {{ t('sidebar.fileTreeMenu.revealInExplorer') }}
     </button>
   </ContextMenuShell>
 </template>

@@ -5,6 +5,7 @@
 
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { Code2, Eye, PenLine, PenOff, Terminal } from '@lucide/vue'
+import { useI18n, formatNumber } from '@/i18n'
 import { computeDocumentStats } from '@/utils/documentStats'
 
 const props = withDefaults(defineProps<{
@@ -31,8 +32,8 @@ const emit = defineEmits<{
   'open-quick-open': []
 }>()
 
+const { t } = useI18n()
 const statsOpen = ref(false)
-const fmt = new Intl.NumberFormat('zh-CN')
 const stats = computed(() => computeDocumentStats(props.content))
 
 function closePopover() {
@@ -72,8 +73,8 @@ onBeforeUnmount(() => {
     <button
       type="button"
       class="capsule-btn"
-      :title="isMacOS ? '命令面板 (⌘⇧P)' : '命令面板 (Ctrl+Shift+P)'"
-      aria-label="命令面板"
+      :title="isMacOS ? t('shell.statusCapsule.commandPaletteMac') : t('shell.statusCapsule.commandPaletteWin')"
+      :aria-label="t('shell.statusCapsule.commandPaletteAria')"
       @click="emit('open-quick-open')"
     >
       <Terminal :size="14" aria-hidden="true" />
@@ -82,8 +83,8 @@ onBeforeUnmount(() => {
     <button
       type="button"
       class="capsule-btn"
-      :title="sourceMode ? '切换到所见即所得 (Ctrl+`)' : '切换到源码模式 (Ctrl+`)'"
-      :aria-label="sourceMode ? '切换到所见即所得' : '切换到源码模式'"
+      :title="sourceMode ? t('shell.statusCapsule.switchToWysiwygTitle') : t('shell.statusCapsule.switchToSourceTitle')"
+      :aria-label="sourceMode ? t('shell.statusCapsule.switchToWysiwygAria') : t('shell.statusCapsule.switchToSourceAria')"
       :aria-pressed="sourceMode"
       @click="emit('toggle-source-mode')"
     >
@@ -96,11 +97,11 @@ onBeforeUnmount(() => {
       type="button"
       class="capsule-btn text-amber-600 dark:text-amber-400"
       :title="readOnlyLocked
-        ? '示例文档为只读,请使用「另存为」保存到工作区后再编辑'
+        ? t('shell.statusCapsule.sampleReadOnlyTitle')
         : diffViewActive
-          ? 'diff 视图期间为只读'
-          : '当前为阅读模式(只读),点击切换到可编辑 (Ctrl+Shift+R)'"
-      aria-label="切换到可编辑"
+          ? t('shell.statusCapsule.diffReadOnlyTitle')
+          : t('shell.statusCapsule.readingModeClickToEditTitle')"
+      :aria-label="t('shell.statusCapsule.switchToEditableAria')"
       :aria-disabled="readOnlyLocked || diffViewActive"
       :aria-pressed="readOnly"
       :disabled="readOnlyLocked || diffViewActive"
@@ -116,33 +117,33 @@ onBeforeUnmount(() => {
       :aria-expanded="statsOpen"
       @click="toggleStats"
     >
-      {{ fmt.format(stats.words) }} 字
+      {{ t('shell.statusCapsule.wordCount', { count: stats.words, formatted: formatNumber(stats.words) }) }}
     </button>
 
     <div
       v-if="statsOpen"
       class="absolute top-full right-0 z-30 mt-1.5 w-56 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] p-3 text-left shadow-[var(--shadow-popover)]"
       role="dialog"
-      aria-label="文档统计"
+      :aria-label="t('shell.statusCapsule.statsTitle')"
     >
-      <div class="mb-2 text-xs font-semibold text-[var(--chrome-text-primary)]">文档统计</div>
+      <div class="mb-2 text-xs font-semibold text-[var(--chrome-text-primary)]">{{ t('shell.statusCapsule.statsTitle') }}</div>
       <dl class="space-y-1.5 text-xs">
         <div class="flex justify-between gap-4">
-          <dt class="text-[var(--chrome-text-secondary)]">字数</dt>
-          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ fmt.format(stats.words) }}</dd>
+          <dt class="text-[var(--chrome-text-secondary)]">{{ t('shell.statusCapsule.statsWords') }}</dt>
+          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ formatNumber(stats.words) }}</dd>
         </div>
         <div class="flex justify-between gap-4">
-          <dt class="text-[var(--chrome-text-secondary)]">字符数</dt>
-          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ fmt.format(stats.characters) }}</dd>
+          <dt class="text-[var(--chrome-text-secondary)]">{{ t('shell.statusCapsule.statsChars') }}</dt>
+          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ formatNumber(stats.characters) }}</dd>
         </div>
         <div class="flex justify-between gap-4">
-          <dt class="text-[var(--chrome-text-secondary)]">段落数</dt>
-          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ fmt.format(stats.paragraphs) }}</dd>
+          <dt class="text-[var(--chrome-text-secondary)]">{{ t('shell.statusCapsule.statsParagraphs') }}</dt>
+          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ formatNumber(stats.paragraphs) }}</dd>
         </div>
         <div class="flex justify-between gap-4">
-          <dt class="text-[var(--chrome-text-secondary)]">预计阅读</dt>
+          <dt class="text-[var(--chrome-text-secondary)]">{{ t('shell.statusCapsule.statsReadingTime') }}</dt>
           <dd class="tabular-nums text-[var(--chrome-text-active)]">
-            {{ stats.estimatedReadingMinutes === 0 ? '0 分钟' : `${fmt.format(stats.estimatedReadingMinutes)} 分钟` }}
+            {{ t('shell.statusCapsule.minutes', { count: stats.estimatedReadingMinutes, formatted: formatNumber(stats.estimatedReadingMinutes) }) }}
           </dd>
         </div>
       </dl>
@@ -159,12 +160,12 @@ onBeforeUnmount(() => {
       v-if="dirty && !autoSaveEnabled"
       type="button"
       class="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-amber-600 transition-colors hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50 dark:text-amber-400"
-      title="查看未保存修改的 diff（对比上一版本）"
-      aria-label="查看未保存修改的 diff"
+      :title="t('shell.statusCapsule.unsavedDiffTitle')"
+      :aria-label="t('shell.statusCapsule.unsavedDiffAria')"
       @click="emit('open-unsaved-diff')"
     >
       <span class="size-1.5 rounded-full bg-amber-500" />
-      <span>未保存</span>
+      <span>{{ t('shell.statusCapsule.unsaved') }}</span>
     </button>
 
     <span v-if="dirty && !autoSaveEnabled" class="capsule-sep" aria-hidden="true">·</span>
@@ -172,8 +173,8 @@ onBeforeUnmount(() => {
     <button
       type="button"
       class="capsule-btn"
-      :title="sourceMode ? '切换到所见即所得 (Ctrl+`)' : '切换到源码模式 (Ctrl+`)'"
-      :aria-label="sourceMode ? '切换到所见即所得' : '切换到源码模式'"
+      :title="sourceMode ? t('shell.statusCapsule.switchToWysiwygTitle') : t('shell.statusCapsule.switchToSourceTitle')"
+      :aria-label="sourceMode ? t('shell.statusCapsule.switchToWysiwygAria') : t('shell.statusCapsule.switchToSourceAria')"
       :aria-pressed="sourceMode"
       @click="emit('toggle-source-mode')"
     >
@@ -185,13 +186,13 @@ onBeforeUnmount(() => {
       type="button"
       class="capsule-btn"
       :title="readOnlyLocked
-        ? '示例文档为只读,请使用「另存为」保存到工作区后再编辑'
+        ? t('shell.statusCapsule.sampleReadOnlyTitle')
         : diffViewActive
-          ? 'diff 视图期间为只读'
+          ? t('shell.statusCapsule.diffReadOnlyTitle')
           : readOnly
-            ? '切换到可编辑 (Ctrl+Shift+R)'
-            : '切换到阅读模式(只读) (Ctrl+Shift+R)'"
-      :aria-label="readOnly ? '切换到可编辑' : '切换到阅读模式'"
+            ? t('shell.statusCapsule.switchToEditableTitle')
+            : t('shell.statusCapsule.switchToReadingTitle')"
+      :aria-label="readOnly ? t('shell.statusCapsule.switchToEditableAria') : t('shell.statusCapsule.switchToReadingAria')"
       :aria-disabled="readOnlyLocked || diffViewActive"
       :aria-pressed="readOnly"
       :disabled="readOnlyLocked || diffViewActive"
@@ -210,33 +211,33 @@ onBeforeUnmount(() => {
       :aria-expanded="statsOpen"
       @click="toggleStats"
     >
-      {{ fmt.format(stats.words) }} 字
+      {{ t('shell.statusCapsule.wordCount', { count: stats.words, formatted: formatNumber(stats.words) }) }}
     </button>
 
     <div
       v-if="statsOpen"
       class="absolute right-0 bottom-9 z-30 w-56 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] p-3 text-left shadow-[var(--shadow-popover)]"
       role="dialog"
-      aria-label="文档统计"
+      :aria-label="t('shell.statusCapsule.statsTitle')"
     >
-      <div class="mb-2 text-xs font-semibold text-[var(--chrome-text-primary)]">文档统计</div>
+      <div class="mb-2 text-xs font-semibold text-[var(--chrome-text-primary)]">{{ t('shell.statusCapsule.statsTitle') }}</div>
       <dl class="space-y-1.5 text-xs">
         <div class="flex justify-between gap-4">
-          <dt class="text-[var(--chrome-text-secondary)]">字数</dt>
-          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ fmt.format(stats.words) }}</dd>
+          <dt class="text-[var(--chrome-text-secondary)]">{{ t('shell.statusCapsule.statsWords') }}</dt>
+          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ formatNumber(stats.words) }}</dd>
         </div>
         <div class="flex justify-between gap-4">
-          <dt class="text-[var(--chrome-text-secondary)]">字符数</dt>
-          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ fmt.format(stats.characters) }}</dd>
+          <dt class="text-[var(--chrome-text-secondary)]">{{ t('shell.statusCapsule.statsChars') }}</dt>
+          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ formatNumber(stats.characters) }}</dd>
         </div>
         <div class="flex justify-between gap-4">
-          <dt class="text-[var(--chrome-text-secondary)]">段落数</dt>
-          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ fmt.format(stats.paragraphs) }}</dd>
+          <dt class="text-[var(--chrome-text-secondary)]">{{ t('shell.statusCapsule.statsParagraphs') }}</dt>
+          <dd class="tabular-nums text-[var(--chrome-text-active)]">{{ formatNumber(stats.paragraphs) }}</dd>
         </div>
         <div class="flex justify-between gap-4">
-          <dt class="text-[var(--chrome-text-secondary)]">预计阅读</dt>
+          <dt class="text-[var(--chrome-text-secondary)]">{{ t('shell.statusCapsule.statsReadingTime') }}</dt>
           <dd class="tabular-nums text-[var(--chrome-text-active)]">
-            {{ stats.estimatedReadingMinutes === 0 ? '0 分钟' : `${fmt.format(stats.estimatedReadingMinutes)} 分钟` }}
+            {{ t('shell.statusCapsule.minutes', { count: stats.estimatedReadingMinutes, formatted: formatNumber(stats.estimatedReadingMinutes) }) }}
           </dd>
         </div>
       </dl>

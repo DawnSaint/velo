@@ -4,6 +4,7 @@
 
 import { ref } from 'vue'
 import { defineStore } from 'pinia'
+import { t } from '@/i18n'
 
 export interface PreviewSvg {
   /** 自包含 SVG 源码(CSS 变量已内联) */
@@ -39,7 +40,7 @@ export const useImagePreviewStore = defineStore('imagePreview', () => {
     isOpen.value = true
   }
 
-  function openSvg(svg: PreviewSvg, name = 'Mermaid 图表') {
+  function openSvg(svg: PreviewSvg, name = t('shell.lightbox.defaultSvgName')) {
     if (!svg.markup || svg.width <= 0 || svg.height <= 0) return
     images.value = [{ url: '', name, absPath: null, svg }]
     index.value = 0

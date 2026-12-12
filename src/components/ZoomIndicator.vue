@@ -10,9 +10,11 @@
 
 import { computed, ref } from 'vue'
 import { RotateCcw } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { useEditorStore, ZOOM_LEVEL_MIN, ZOOM_LEVEL_MAX, ZOOM_LEVEL_DEFAULT, clampZoomLevel } from '@/stores/editor'
 import { zoomIndicatorVisible, showZoomIndicator } from '@/composables/useZoom'
 
+const { t } = useI18n()
 const store = useEditorStore()
 
 const zoomPercent = computed(() => `${Math.round(store.zoomLevel * 100)}%`)
@@ -86,7 +88,7 @@ function onReset() {
         v-if="zoomIndicatorVisible"
         class="velo-zoom-indicator fixed bottom-8 left-1/2 z-[1000] flex items-center gap-3 rounded-full bg-[var(--surface-3)] px-5 py-2.5 shadow-[var(--shadow-popover)] ring-1 ring-black/5 dark:ring-white/10"
         role="region"
-        aria-label="缩放"
+        :aria-label="t('shell.zoom.aria')"
       >
         <span class="min-w-[3.5rem] text-center text-sm font-medium tabular-nums text-gray-700 dark:text-gray-200">
           {{ zoomPercent }}
@@ -96,11 +98,11 @@ function onReset() {
           class="velo-slider-track relative h-5 w-40 touch-none select-none"
           :class="{ 'is-dragging': draggingRatio !== null }"
           role="slider"
-          aria-label="缩放"
+          :aria-label="t('shell.zoom.aria')"
           :aria-valuenow="activeLevel"
           :aria-valuemin="ZOOM_LEVEL_MIN"
           :aria-valuemax="ZOOM_LEVEL_MAX"
-          :aria-valuetext="`缩放 ${zoomPercent}`"
+          :aria-valuetext="t('shell.zoom.valueText', { percent: zoomPercent })"
           tabindex="0"
           @pointerdown="onPointerDown"
           @pointermove="onPointerMove"
@@ -116,8 +118,8 @@ function onReset() {
         <button
           type="button"
           class="shrink-0 rounded-full p-1 text-gray-400 transition-colors hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
-          aria-label="重置缩放"
-          title="重置缩放"
+          :aria-label="t('shell.zoom.reset')"
+          :title="t('shell.zoom.reset')"
           @click="onReset"
         >
           <RotateCcw :size="16" aria-hidden="true" />

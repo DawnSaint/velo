@@ -18,6 +18,7 @@
 
 import { ChevronDown, ChevronRight, Folder, X } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from '@/i18n'
 import SidebarPanelHeader from './Sidebar/SidebarPanelHeader.vue'
 import { buildPattern, type FindOptions } from '@/components/editor/findreplace/pattern'
 import {
@@ -148,16 +149,24 @@ const canReplaceAll = computed(() =>
   hasResults.value
   && !invalidRegex.value,
 )
+const { t } = useI18n()
+
 const statusText = computed(() => {
   const p = progress.value
-  if (!props.root) return props.hydrating ? '' : '请先打开一个工作区'
+  if (!props.root) return props.hydrating ? '' : t('commands.workspaceSearch.openWorkspaceFirst')
   if (!query.value.trim()) return ''
-  if (invalidRegex.value) return '正则表达式无效'
-  if (p.phase === 'scanning') return `正在扫描${scopeLabel.value ? `「${scopeLabel.value}」` : '工作区'}… 已发现 ${p.filesFound} 个 .md`
-  if (p.phase === 'searching') return `正在搜索 ${p.filesSearched} / ${p.filesFound}… ${p.hits} 个结果`
-  if (p.phase === 'canceled') return `已停止，显示当前 ${p.hits} 个结果`
-  if (p.phase === 'error') return p.error ?? '搜索失败'
-  if (p.phase === 'done') return p.hits ? `${p.hits} 个结果` : '无匹配项'
+  if (invalidRegex.value) return t('commands.workspaceSearch.invalidRegex')
+  if (p.phase === 'scanning') {
+    return scopeLabel.value
+      ? t('commands.workspaceSearch.scanningScope', { scope: scopeLabel.value, files: p.filesFound })
+      : t('commands.workspaceSearch.scanningWorkspace', { files: p.filesFound })
+  }
+  if (p.phase === 'searching') {
+    return t('commands.workspaceSearch.searchingProgress', { searched: p.filesSearched, total: p.filesFound, hits: p.hits })
+  }
+  if (p.phase === 'canceled') return t('commands.workspaceSearch.canceledResult', { count: p.hits })
+  if (p.phase === 'error') return p.error ?? t('commands.workspaceSearch.searchFailed')
+  if (p.phase === 'done') return p.hits ? t('commands.workspaceSearch.doneResult', { count: p.hits }) : t('commands.workspaceSearch.noMatches')
   return ''
 })
 // 替换反馈文案(v0.6.0):App.vue 调完 applyWorkspaceReplace 写入 replaceStatus,
@@ -454,14 +463,14 @@ function isCollapsed(fullPath: string): boolean {
     data-workspace-search-panel
     data-testid="workspace-search-panel"
   >
-    <SidebarPanelHeader title="全局搜索" />
+    <SidebarPanelHeader :title="t('commands.workspaceSearch.title')" />
 
     <div class="mb-2 shrink-0 px-2.5">
       <div class="flex h-8 items-center gap-1 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-2)] pl-1 pr-2 transition-colors focus-within:border-[var(--md-primary-color)]">
         <div class="relative min-w-0 flex-1 flex items-center">
           <button
             class="absolute top-1/2 -translate-y-1/2 flex w-6 h-6 shrink-0 items-center justify-center rounded text-gray-500 transition-colors dark:text-gray-400"
-            :title="showReplace ? '收起替换' : '展开替换'"
+            :title="showReplace ? t('commands.workspaceSearch.collapseReplace') : t('commands.workspaceSearch.expandReplace')"
             data-testid="workspace-search-toggle-replace"
             @click="toggleReplace"
           >
@@ -473,7 +482,7 @@ function isCollapsed(fullPath: string): boolean {
             v-model="query"
             type="text"
             spellcheck="false"
-            placeholder="查找"
+            :placeholder="t('commands.workspaceSearch.findPlaceholder')"
             data-testid="workspace-search-input"
             class="min-w-0 w-full bg-transparent pl-7 text-xs leading-[1.2] text-gray-800 outline-none placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500"
             @keydown="onInputKeydown"
@@ -483,7 +492,7 @@ function isCollapsed(fullPath: string): boolean {
           <button
             class="rounded px-1.5 py-0.5 text-[11px] font-semibold text-gray-500 transition-colors hover:bg-[var(--surface-hover)] dark:text-gray-400"
             :class="{ 'bg-[var(--surface-pressed)] text-gray-900 dark:text-gray-100': caseSensitive }"
-            title="区分大小写"
+            :title="t('commands.workspaceSearch.caseSensitive')"
             data-testid="workspace-search-case"
             @click="caseSensitive = !caseSensitive"
           >
@@ -492,7 +501,7 @@ function isCollapsed(fullPath: string): boolean {
           <button
             class="rounded px-1.5 py-0.5 text-[11px] font-semibold text-gray-500 transition-colors hover:bg-[var(--surface-hover)] dark:text-gray-400"
             :class="{ 'bg-[var(--surface-pressed)] text-gray-900 dark:text-gray-100': wholeWord }"
-            title="全词匹配"
+            :title="t('commands.workspaceSearch.wholeWord')"
             data-testid="workspace-search-word"
             @click="wholeWord = !wholeWord"
           >
@@ -501,7 +510,7 @@ function isCollapsed(fullPath: string): boolean {
           <button
             class="rounded px-1.5 py-0.5 font-mono text-[11px] font-semibold text-gray-500 transition-colors hover:bg-[var(--surface-hover)] dark:text-gray-400"
             :class="{ 'bg-[var(--surface-pressed)] text-gray-900 dark:text-gray-100': regex }"
-            title="正则表达式"
+            :title="t('commands.workspaceSearch.regex')"
             data-testid="workspace-search-regex"
             @click="regex = !regex"
           >
@@ -514,7 +523,7 @@ function isCollapsed(fullPath: string): boolean {
           data-testid="workspace-search-stop"
           @click="stopSearch"
         >
-          停止
+          {{ t('commands.workspaceSearch.stop') }}
         </button>
       </div>
       <div
@@ -526,7 +535,7 @@ function isCollapsed(fullPath: string): boolean {
           v-model="replacement"
           type="text"
           spellcheck="false"
-          placeholder="替换为"
+          :placeholder="t('commands.workspaceSearch.replacePlaceholder')"
           data-testid="workspace-search-replacement"
           class="min-w-0 flex-1 bg-transparent text-xs text-gray-800 outline-none placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500"
           @keydown.enter.prevent="applyReplace(canReplaceOne ? 'one' : 'all')"
@@ -534,20 +543,20 @@ function isCollapsed(fullPath: string): boolean {
         <button
           class="shrink-0 rounded px-2 py-0.5 text-[11px] text-gray-500 hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-400"
           :disabled="!canReplaceOne"
-          title="替换当前选中条目所在文件的所有命中"
+          :title="t('commands.workspaceSearch.replaceFileTitle')"
           data-testid="workspace-search-replace-one"
           @click="applyReplace('one')"
         >
-          替换
+          {{ t('commands.workspaceSearch.replace') }}
         </button>
         <button
           class="shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold text-gray-500 hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-400"
           :disabled="!canReplaceAll"
-          title="替换当前所有结果"
+          :title="t('commands.workspaceSearch.replaceAllTitle')"
           data-testid="workspace-search-replace-all"
           @click="applyReplace('all')"
         >
-          全部替换
+          {{ t('commands.workspaceSearch.replaceAll') }}
         </button>
       </div>
       <!-- scope chip:仅当 scopeDir 是工作区根的子目录时显示 -->
@@ -560,7 +569,7 @@ function isCollapsed(fullPath: string): boolean {
         <span class="min-w-0 truncate" :title="props.scopeDir ?? ''">{{ scopeLabel }}</span>
         <button
           class="ml-0.5 inline-flex items-center justify-center rounded-full p-0.5 hover:bg-[var(--surface-pressed)]"
-          title="清除 scope,回到工作区根"
+          :title="t('commands.workspaceSearch.clearScope')"
           data-testid="workspace-search-scope-clear"
           @click="clearScope"
         >
@@ -607,7 +616,7 @@ function isCollapsed(fullPath: string): boolean {
             <span class="min-w-0 flex-1 truncate font-medium text-gray-600 dark:text-gray-300">
               {{ group.file.relPath }}
             </span>
-            <span class="shrink-0 text-gray-400">{{ group.hits.length }} 处</span>
+            <span class="shrink-0 text-gray-400">{{ t('commands.workspaceSearch.hitCount', { count: group.hits.length }) }}</span>
           </button>
           <!--
             命中行也要根据折叠态决定是否渲染 —— 模板里走 `group.hits` 直接迭代

@@ -100,3 +100,28 @@ export function formatRelativeTime(timestamp: number, now = Date.now()): string 
 export function formatDateTime(timestamp: number, options?: Intl.DateTimeFormatOptions): string {
   return formatDateTimeForLocale(timestamp, localeRef.value, options)
 }
+
+export type InterpolatedSegment<T> = string | T
+
+/** 将翻译模板按 `{slot}` 拆分为纯文本与交互节点的有序数组，解耦中英文语序差异。 */
+export function interpolateSegments<T>(
+  template: string,
+  slots: Record<string, T>,
+): InterpolatedSegment<T>[] {
+  const out: InterpolatedSegment<T>[] = []
+  const re = /\{(\w+)\}/g
+  let last = 0
+  let match: RegExpExecArray | null
+  while ((match = re.exec(template)) !== null) {
+    if (match.index > last) out.push(template.slice(last, match.index))
+    const name = match[1]
+    if (Object.prototype.hasOwnProperty.call(slots, name)) {
+      out.push(slots[name])
+    } else {
+      out.push(match[0])
+    }
+    last = re.lastIndex
+  }
+  if (last < template.length) out.push(template.slice(last))
+  return out
+}

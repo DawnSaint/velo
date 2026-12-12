@@ -21,6 +21,7 @@
 
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { X, Loader2, Undo2, ChevronUp, ChevronDown } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { useVersionHistoryStore, UNSAVED_ID } from '@/stores/versionHistory'
 import { useDocumentStore } from '@/stores/document'
 import { useEditorStore } from '@/stores/editor'
@@ -30,6 +31,7 @@ import type { TimelineEntry } from '@/stores/versionHistory'
 import WysiwygDiffView from '@/components/ProseMirrorEditor/WysiwygDiffView.vue'
 import DiffOverviewRuler from '@/components/DiffOverviewRuler.vue'
 
+const { t } = useI18n()
 const versionHistory = useVersionHistoryStore()
 const documentStore = useDocumentStore()
 const editorStore = useEditorStore()
@@ -477,7 +479,7 @@ function onClose() {
         <span v-if="selected" class="flex items-center gap-1.5">
           <!-- 未保存条目 -->
           <template v-if="isSelectedUnsaved">
-            <span class="font-medium text-gray-700 dark:text-gray-200">未保存内容</span>
+            <span class="font-medium text-gray-700 dark:text-gray-200">{{ t('shell.diff.unsavedContent') }}</span>
           </template>
           <!-- Git 条目 -->
           <template v-else-if="isSelectedGit">
@@ -496,7 +498,7 @@ function onClose() {
           <span class="text-green-600 dark:text-green-400">+{{ diffStats.added }}</span>
           <span class="ml-1.5 text-red-600 dark:text-red-400">-{{ diffStats.removed }}</span>
         </span>
-        <span v-else-if="!loading" class="text-gray-400">内容一致</span>
+        <span v-else-if="!loading" class="text-gray-400">{{ t('shell.diff.identical') }}</span>
       </div>
       <div class="flex items-center gap-2">
         <!-- hunk 导航(#diff-autoscroll) -->
@@ -506,8 +508,8 @@ function onClose() {
         >
           <button
             class="rounded-md p-1 text-gray-400 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-600 dark:hover:text-gray-300"
-            title="上一处变更 (Alt+↑)"
-            aria-label="上一处变更"
+            :title="t('shell.diff.prevChangeTitle')"
+            :aria-label="t('shell.diff.prevChangeAria')"
             @click="goToPrevAnchor"
           >
             <ChevronUp class="h-3.5 w-3.5" />
@@ -518,8 +520,8 @@ function onClose() {
           >{{ activeAnchorIndex >= 0 ? activeAnchorIndex + 1 : 0 }}/{{ activeAnchors.length }}</span>
           <button
             class="rounded-md p-1 text-gray-400 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-600 dark:hover:text-gray-300"
-            title="下一处变更 (Alt+↓)"
-            aria-label="下一处变更"
+            :title="t('shell.diff.nextChangeTitle')"
+            :aria-label="t('shell.diff.nextChangeAria')"
             @click="goToNextAnchor"
           >
             <ChevronDown class="h-3.5 w-3.5" />
@@ -532,7 +534,7 @@ function onClose() {
           :disabled="!selected"
           @click="onRestore"
         >
-          恢复此版本
+          {{ t('shell.diff.restoreVersion') }}
         </button>
         <!-- 未保存条目:显示「回退修改」 -->
         <button
@@ -542,11 +544,11 @@ function onClose() {
           @click="onRevert"
         >
           <Undo2 class="h-3.5 w-3.5" />
-          回退修改
+          {{ t('shell.diff.revertChanges') }}
         </button>
         <button
           class="rounded-md p-1 text-gray-400 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-600 dark:hover:text-gray-300"
-          title="关闭 diff 视图"
+          :title="t('shell.diff.closeTitle')"
           @click="onClose"
         >
           <X class="h-4 w-4" />
@@ -584,7 +586,7 @@ function onClose() {
             v-if="diffResult.length === 0"
             class="flex h-full items-center justify-center text-xs text-gray-400"
           >
-            <span>无 diff 内容</span>
+            <span>{{ t('shell.diff.empty') }}</span>
           </div>
           <!-- diff 结果:字号走 --md-font-size(跟随设置),不再是写死的 text-xs -->
           <div

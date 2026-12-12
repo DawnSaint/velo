@@ -1,3 +1,16 @@
 export default {
   untitled: '未命名',
+  confirm: '确定',
+  cancel: '取消',
+  close: '关闭',
+  clear: '清空',
+  all: '全部',
+  none: '无',
+  custom: '自定义',
+  followSystem: '跟随系统',
+  replace: '替换',
+  resetDefault: '恢复默认',
+  listSeparator: '、',
+  desktopOnly: '此功能仅在桌面端可用',
+  unknownError: '未知错误',
 } as const

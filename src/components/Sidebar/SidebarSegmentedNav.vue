@@ -6,6 +6,7 @@
 
 import { computed, ref, type Component } from 'vue'
 import { Files, History, Image as ImageIcon, List, Search } from '@lucide/vue'
+import { useI18n, type MessageKey } from '@/i18n'
 import { useEditorStore, type ActivityBarItem } from '@/stores/editor'
 import type { SidebarTab } from '@/stores/persistence'
 
@@ -17,14 +18,15 @@ const emit = defineEmits<{
   select: [tab: SidebarTab]
 }>()
 
+const { t } = useI18n()
 const editorStore = useEditorStore()
 
-const ITEM_LABELS: Record<SidebarTab, string> = {
-  files: '工作区',
-  outline: '大纲',
-  search: '全局搜索',
-  assets: '资产',
-  history: '版本历史',
+const ITEM_LABEL_KEYS: Record<SidebarTab, MessageKey> = {
+  files: 'sidebar.nav.files',
+  outline: 'sidebar.nav.outline',
+  search: 'sidebar.nav.search',
+  assets: 'sidebar.nav.assets',
+  history: 'sidebar.nav.history',
 }
 
 const ITEM_ICONS: Record<SidebarTab, Component> = {
@@ -106,7 +108,7 @@ function resetDragState() {
   <div class="shrink-0 px-2.5 pt-2 pb-1.5">
     <nav
       class="flex h-8 w-full items-center gap-0.5 rounded-xl bg-[var(--surface-hover)] p-0.5 select-none"
-      aria-label="侧栏视图切换"
+      :aria-label="t('sidebar.nav.aria')"
       @dragenter="onNavDragOver"
       @dragover="onNavDragOver"
       @drop="onDrop($event)"
@@ -123,8 +125,8 @@ function resetDragState() {
           'segmented-nav__btn--drop-before': dropTarget?.key === item && dropTarget?.side === 'before',
           'segmented-nav__btn--drop-after': dropTarget?.key === item && dropTarget?.side === 'after',
         }"
-        :title="ITEM_LABELS[item]"
-        :aria-label="ITEM_LABELS[item]"
+        :title="t(ITEM_LABEL_KEYS[item])"
+        :aria-label="t(ITEM_LABEL_KEYS[item])"
         :aria-pressed="active === item"
         draggable="true"
         @click="emit('select', item)"

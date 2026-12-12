@@ -11,7 +11,7 @@
 //   - 'row'      卡片内行布局：左 label(+hint) 右控件（clickable 时渲染为 <label>，整行可点切换 switch）
 //   - 'block'    独立块级布局（如界面布局双卡片），同样自动注册进搜索索引
 
-import { computed, getCurrentInstance, inject, onBeforeUnmount, onMounted } from 'vue'
+import { getCurrentInstance, inject, onBeforeUnmount, onMounted, watch } from 'vue'
 import type { SettingsSearchEntry } from '@/composables/useSettingsSearchIndex'
 
 const props = withDefaults(defineProps<{
@@ -32,9 +32,9 @@ const props = withDefaults(defineProps<{
   hint: '',
 })
 
-// 唯一 id：label 去空格 + Vue 实例 uid，保证 DOM 定位唯一。
+// 稳定 id：仅依赖 Vue 实例 uid，避免语言热切换导致 label 变化时索引 key 漂移
 const uid = getCurrentInstance()?.uid ?? 0
-const itemId = computed(() => `${props.label.replace(/\s+/g, '-')}-${uid}`)
+const itemId = `settings-item-${uid}`
 
 // SettingsGroupWrapper provide 的分组 id。
 const groupId = inject<string>('settingsGroupId', '')
@@ -43,17 +43,21 @@ const groupId = inject<string>('settingsGroupId', '')
 const register = inject<(item: SettingsSearchEntry) => void>('settingsSearchRegister', () => {})
 const unregister = inject<(id: string) => void>('settingsSearchUnregister', () => {})
 
-onMounted(() => {
+function syncEntry() {
   register({
-    id: itemId.value,
+    id: itemId,
     label: props.label,
     keywords: props.keywords ?? [],
     groupId,
   })
-})
+}
+
+onMounted(syncEntry)
+
+watch([() => props.label, () => props.keywords], syncEntry)
 
 onBeforeUnmount(() => {
-  unregister(itemId.value)
+  unregister(itemId)
 })
 </script>
 

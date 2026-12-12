@@ -16,12 +16,14 @@
 
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { History, GitBranch, GitCommit, RefreshCw, Check } from '@lucide/vue'
+import { useI18n, formatRelativeTime } from '@/i18n'
 import SidebarPanelHeader from './SidebarPanelHeader.vue'
 import { useVersionHistoryStore, UNSAVED_ID } from '@/stores/versionHistory'
 import { useDocumentStore } from '@/stores/document'
 import { diffLines } from '@/utils/lineDiff'
 import type { TimelineEntry } from '@/stores/versionHistory'
 
+const { t } = useI18n()
 const versionHistory = useVersionHistoryStore()
 const documentStore = useDocumentStore()
 
@@ -164,11 +166,7 @@ function formatTime(ts: number): string {
 }
 
 function relativeTime(ts: number): string {
-  const diff = Date.now() - ts
-  if (diff < 60_000) return '刚刚'
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`
-  return `${Math.floor(diff / 86_400_000)} 天前`
+  return formatRelativeTime(ts)
 }
 
 function isUnsaved(entry: TimelineEntry): boolean {
@@ -258,14 +256,14 @@ onBeforeUnmount(cancelRefreshTimer)
 <template>
   <div class="flex h-full min-w-0 flex-col overflow-hidden">
     <!-- 头部 -->
-    <SidebarPanelHeader title="版本历史">
+    <SidebarPanelHeader :title="t('sidebar.history.title')">
       <template v-if="gitRepoStatus !== undefined && gitRepoStatus !== null" #actions>
         <button
           class="flex size-5.5 items-center justify-center rounded transition-colors hover:bg-[var(--surface-hover)]"
           :class="versionHistory.includeGit
             ? 'text-orange-500 dark:text-orange-400'
             : 'text-gray-400 hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300'"
-          :title="(versionHistory.includeGit ? '关闭 Git 历史加载' : '开启 Git 历史加载') + '（按当前路径查询，不跟踪文件重命名）'"
+          :title="versionHistory.includeGit ? t('sidebar.history.toggleGitOff') : t('sidebar.history.toggleGitOn')"
           @click="onToggleGit"
         >
           <GitBranch :size="13" :stroke-width="1.75" />
@@ -273,7 +271,7 @@ onBeforeUnmount(cancelRefreshTimer)
         <button
           class="flex size-5.5 items-center justify-center rounded text-gray-400 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-600 dark:text-gray-500 dark:hover:text-gray-300"
           :class="{ 'text-green-600 dark:text-green-400': refreshState === 'success' }"
-          :title="refreshState === 'success' ? '已刷新' : '刷新 Git 历史'"
+          :title="refreshState === 'success' ? t('sidebar.history.refreshed') : t('sidebar.history.refreshGit')"
           :disabled="refreshState !== 'idle'"
           @click="onRefreshGit"
         >
@@ -290,7 +288,7 @@ onBeforeUnmount(cancelRefreshTimer)
 
     <!-- 骨架屏:启动文档恢复中 或 首次历史加载中 -->
     <div v-if="showSkeleton" class="select-none px-2.5 py-1.5" role="status" aria-live="polite">
-      <span class="sr-only">正在加载版本历史…</span>
+      <span class="sr-only">{{ t('sidebar.history.loading') }}</span>
       <div class="animate-pulse space-y-1" aria-hidden="true">
         <div
           v-for="(card, i) in skeletonCards"
@@ -312,8 +310,8 @@ onBeforeUnmount(cancelRefreshTimer)
       class="flex flex-1 flex-col items-center justify-center gap-2 px-4 text-gray-400 dark:text-gray-600"
     >
       <History :size="28" :stroke-width="1.2" />
-      <span class="text-xs">暂无版本历史</span>
-      <span class="text-[11px] text-gray-300 dark:text-gray-600">保存文件后会自动记录快照</span>
+      <span class="text-xs">{{ t('sidebar.history.empty') }}</span>
+      <span class="text-[11px] text-gray-300 dark:text-gray-600">{{ t('sidebar.history.emptyHint') }}</span>
     </div>
 
     <!-- 版本列表 -->
@@ -338,7 +336,7 @@ onBeforeUnmount(cancelRefreshTimer)
             <!-- 未保存条目:amber dot + "未保存"标签(颜色/大小对齐 TabBar tab-dot) -->
             <template v-if="isUnsaved(entry)">
               <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500 dark:bg-amber-400" />
-              <span class="text-xs font-medium text-gray-700 dark:text-gray-200">未保存</span>
+              <span class="text-xs font-medium text-gray-700 dark:text-gray-200">{{ t('sidebar.history.unsaved') }}</span>
             </template>
             <!-- Git 条目:Git icon + commit subject(truncate) -->
             <template v-else-if="isGit(entry)">
@@ -362,14 +360,14 @@ onBeforeUnmount(cancelRefreshTimer)
             <span class="text-green-600 dark:text-green-400">+{{ diffStatsMap.get(entry.id)!.added }}</span>
             <span class="text-red-600 dark:text-red-400">-{{ diffStatsMap.get(entry.id)!.removed }}</span>
           </span>
-          <span v-else-if="!isGit(entry)" class="shrink-0 text-[10px] text-gray-300 dark:text-gray-600">无变化</span>
+          <span v-else-if="!isGit(entry)" class="shrink-0 text-[10px] text-gray-300 dark:text-gray-600">{{ t('sidebar.history.noChanges') }}</span>
         </div>
         <!-- 第二行:Git 条目显示时间,本地快照显示相对时间 -->
         <span v-if="isGit(entry)" class="truncate text-[11px] text-gray-400">
           {{ relativeTime(entry.timestamp) }}
         </span>
         <span v-else class="text-[11px] text-gray-400">
-          {{ isUnsaved(entry) ? '当前编辑器内容' : relativeTime(entry.timestamp) }}
+          {{ isUnsaved(entry) ? t('sidebar.history.currentEditorContent') : relativeTime(entry.timestamp) }}
         </span>
       </button>
     </div>

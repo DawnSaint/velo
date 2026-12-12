@@ -23,14 +23,10 @@ export interface RuleScopes {
 /** 规则功能分组 */
 type RuleGroup = 'spacing' | 'punctuation' | 'quote' | 'cleanup'
 
-/** 规则定义：UI 元数据 + 能力声明，驱动设置页渲染和 hydrate 迁移 */
+/** 规则定义：纯能力声明与字段元数据，驱动 hydrate 迁移（展示文案位于 src/i18n） */
 interface RuleDef {
   /** 对应 CJKFormattingSettings 中的字段名 */
   key: keyof CJKFormattingSettings & string
-  /** 显示名 */
-  label: string
-  /** 搜索关键词 */
-  keywords: string[]
   /** 功能分组 */
   group: RuleGroup
   /** 是否支持输入时自动校准 */
@@ -65,30 +61,30 @@ export interface CJKFormattingSettings {
   skipReferenceSections: boolean
 }
 
-/** 所有支持 RuleScopes 的规则定义，驱动 UI 渲染 + hydrate 迁移。
+/** 所有支持 RuleScopes 的规则定义，驱动 hydrate 迁移与规则能力声明。
  *  未来新增规则（含非 CJK 规则）只需在此数组追加一条。 */
 export const RULE_DEFS: readonly RuleDef[] = [
   // spacing
-  { key: 'cjkEnglishSpacing', label: '中英文间距', keywords: ['spacing', '中英文', '间距', '空格', '混排'], group: 'spacing', supportsAuto: true },
-  { key: 'cjkParenthesisSpacing', label: '括号间距', keywords: ['parenthesis', 'spacing', '括号', '间距'], group: 'spacing', supportsAuto: false },
-  { key: 'currencySpacing', label: '货币单位', keywords: ['currency', '货币', '单位', '间距'], group: 'spacing', supportsAuto: false },
-  { key: 'slashSpacing', label: '斜杠间距', keywords: ['slash', '斜杠', '间距'], group: 'spacing', supportsAuto: false },
+  { key: 'cjkEnglishSpacing', group: 'spacing', supportsAuto: true },
+  { key: 'cjkParenthesisSpacing', group: 'spacing', supportsAuto: false },
+  { key: 'currencySpacing', group: 'spacing', supportsAuto: false },
+  { key: 'slashSpacing', group: 'spacing', supportsAuto: false },
   // punctuation
-  { key: 'fullwidthPunctuation', label: '全角标点', keywords: ['fullwidth', 'punctuation', '标点', '全角', '逗号', '句号'], group: 'punctuation', supportsAuto: true },
-  { key: 'fullwidthAlphanumeric', label: '全角字母数字', keywords: ['fullwidth', 'alphanumeric', '字母', '数字', '全角'], group: 'punctuation', supportsAuto: false },
-  { key: 'dashConversion', label: '破折号转换', keywords: ['dash', '破折号', '转换'], group: 'punctuation', supportsAuto: true },
-  { key: 'emdashSpacing', label: '破折号间距', keywords: ['emdash', 'spacing', '破折号', '间距'], group: 'punctuation', supportsAuto: false },
+  { key: 'fullwidthPunctuation', group: 'punctuation', supportsAuto: true },
+  { key: 'fullwidthAlphanumeric', group: 'punctuation', supportsAuto: false },
+  { key: 'dashConversion', group: 'punctuation', supportsAuto: true },
+  { key: 'emdashSpacing', group: 'punctuation', supportsAuto: false },
   // quote
-  { key: 'smartQuoteConversion', label: '智能引号', keywords: ['smart', 'quote', '智能', '引号', '弯引号', '直角引号'], group: 'quote', supportsAuto: true },
-  { key: 'contextualQuotes', label: '上下文引号', keywords: ['contextual', 'quote', '上下文', '引号'], group: 'quote', supportsAuto: false },
-  { key: 'quoteSpacing', label: '引号间距', keywords: ['quote', 'spacing', '引号', '间距'], group: 'quote', supportsAuto: false },
-  { key: 'singleQuoteSpacing', label: '单引号间距', keywords: ['single', 'quote', 'spacing', '单引号', '间距'], group: 'quote', supportsAuto: false },
-  { key: 'cjkNestedQuotes', label: '嵌套引号', keywords: ['nested', 'quote', '嵌套', '引号'], group: 'quote', supportsAuto: false },
+  { key: 'smartQuoteConversion', group: 'quote', supportsAuto: true },
+  { key: 'contextualQuotes', group: 'quote', supportsAuto: false },
+  { key: 'quoteSpacing', group: 'quote', supportsAuto: false },
+  { key: 'singleQuoteSpacing', group: 'quote', supportsAuto: false },
+  { key: 'cjkNestedQuotes', group: 'quote', supportsAuto: false },
   // cleanup
-  { key: 'ellipsisNormalization', label: '省略号归一', keywords: ['ellipsis', '省略号', '归一'], group: 'cleanup', supportsAuto: false },
-  { key: 'newlineCollapsing', label: '空行折叠', keywords: ['newline', 'collapsing', '空行', '折叠'], group: 'cleanup', supportsAuto: false },
-  { key: 'spaceCollapsing', label: '空格折叠', keywords: ['space', 'collapsing', '空格', '折叠'], group: 'cleanup', supportsAuto: false },
-  { key: 'trailingSpaceRemoval', label: '行尾空格', keywords: ['trailing', 'space', '行尾', '空格'], group: 'cleanup', supportsAuto: false },
+  { key: 'ellipsisNormalization', group: 'cleanup', supportsAuto: false },
+  { key: 'newlineCollapsing', group: 'cleanup', supportsAuto: false },
+  { key: 'spaceCollapsing', group: 'cleanup', supportsAuto: false },
+  { key: 'trailingSpaceRemoval', group: 'cleanup', supportsAuto: false },
 ] as const
 
 /** 创建一份默认 RuleScopes（auto 和 format 均为 true） */

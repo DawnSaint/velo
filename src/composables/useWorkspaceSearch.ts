@@ -6,6 +6,7 @@
 // 替换编排 + scope dir + 结果定位。
 
 import { nextTick, ref, type Ref } from 'vue'
+import { t } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useNotifyStore } from '@/stores/notify'
@@ -217,10 +218,10 @@ export function useWorkspaceSearch(opts: {
 
   function formatReplaceStatus(result: { replacedCount: number, skippedFiles: string[], failedFiles: { fullPath: string }[] }): string {
     const parts: string[] = []
-    if (result.replacedCount) parts.push(`已替换 ${result.replacedCount} 处`)
-    if (result.skippedFiles.length) parts.push(`${result.skippedFiles.length} 个文件因有未保存修改被跳过`)
-    if (result.failedFiles.length) parts.push(`${result.failedFiles.length} 个文件读写失败`)
-    return parts.length ? parts.join('，') : '替换完成'
+    if (result.replacedCount) parts.push(t('commands.workspaceSearch.replacedCount', { count: result.replacedCount }))
+    if (result.skippedFiles.length) parts.push(t('commands.workspaceSearch.skippedDirtyFiles', { count: result.skippedFiles.length }))
+    if (result.failedFiles.length) parts.push(t('commands.workspaceSearch.failedIoFiles', { count: result.failedFiles.length }))
+    return parts.length ? parts.join(t('commands.workspaceSearch.statusSeparator')) : t('commands.workspaceSearch.replaceDone')
   }
 
   return {

@@ -10,6 +10,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { Plus, RotateCcw, Search, Trash2, X } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { useShortcutsStore } from '@/stores/shortcuts'
 import {
   SHORTCUT_CATEGORIES,
@@ -36,6 +37,7 @@ interface ConflictPrompt {
   conflictLabel: string
 }
 
+const { t } = useI18n()
 const shortcutsStore = useShortcutsStore()
 const tauri = isTauri()
 
@@ -207,8 +209,8 @@ onBeforeUnmount(() => {
           ref="searchInputRef"
           v-model="searchQuery"
           type="text"
-          placeholder="搜索快捷键..."
-          aria-label="搜索快捷键"
+          :placeholder="t('settings.shortcuts.searchPlaceholder')"
+          :aria-label="t('settings.shortcuts.searchAria')"
           data-testid="shortcuts-search-input"
           class="h-10 w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-1)] pr-9 pl-10 text-[13px] text-[var(--chrome-text-active)] placeholder:text-[var(--chrome-text-secondary)] outline-none transition-colors focus:border-[var(--md-primary-color)] focus:bg-[var(--surface-2)]"
           @keydown="onSearchKeydown"
@@ -217,8 +219,8 @@ onBeforeUnmount(() => {
           v-if="searchQuery"
           type="button"
           class="absolute top-1/2 right-2.5 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-pressed)] hover:text-[var(--chrome-text-active)]"
-          title="清空搜索"
-          aria-label="清空搜索"
+          :title="t('settings.clearSearchAria')"
+          :aria-label="t('settings.clearSearchAria')"
           @click="clearSearch"
         >
           <X :size="12" :stroke-width="2.25" aria-hidden="true" />
@@ -233,7 +235,7 @@ onBeforeUnmount(() => {
         @click="onResetAll"
       >
         <RotateCcw :size="13" :stroke-width="2" aria-hidden="true" />
-        <span>恢复默认</span>
+        <span>{{ t('common.resetDefault') }}</span>
       </button>
     </div>
 
@@ -243,7 +245,7 @@ onBeforeUnmount(() => {
       class="rounded-xl border border-[var(--surface-border)] bg-[var(--surface-1)] py-10 text-center text-[13px] text-[var(--chrome-text-secondary)]"
       data-testid="shortcuts-empty"
     >
-      未找到匹配的快捷键
+      {{ t('settings.shortcuts.empty') }}
     </div>
 
     <!-- 分组快捷键卡片 -->
@@ -271,8 +273,8 @@ onBeforeUnmount(() => {
                 v-if="shortcutsStore.isModified(def.id)"
                 type="button"
                 class="inline-flex size-5 shrink-0 items-center justify-center rounded-md text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-active)]"
-                title="恢复默认快捷键"
-                :aria-label="`恢复 ${def.label} 默认快捷键`"
+                :title="t('settings.shortcuts.resetDefaultTitle')"
+                :aria-label="t('settings.shortcuts.resetDefaultAria', { label: def.label })"
                 :data-testid="`shortcut-reset-${def.id}`"
                 @click="onResetAction(def.id)"
               >
@@ -293,8 +295,8 @@ onBeforeUnmount(() => {
                     v-if="idx === 0 && shortcutsStore.getBindings(def.id).length < 3 && !isRecordingSlot(def.id, -1)"
                     type="button"
                     class="flex size-6 items-center justify-center rounded-md text-[var(--chrome-text-secondary)] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-active)]"
-                    title="添加快捷键"
-                    :aria-label="`为 ${def.label} 添加快捷键`"
+                    :title="t('settings.shortcuts.addTitle')"
+                    :aria-label="t('settings.shortcuts.addAria', { label: def.label })"
                     :data-testid="`shortcut-add-${def.id}`"
                     @click="startRecording(def.id, -1)"
                   >
@@ -309,11 +311,11 @@ onBeforeUnmount(() => {
                     :class="isRecordingSlot(def.id, idx)
                       ? 'border-[var(--md-primary-color)] bg-[var(--surface-2)] text-[var(--md-primary-color)] ring-2 ring-[var(--md-primary-color)]/20'
                       : 'border-[var(--surface-border)] bg-[var(--surface-1)] text-[var(--chrome-text-primary)] hover:border-[var(--chrome-text-secondary)] hover:bg-[var(--surface-hover)]'"
-                    :title="isRecordingSlot(def.id, idx) ? '按下新快捷键，Esc 取消' : '点击修改快捷键'"
+                    :title="isRecordingSlot(def.id, idx) ? t('settings.shortcuts.recordingHint') : t('settings.shortcuts.clickToEdit')"
                     @click="startRecording(def.id, idx)"
                   >
                     <template v-if="isRecordingSlot(def.id, idx)">
-                      <span>按下快捷键…</span>
+                      <span>{{ t('settings.shortcuts.pressKey') }}</span>
                     </template>
                     <template v-else>
                       <template v-for="(tok, tIdx) in formatShortcutTokens(keySpec)" :key="tIdx">
@@ -326,8 +328,8 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="flex size-7 items-center justify-center rounded-md text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-red-500 dark:hover:text-red-400"
-                    title="移除快捷键"
-                    :aria-label="`移除 ${def.label} 的快捷键 ${formatShortcutLabel(keySpec)}`"
+                    :title="t('settings.shortcuts.removeTitle')"
+                    :aria-label="t('settings.shortcuts.removeAria', { label: def.label, key: formatShortcutLabel(keySpec) })"
                     :data-testid="`shortcut-delete-${def.id}-${idx}`"
                     @click="onRemoveBinding(def.id, idx)"
                   >
@@ -348,7 +350,7 @@ onBeforeUnmount(() => {
                   class="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-[var(--md-primary-color)] bg-[var(--surface-2)] px-3 py-0.5 text-xs font-medium text-[var(--md-primary-color)] ring-2 ring-[var(--md-primary-color)]/20"
                   @click="stopRecording()"
                 >
-                  按下快捷键…
+                  {{ t('settings.shortcuts.pressKey') }}
                 </button>
                 <span class="size-7 shrink-0" aria-hidden="true" />
               </div>
@@ -365,7 +367,7 @@ onBeforeUnmount(() => {
                   class="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-dashed border-[var(--surface-border)] bg-transparent px-3 py-0.5 text-xs text-[var(--chrome-text-secondary)] transition-colors hover:border-[var(--chrome-text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-primary)]"
                   @click="startRecording(def.id, -1)"
                 >
-                  点击录制快捷键
+                  {{ t('settings.shortcuts.clickToRecord') }}
                 </button>
                 <span class="size-7 shrink-0" aria-hidden="true" />
               </div>
@@ -379,7 +381,7 @@ onBeforeUnmount(() => {
             data-testid="shortcut-conflict-banner"
           >
             <span>
-              快捷键 <strong class="font-semibold">{{ formatShortcutLabel(conflict.keySpec) }}</strong> 与「{{ conflict.conflictLabel }}」冲突
+              {{ t('settings.shortcuts.conflictMessage', { key: formatShortcutLabel(conflict.keySpec), label: conflict.conflictLabel }) }}
             </span>
             <div class="flex items-center gap-1.5">
               <button
@@ -388,7 +390,7 @@ onBeforeUnmount(() => {
                 data-testid="shortcut-conflict-replace"
                 @click="confirmConflictReplace"
               >
-                替换
+                {{ t('common.replace') }}
               </button>
               <button
                 type="button"
@@ -396,7 +398,7 @@ onBeforeUnmount(() => {
                 data-testid="shortcut-conflict-cancel"
                 @click="dismissConflict"
               >
-                取消
+                {{ t('common.cancel') }}
               </button>
             </div>
           </div>

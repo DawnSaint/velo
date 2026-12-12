@@ -7,6 +7,7 @@
 // - 触发器显示摘要文本（全部 / 无 / 选中项列表）
 
 import { computed, inject, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from '@/i18n'
 
 export interface VeloMultiSelectOption {
   value: string
@@ -31,10 +32,12 @@ const props = withDefaults(defineProps<{
 }>(), {
   widthClass: 'w-44',
   ariaLabel: '',
-  allLabel: '全部',
-  noneLabel: '无',
+  allLabel: undefined,
+  noneLabel: undefined,
   panelZIndex: undefined,
 })
+
+const { t } = useI18n()
 
 const injectedZIndex = inject<number>('settingsSelectZIndex', 1100)
 const effectiveZIndex = computed(() => props.panelZIndex ?? injectedZIndex)
@@ -52,9 +55,9 @@ const selectedSet = computed(() => new Set(props.modelValue))
 
 const summary = computed(() => {
   const selected = props.options.filter(o => selectedSet.value.has(o.value))
-  if (selected.length === 0) return props.noneLabel
-  if (selected.length === props.options.length) return props.allLabel
-  return selected.map(o => o.label).join('、')
+  if (selected.length === 0) return props.noneLabel ?? t('common.none')
+  if (selected.length === props.options.length) return props.allLabel ?? t('common.all')
+  return selected.map(o => o.label).join(t('common.listSeparator'))
 })
 
 // 面板 fixed 定位坐标 + 最小宽度（跟随触发器）

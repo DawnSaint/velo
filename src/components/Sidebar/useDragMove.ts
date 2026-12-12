@@ -16,6 +16,7 @@
 // 完成后的状态更新同 microtask 无 await 间隔(见 docs/architecture/file-tree.md)。
 
 import { ref, type Ref } from 'vue'
+import { t } from '@/i18n'
 import { rename as fsRename } from '@/tauri/fs'
 import { join } from '@/tauri/path'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -204,7 +205,7 @@ export function useDragMove(options: UseDragMoveOptions) {
     if (srcParentDir === dstDir) return
 
     if (srcNode.isDir && isAncestorOrSelf(srcPath, dstDir)) {
-      notify.warning('不能将目录拖入自身或其子目录')
+      notify.warning(t('sidebar.fileTree.moveIntoSelf'))
       return
     }
 
@@ -215,7 +216,7 @@ export function useDragMove(options: UseDragMoveOptions) {
       await fsRename(srcPath, newPath)
     }
     catch (e) {
-      notify.error(formatFsError(e, '移动失败'))
+      notify.error(formatFsError(e, t('sidebar.fileTree.moveFailed')))
       return
     }
 

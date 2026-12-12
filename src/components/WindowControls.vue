@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { useI18n } from '@/i18n'
+
+const { t } = useI18n()
 
 const win = getCurrentWindow()
 const isMaximized = ref(false)
@@ -32,7 +35,8 @@ function closeWindow() {
   void win.close()
 }
 
-const maximizeTitle = computed(() => isMaximized.value ? '还原' : '最大化')
+const maximizeTitle = computed(() => isMaximized.value ? t('shell.window.restore') : t('shell.window.maximize'))
+const maximizeAria = computed(() => isMaximized.value ? t('shell.window.restoreAria') : t('shell.window.maximizeAria'))
 
 void refreshMaximized()
 void win.onResized(() => { void refreshMaximized() })
@@ -42,8 +46,8 @@ void win.onResized(() => { void refreshMaximized() })
   <div class="window-controls flex h-full shrink-0 items-stretch overflow-hidden text-gray-500 dark:text-gray-300">
     <button
       class="window-control window-control--minimize"
-      title="最小化"
-      aria-label="最小化窗口"
+      :title="t('shell.window.minimize')"
+      :aria-label="t('shell.window.minimizeAria')"
       @click="minimizeWindow"
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">
@@ -53,7 +57,7 @@ void win.onResized(() => { void refreshMaximized() })
     <button
       class="window-control"
       :title="maximizeTitle"
-      :aria-label="`${maximizeTitle}窗口`"
+      :aria-label="maximizeAria"
       @click="toggleMaximizeWindow"
     >
       <svg v-if="!isMaximized" viewBox="0 0 16 16" aria-hidden="true">
@@ -66,8 +70,8 @@ void win.onResized(() => { void refreshMaximized() })
     </button>
     <button
       class="window-control window-control--close"
-      title="关闭"
-      aria-label="关闭窗口"
+      :title="t('shell.window.close')"
+      :aria-label="t('shell.window.closeAria')"
       @click="closeWindow"
     >
       <svg viewBox="0 0 16 16" aria-hidden="true">

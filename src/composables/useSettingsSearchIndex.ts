@@ -8,7 +8,7 @@
 // 搜索逻辑复用 fuzzyScore（src/utils/fuzzy.ts，Ctrl+P / 命令面板共用），
 // 打分模式参照 commandPalette.ts：label 命中权重 +3 偏置，keywords 取最高分。
 
-import { ref } from 'vue'
+import { ref, toValue, type MaybeRefOrGetter } from 'vue'
 import { fuzzyScore } from '@/utils/fuzzy'
 
 export interface SettingsSearchEntry {
@@ -31,7 +31,7 @@ export interface SettingsSearchResult {
   groupTitle: string
 }
 
-export function useSettingsSearchIndex(groupTitleMap: Map<string, string>) {
+export function useSettingsSearchIndex(groupTitleMap: MaybeRefOrGetter<Map<string, string>>) {
   const items = ref<Map<string, SettingsSearchEntry>>(new Map())
 
   function register(item: SettingsSearchEntry): void {
@@ -65,7 +65,7 @@ export function useSettingsSearchIndex(groupTitleMap: Map<string, string>) {
           entry,
           score: best.score,
           labelIndices: best.labelIndices ?? [],
-          groupTitle: groupTitleMap.get(entry.groupId) ?? '',
+          groupTitle: toValue(groupTitleMap).get(entry.groupId) ?? '',
         })
       }
     }

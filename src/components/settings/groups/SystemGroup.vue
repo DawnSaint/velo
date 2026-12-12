@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getVersion } from '@tauri-apps/api/app'
 import { relaunch } from '@tauri-apps/plugin-process'
+import { useI18n, interpolateSegments } from '@/i18n'
 import SettingsItem from '../SettingsItem.vue'
 import SettingsSection from '../SettingsSection.vue'
 import { useUpdater } from '@/composables/useUpdater'
@@ -11,6 +12,7 @@ import { useDocumentStore } from '@/stores/document'
 import { useNotifyStore } from '@/stores/notify'
 import { renderMarkdown } from '@/lib/renderMarkdown'
 
+const { t } = useI18n()
 const appVersion = ref('')
 
 const tauri = isTauri()
@@ -84,18 +86,19 @@ async function relaunchApp() {
     }
     await relaunch()
   } catch (e) {
-    notify.error(`重启失败: ${e}`)
+    notify.error(t('settings.system.relaunchFailed', { error: String(e) }))
   }
 }
 
 async function toggleGpuAccel() {
   try {
     await invoke('set_gpu_accel', { enabled: gpuAccelOn.value })
-    notify.info([
-      'GPU 加速设置已更改，',
-      { label: '立即重启', onClick: () => { void relaunchApp() } },
-      '后生效',
-    ], 8000)
+    notify.info(
+      interpolateSegments(t('settings.system.gpuRestartNotice'), {
+        restart: { label: t('settings.system.restartNow'), onClick: () => { void relaunchApp() } },
+      }),
+      8000,
+    )
   } catch (e) {
     console.warn('[settings] 切换 GPU 加速失败', e)
   }
@@ -147,10 +150,10 @@ onMounted(async () => {
 <template>
   <div class="space-y-6">
     <!-- 版本与更新 -->
-    <SettingsSection v-if="tauri" title="版本与更新">
+    <SettingsSection v-if="tauri" :title="t('settings.system.versionUpdateSection')">
       <SettingsItem
-        label="版本信息"
-        :hint="appVersion ? `当前已安装 Velo v${appVersion}` : '读取版本信息中…'"
+        :label="t('settings.system.versionInfo')"
+        :hint="appVersion ? t('settings.system.installedVersion', { version: appVersion }) : t('settings.system.readingVersion')"
         :keywords="['version', '版本', 'update', '更新', '检查', 'current', '关于']"
       >
         <button
@@ -159,13 +162,13 @@ onMounted(async () => {
           :disabled="updateStatus === 'checking' || updateStatus === 'downloading' || updateStatus === 'installing'"
           @click="onCheckUpdate"
         >
-          {{ updateStatus === 'checking' ? '检查中…' : '检查更新' }}
+          {{ updateStatus === 'checking' ? t('settings.system.checking') : t('settings.system.checkUpdate') }}
         </button>
       </SettingsItem>
 
       <SettingsItem
-        label="自动更新"
-        hint="启动时自动检查并在后台下载新版本"
+        :label="t('settings.system.autoUpdate')"
+        :hint="t('settings.system.autoUpdateHint')"
         :keywords="['auto', 'update', '自动', '更新', '下载', '升级', '版本']"
         clickable
       >
@@ -183,7 +186,7 @@ onMounted(async () => {
       v-if="tauri && updateStatus === 'error'"
       class="-mt-3 px-1 text-xs text-[var(--chrome-text-secondary)]"
     >
-      更新检查未成功，可点击「检查更新」重试。
+      {{ t('settings.system.checkFailedHint') }}
     </p>
 
     <!-- 发现新版本更新卡片 -->
@@ -195,7 +198,9 @@ onMounted(async () => {
         : 'border-[var(--md-primary-color)]/30 bg-[var(--md-primary-color)]/5'"
     >
       <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--chrome-text-active)]">
-        {{ updateStatus === 'downloaded' ? `新版本 v${updateInfo.version} 已下载完成` : `发现新版本 v${updateInfo.version}` }}
+        {{ updateStatus === 'downloaded'
+          ? t('settings.system.downloadedTitle', { version: updateInfo.version })
+          : t('settings.system.availableTitle', { version: updateInfo.version }) }}
       </div>
       <div v-if="releaseNotesHtml" class="release-notes mt-2 text-xs text-[var(--chrome-text-secondary)]" v-html="releaseNotesHtml" />
       <div class="mt-3 flex items-center gap-2.5">
@@ -205,7 +210,7 @@ onMounted(async () => {
           class="velo-text-btn"
           @click="onStartDownload"
         >
-          下载并安装
+          {{ t('settings.system.downloadAndInstall') }}
         </button>
         <template v-else-if="updateStatus === 'downloaded'">
           <button
@@ -213,14 +218,14 @@ onMounted(async () => {
             class="velo-text-btn"
             @click="onInstallNow"
           >
-            立即安装
+            {{ t('settings.system.installNow') }}
           </button>
           <button
             type="button"
             class="velo-text-btn opacity-70"
             @click="dismissUpdate"
           >
-            稍后
+            {{ t('settings.system.later') }}
           </button>
         </template>
         <button
@@ -229,12 +234,12 @@ onMounted(async () => {
           class="velo-text-btn"
           disabled
         >
-          安装中…
+          {{ t('settings.system.installing') }}
         </button>
       </div>
       <div v-if="updateStatus === 'downloading'" class="mt-3">
         <div class="flex items-center justify-between text-xs text-[var(--chrome-text-secondary)]">
-          <span>下载中 {{ downloadProgress }}%</span>
+          <span>{{ t('settings.system.downloadingProgress', { progress: downloadProgress }) }}</span>
           <span v-if="downloadSpeed">{{ downloadSpeed }}</span>
         </div>
         <div class="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700">
@@ -247,11 +252,11 @@ onMounted(async () => {
     </div>
 
     <!-- 系统集成（Windows / Linux） -->
-    <SettingsSection v-if="hasSystemIntegration" title="系统集成">
+    <SettingsSection v-if="hasSystemIntegration" :title="t('settings.system.integrationSection')">
       <SettingsItem
         v-if="platform === 'windows'"
-        label="Markdown 默认程序"
-        hint="前往系统设置将 Velo 设为 .md 文件的默认打开方式"
+        :label="t('settings.system.defaultApp')"
+        :hint="t('settings.system.defaultAppHint')"
         :keywords="['default', 'app', '默认', '程序']"
       >
         <button
@@ -259,14 +264,14 @@ onMounted(async () => {
           class="velo-text-btn"
           @click="openDefaultApps"
         >
-          设为默认…
+          {{ t('settings.system.setAsDefault') }}
         </button>
       </SettingsItem>
 
       <SettingsItem
         v-if="platform !== 'macos'"
-        label="文件夹右键菜单"
-        hint="在系统文件夹右键菜单中添加「在 Velo 中打开」"
+        :label="t('settings.system.folderContextMenu')"
+        :hint="t('settings.system.folderContextMenuHint')"
         :keywords="['folder', 'context', 'menu', '右键', '文件夹']"
         clickable
       >
@@ -281,8 +286,8 @@ onMounted(async () => {
 
       <SettingsItem
         v-if="platform === 'windows'"
-        label="Markdown 文件右键菜单"
-        hint="在 .md 文件右键菜单中添加「在 Velo 中编辑」"
+        :label="t('settings.system.mdContextMenu')"
+        :hint="t('settings.system.mdContextMenuHint')"
         :keywords="['md', 'context', 'menu', '右键']"
         clickable
       >
@@ -297,8 +302,8 @@ onMounted(async () => {
 
       <SettingsItem
         v-if="platform === 'windows'"
-        label="使用图形加速功能"
-        hint="启用 GPU 硬件加速以提升渲染流畅度，切换后需重启生效"
+        :label="t('settings.system.gpuAccel')"
+        :hint="t('settings.system.gpuAccelHint')"
         :keywords="['gpu', 'hardware', 'acceleration', 'graphics', '图形', '加速', '硬件']"
         clickable
       >

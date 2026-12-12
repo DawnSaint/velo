@@ -23,6 +23,7 @@
 
 import { computed, nextTick, onBeforeUnmount, ref, type ComponentPublicInstance } from 'vue'
 import { File, ChevronRight, Check } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { basenameOfPath, normalizeDisplayPath } from '@/utils/statusPath'
 import type { RecentFileEntry } from '@/stores/persistence'
 import { formatActivePrimaryShortcut } from '@/stores/shortcuts'
@@ -85,38 +86,39 @@ const menuPos = ref<{ x: number, y: number, width: number, height: number } | nu
 /** 子菜单视口坐标;子菜单 y 与主菜单顶对齐,贴右/下 clamp。 */
 const submenuPos = ref<{ x: number, y: number, height: number } | null>(null)
 
+const { t } = useI18n()
 const sc = (id: string) => formatActivePrimaryShortcut(id) ?? ''
 
 const groups = computed<{ rows: FileActionRow[] }[]>(() => {
   return [
     {
       rows: [
-        { key: 'new-doc', label: '新建文件', shortcut: sc('file.new'), event: 'new-doc' },
+        { key: 'new-doc', label: t('shell.fileMenu.newFile'), shortcut: sc('file.new'), event: 'new-doc' },
         ...(props.isTauri
-          ? [{ key: 'new-window', label: '新窗口', shortcut: sc('window.new'), event: 'new-window' as FileActionEvent }]
+          ? [{ key: 'new-window', label: t('shell.fileMenu.newWindow'), shortcut: sc('window.new'), event: 'new-window' as FileActionEvent }]
           : []),
       ],
     },
     {
       rows: [
-        { key: 'open-file', label: '打开文件', shortcut: sc('file.open'), event: 'open-file' },
-        { key: 'open-folder', label: '打开文件夹', shortcut: '', event: 'open-folder' },
+        { key: 'open-file', label: t('shell.fileMenu.openFile'), shortcut: sc('file.open'), event: 'open-file' },
+        { key: 'open-folder', label: t('shell.fileMenu.openFolder'), shortcut: '', event: 'open-folder' },
       ],
     },
     {
       rows: [
         // 「最近文件」是子菜单入口(右侧 ChevronRight);不直接 emit,点击/hover 展开
         // 右侧第二面板(见 handleRecentEntry)。shell 与其它 row 共享一组样式。
-        { key: 'recent', label: '最近文件', shortcut: '', event: 'export', disabled: false },
+        { key: 'recent', label: t('shell.fileMenu.recentFiles'), shortcut: '', event: 'export', disabled: false },
       ],
     },
     // 保存 / 另存为 / 导出:仅在有活动文档时显示(设置页 / 空页面隐藏)
     ...(props.hasDocument
       ? [{
           rows: [
-            { key: 'save', label: '保存', shortcut: sc('file.save'), event: 'save' as FileActionEvent },
-            { key: 'save-as', label: '另存为', shortcut: sc('file.saveAs'), event: 'save-as' as FileActionEvent },
-            { key: 'export', label: props.exporting ? '导出中…' : '导出', shortcut: sc('file.export'), event: 'export' as FileActionEvent, disabled: props.exporting },
+            { key: 'save', label: t('shell.fileMenu.save'), shortcut: sc('file.save'), event: 'save' as FileActionEvent },
+            { key: 'save-as', label: t('shell.fileMenu.saveAs'), shortcut: sc('file.saveAs'), event: 'save-as' as FileActionEvent },
+            { key: 'export', label: props.exporting ? t('shell.fileMenu.exporting') : t('shell.fileMenu.export'), shortcut: sc('file.export'), event: 'export' as FileActionEvent, disabled: props.exporting },
           ],
         }]
       : []),
@@ -124,17 +126,17 @@ const groups = computed<{ rows: FileActionRow[] }[]>(() => {
     ...(props.hasDocument
       ? [{
           rows: [
-            { key: 'format-cjk', label: '格式化排版', shortcut: sc('format.cjk'), event: 'format-cjk' as FileActionEvent },
+            { key: 'format-cjk', label: t('shell.fileMenu.formatCjk'), shortcut: sc('format.cjk'), event: 'format-cjk' as FileActionEvent },
           ],
         }]
       : []),
     // 窗口级 toggle 项:勾选态由 props 驱动,右侧显示 Check 代替 shortcut
     {
       rows: [
-        { key: 'focus-mode', label: '专注模式', shortcut: sc('editor.focusMode'), event: 'toggle-focus-mode', checked: props.focusMode },
-        { key: 'typewriter-mode', label: '打字机模式', shortcut: sc('editor.typewriterMode'), event: 'toggle-typewriter-mode', checked: props.typewriterMode },
+        { key: 'focus-mode', label: t('shell.fileMenu.focusMode'), shortcut: sc('editor.focusMode'), event: 'toggle-focus-mode', checked: props.focusMode },
+        { key: 'typewriter-mode', label: t('shell.fileMenu.typewriterMode'), shortcut: sc('editor.typewriterMode'), event: 'toggle-typewriter-mode', checked: props.typewriterMode },
         ...(props.isTauri
-          ? [{ key: 'always-on-top', label: '保持窗口最前', shortcut: '', event: 'toggle-always-on-top' as FileActionEvent, checked: props.alwaysOnTop }]
+          ? [{ key: 'always-on-top', label: t('shell.fileMenu.alwaysOnTop'), shortcut: '', event: 'toggle-always-on-top' as FileActionEvent, checked: props.alwaysOnTop }]
           : []),
       ],
     },
@@ -290,8 +292,8 @@ onBeforeUnmount(() => {
         :ref="registerRef"
         type="button"
         class="rounded-lg p-2 text-gray-400 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-600 dark:hover:text-gray-300"
-        title="文件"
-        aria-label="文件"
+        :title="t('shell.fileMenu.title')"
+        :aria-label="t('shell.fileMenu.title')"
         aria-haspopup="menu"
         :aria-expanded="open"
         @click="toggleMenu"
@@ -358,11 +360,11 @@ onBeforeUnmount(() => {
         class="velo-file-menu-submenu fixed z-50 w-80 overflow-hidden rounded-lg border border-[var(--surface-border)] bg-[var(--surface-3)] py-1 text-xs text-gray-600 shadow-[var(--shadow-popover)] dark:text-gray-200"
         :style="{ left: `${submenuPos.x}px`, top: `${submenuPos.y}px` }"
         role="menu"
-        aria-label="最近文件"
+        :aria-label="t('shell.fileMenu.recentFiles')"
         @contextmenu.prevent
       >
         <div class="px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
-          最近文件
+          {{ t('shell.fileMenu.recentFiles') }}
         </div>
         <div v-if="visibleRecent.length" v-velo-scroll class="max-h-80 overflow-auto pb-1">
           <button
@@ -379,7 +381,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div v-else class="px-3 py-3 text-gray-400 dark:text-gray-500">
-          暂无最近文件
+          {{ t('shell.fileMenu.noRecentFiles') }}
         </div>
       </div>
     </Teleport>

@@ -24,11 +24,11 @@
 
 ### Phase 1：壳层、设置页、侧栏、通用组件与 Stores
 
-- [ ] 改造 `settings/registry.ts`、`registerGroups.ts`、`SettingsPage.vue`、`SettingsItem.vue`、`useSettingsSearchIndex.ts` 支持响应式标题与语言热更新索引。
-- [ ] 完成 4 个设置分组组件（`GeneralGroup` / `AppearanceGroup` / `EditorGroup` / `SystemGroup`）与 `SettingsSearchBox` / `VeloMultiSelect` 词条提取；将 `src/lib/cjkFormatter/types.ts` 的展示文案移出 `src/lib/`。
-- [ ] 完成 `App.vue`、通用 UI 组件（`StatusCapsule`、`TabBar`、`TabContextMenu`、`FileMenuButton`、`WelcomeDialog`、`WindowControls`、`ZoomIndicator`、`QuickCommandPanel`、`WorkspaceSearchPanel`、`DiffView`、`ImagePreviewLightbox`、`ExportPanel`、`PdfPreviewPanel`、`ToastContainer`）。
-- [ ] 完成 `Sidebar/` 全部 14 个文件词条提取与相对时间本地化。
-- [ ] 完成 Pinia Stores（`document`、`export`、`confirm`、`imagePreview`、`versionHistory`）与 Composables（`useCommandPaletteItems`、`useUpdater`、`useWorkspaceSearch`、`useWorkspaceWatch`、`useStaleEntry`、`useZoom`），改造复合 Toast 为占位符分段插值。
+- [x] 改造 `settings/registry.ts`、`registerGroups.ts`、`SettingsPage.vue`、`SettingsItem.vue`、`useSettingsSearchIndex.ts` 支持响应式标题与语言热更新索引。
+- [x] 完成 4 个设置分组组件（`GeneralGroup` / `AppearanceGroup` / `EditorGroup` / `SystemGroup`）与 `SettingsSearchBox` / `VeloMultiSelect` 词条提取；将 `src/lib/cjkFormatter/types.ts` 的展示文案移出 `src/lib/`。
+- [x] 完成 `App.vue`、通用 UI 组件（`StatusCapsule`、`TabBar`、`TabContextMenu`、`FileMenuButton`、`WelcomeDialog`、`WindowControls`、`ZoomIndicator`、`QuickCommandPanel`、`WorkspaceSearchPanel`、`DiffView`、`ImagePreviewLightbox`、`ExportPanel`、`PdfPreviewPanel`、`ToastContainer`）。
+- [x] 完成 `Sidebar/` 全部 14 个文件词条提取与相对时间本地化。
+- [x] 完成 Pinia Stores（`document`、`export`、`confirm`、`imagePreview`、`versionHistory`）与 Composables（`useCommandPaletteItems`、`useUpdater`、`useWorkspaceSearch`、`useWorkspaceWatch`、`useStaleEntry`、`useZoom`），改造复合 Toast 为占位符分段插值。
 
 ### Phase 2：ProseMirror 与 CodeMirror 编辑器内核
 

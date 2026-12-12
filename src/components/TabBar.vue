@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { X, Plus } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
 import { useWorkspaceStore } from '@/stores/workspace'
 import { useNotifyStore } from '@/stores/notify'
@@ -11,6 +12,7 @@ import { basename } from '@/components/Sidebar/treeUtils'
 import { useContextMenu } from '@/composables/useContextMenu'
 import TabContextMenu from './TabContextMenu.vue'
 
+const { t } = useI18n()
 const documentStore = useDocumentStore()
 const workspaceStore = useWorkspaceStore()
 const notify = useNotifyStore()
@@ -287,7 +289,7 @@ async function copyToClipboardWithToast(text: string, what: string) {
   const ok = await writeClipboardText(text)
   if (!ok) {
     // 写不进剪贴板时给个 Toast;静默吞则用户以为复制了
-      notify.error(`复制${what}失败,请检查剪贴板权限`)
+    notify.error(t('shell.tabBar.copyFailed', { what }))
   }
   closeContextMenu()
 }
@@ -295,19 +297,19 @@ async function copyToClipboardWithToast(text: string, what: string) {
 function onCopyPath() {
   const p = currentFilePath()
   if (!p) return
-  void copyToClipboardWithToast(p, '路径')
+  void copyToClipboardWithToast(p, t('shell.tabBar.copyWhatPath'))
 }
 
 function onCopyFilename() {
   const p = currentFilePath()
   if (!p) return
-  void copyToClipboardWithToast(basename(p), '文件名')
+  void copyToClipboardWithToast(basename(p), t('shell.tabBar.copyWhatFilename'))
 }
 
 function onCopyRelativePath() {
   const p = currentFilePath()
   if (!p) return
-  void copyToClipboardWithToast(relativePathWithinRoot(p, workspaceStore.activeRoot) ?? basename(p), '相对路径')
+  void copyToClipboardWithToast(relativePathWithinRoot(p, workspaceStore.activeRoot) ?? basename(p), t('shell.tabBar.copyWhatRelativePath'))
 }
 
 function onRevealInTree() {
@@ -324,7 +326,7 @@ async function onRevealInExplorer() {
     await revealItemInDir(p)
   }
   catch {
-    notify.error('打开文件管理器失败')
+    notify.error(t('shell.tabBar.revealInExplorerFailed'))
   }
 }
 
@@ -381,7 +383,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="tab-close"
-            :title="`关闭 ${tab.fileName}`"
+            :title="t('shell.tabBar.closeTab', { name: tab.fileName })"
             @click.stop="onClose(tab.id)"
           >
             <X :size="12" />
@@ -392,7 +394,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="tab-new"
-        title="新标签 (Ctrl+N)"
+        :title="t('shell.tabBar.newTabTitle')"
         @click="documentStore.newDoc()"
         @dragover="onDragOverNewTab"
         @drop="onDropToEnd"

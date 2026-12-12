@@ -3,9 +3,11 @@
 
 import { computed } from 'vue'
 import { FilePlusCorner, FileUp, FolderOpen } from '@lucide/vue'
+import { useI18n } from '@/i18n'
 import type { RecentFileEntry } from '@/stores/persistence'
 import { basenameOfPath, normalizeDisplayPath, relativePathWithinRoot } from '@/utils/statusPath'
 
+const { t } = useI18n()
 const MAX_RECENT = 5
 const MD_SUFFIX_RE = /\.(md|markdown|mdown|mkd|mkdown|mdwn|mdtxt|mdtext)$/i
 
@@ -79,7 +81,7 @@ const hasRecent = computed(() => recentItems.value.length > 0)
           >
             <span class="flex items-center gap-2.5 text-sm font-medium text-[var(--chrome-text-active)]">
               <FilePlusCorner class="h-4 w-4 shrink-0 text-[var(--chrome-text-secondary)]" />
-              新建文档
+              {{ t('shell.welcome.newDoc') }}
             </span>
             <span class="text-xs tracking-[0.02em] text-[var(--chrome-text-secondary)]/70">
               Ctrl+N
@@ -93,7 +95,7 @@ const hasRecent = computed(() => recentItems.value.length > 0)
           >
             <span class="flex items-center gap-2.5 text-sm font-medium text-[var(--chrome-text-active)]">
               <FileUp class="h-4 w-4 shrink-0 text-[var(--chrome-text-secondary)]" />
-              打开文件
+              {{ t('shell.welcome.openFile') }}
             </span>
             <span class="text-xs tracking-[0.02em] text-[var(--chrome-text-secondary)]/70">
               Ctrl+O
@@ -107,7 +109,7 @@ const hasRecent = computed(() => recentItems.value.length > 0)
           >
             <span class="flex items-center gap-2.5 text-sm font-medium text-[var(--chrome-text-active)]">
               <FolderOpen class="h-4 w-4 shrink-0 text-[var(--chrome-text-secondary)]" />
-              打开文件夹
+              {{ t('shell.welcome.openFolder') }}
             </span>
           </button>
         </div>
@@ -119,7 +121,7 @@ const hasRecent = computed(() => recentItems.value.length > 0)
         class="space-y-1.5 sm:col-span-7 sm:border-l sm:border-[var(--surface-border)] sm:pl-8"
       >
         <div class="px-3 pb-1 text-sm text-[var(--chrome-text-secondary)]/75">
-          最近
+          {{ t('shell.welcome.recent') }}
         </div>
         <div class="space-y-0.5">
           <button
@@ -147,7 +149,7 @@ const hasRecent = computed(() => recentItems.value.length > 0)
             class="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-sm text-[var(--chrome-text-primary)] transition-colors hover:bg-[var(--surface-hover)]"
             @click="$emit('open-quick-open')"
           >
-            <span>更多…</span>
+            <span>{{ t('shell.welcome.more') }}</span>
           </button>
         </div>
       </div>

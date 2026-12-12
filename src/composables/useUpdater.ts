@@ -31,6 +31,7 @@ import { ref, readonly } from 'vue'
 import { check as checkUpdate, type DownloadEvent } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { isTauri } from '@tauri-apps/api/core'
+import { t, interpolateSegments } from '@/i18n'
 import { useNotifyStore, type ToastSegment } from '@/stores/notify'
 import { useSystemStore } from '@/stores/system'
 
@@ -167,7 +168,7 @@ export function useUpdater() {
       if (!update) {
         updateInfo.value = null
         if (!silent) {
-          notify.info('当前已是最新版本')
+          notify.info(t('updater.upToDate'))
           status.value = 'idle'
         } else {
           status.value = 'up-to-date'
@@ -196,9 +197,9 @@ export function useUpdater() {
       // 非网络错误(如签名配置错)仍弹 toast,因为这是开发者需要知道的问题。
       if (!silent) {
         if (isNetworkError(e)) {
-          notify.warning('网络连接失败,请检查网络后重试')
+          notify.warning(t('updater.networkError'))
         } else {
-          notify.error(`检查更新失败: ${e}`)
+          notify.error(t('updater.checkFailed', { error: String(e) }))
         }
         status.value = 'idle'
       } else {
@@ -221,7 +222,7 @@ export function useUpdater() {
       const update = pendingUpdate ?? await checkUpdate({ timeout: 15_000 })
       if (!update) {
         status.value = 'up-to-date'
-        if (!silent) notify.info('当前已是最新版本')
+        if (!silent) notify.info(t('updater.upToDate'))
         return false
       }
 
@@ -279,9 +280,9 @@ export function useUpdater() {
       if (silent) {
         console.warn('[updater] 后台下载失败', e)
       } else if (isNetworkError(e)) {
-        notify.warning('下载失败,请检查网络后重试')
+        notify.warning(t('updater.downloadNetworkError'))
       } else {
-        notify.error(`下载失败: ${e}`)
+        notify.error(t('updater.downloadFailed', { error: String(e) }))
       }
       return false
     }
@@ -301,7 +302,7 @@ export function useUpdater() {
     } catch (e) {
       status.value = 'error'
       errorMsg.value = String(e)
-      notify.error(`安装失败: ${e}`)
+      notify.error(t('updater.installFailed', { error: String(e) }))
     }
   }
 
@@ -334,27 +335,29 @@ export function useUpdater() {
     if (status.value !== 'available' || !updateInfo.value) return
     if (onOpenSystemSettings) {
       notify.info(
-        [
-          `发现新版本 v${updateInfo.value.version}，正在后台下载… `,
-          { label: '查看进度', onClick: onOpenSystemSettings },
-        ],
+        interpolateSegments<ToastSegment>(
+          t('updater.downloadingBgWithProgress', { version: updateInfo.value.version }),
+          { progress: { label: t('updater.viewProgress'), onClick: onOpenSystemSettings } },
+        ),
         8000,
       )
     } else {
-      notify.info(`发现新版本 v${updateInfo.value.version}，正在后台下载…`, 8000)
+      notify.info(t('updater.downloadingBg', { version: updateInfo.value.version }), 8000)
     }
     const downloaded = await startDownload(true)
     if (downloaded && updateInfo.value) {
+      const settingsPath = t('updater.settingsSystemPath')
       const settingsLink: ToastSegment = onOpenSystemSettings
-        ? { label: '设置 > 系统', onClick: onOpenSystemSettings }
-        : '设置 > 系统'
+        ? { label: settingsPath, onClick: onOpenSystemSettings }
+        : settingsPath
       notify.success(
-        [
-          `新版本 v${updateInfo.value.version} 已下载完成，可在「`,
-          settingsLink,
-          '」中',
-          { label: '立即安装', onClick: () => { void installNow() } },
-        ],
+        interpolateSegments<ToastSegment>(
+          t('updater.readyToInstall', { version: updateInfo.value.version }),
+          {
+            settings: settingsLink,
+            install: { label: t('updater.installNow'), onClick: () => { void installNow() } },
+          },
+        ),
         8000,
       )
     }

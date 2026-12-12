@@ -1,3 +1,16 @@
 export default {
   untitled: 'Untitled',
+  confirm: 'Confirm',
+  cancel: 'Cancel',
+  close: 'Close',
+  clear: 'Clear',
+  all: 'All',
+  none: 'None',
+  custom: 'Custom',
+  followSystem: 'Follow System',
+  replace: 'Replace',
+  resetDefault: 'Reset to Default',
+  listSeparator: ', ',
+  desktopOnly: 'This feature is only available in the desktop app',
+  unknownError: 'Unknown error',
 } as const
