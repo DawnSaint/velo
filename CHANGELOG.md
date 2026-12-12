@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.2](https://github.com/DawnSaint/velo/compare/v0.8.1...v0.8.2) (2026-12-12)
+
+
+### Features
+
+* **editor:** polish source mode styling, folding, shortcuts, and code theme pairing ([d4548b9](https://github.com/DawnSaint/velo/commit/d4548b9f45f71bcd23fd52eba5e4559789a57da3))
+* **notify:** add inline clickable segments and quick actions across toasts ([f9edb98](https://github.com/DawnSaint/velo/commit/f9edb98f03dc93644fe3ff2a8427ffcde132c2ca))
+* **settings:** add keyboard shortcuts viewer and editor ([a48e768](https://github.com/DawnSaint/velo/commit/a48e76859da3661effca92d4da89bf9604d35f78))
+* **settings:** redesign settings panel as centered modal overlay ([e0084e1](https://github.com/DawnSaint/velo/commit/e0084e1cd0ce11fe2097e7088ac623bda1df9c01))
+
+
+### Bug Fixes
+
+* **editor:** fix fold placeholder right-half click, support folded copy/cut, and preserve PDF empty lines ([6338cba](https://github.com/DawnSaint/velo/commit/6338cbadec6f2417e188d91fd2df3e1655db4286))
+* **editor:** guard block auto-format, fix scroll unmount shift, and streamline agent docs ([8470afa](https://github.com/DawnSaint/velo/commit/8470afa9225ea79b32f7e54b9225de96cc4d2ee5))
+
 ## [0.8.1](https://github.com/DawnSaint/velo/compare/v0.8.0...v0.8.1) (2026-12-09)
 
 
