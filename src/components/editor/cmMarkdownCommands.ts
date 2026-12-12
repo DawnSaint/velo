@@ -247,25 +247,3 @@ export function buildCmMarkdownKeymap(
   bindings.push({ key: 'Enter', run: (view) => continueMarkdownList(view) })
   return keymap.of(bindings)
 }
-
-export const cmMarkdownKeymap = keymap.of([
-  {
-    key: 'Mod-b',
-    preventDefault: true,
-    run: (view) => toggleInlineWrap(view, '**'),
-  },
-  {
-    key: 'Mod-i',
-    preventDefault: true,
-    run: (view) => toggleInlineWrap(view, '*'),
-  },
-  {
-    key: 'Mod-k',
-    preventDefault: true,
-    run: (view) => insertMarkdownLink(view),
-  },
-  {
-    key: 'Enter',
-    run: (view) => continueMarkdownList(view),
-  },
-])

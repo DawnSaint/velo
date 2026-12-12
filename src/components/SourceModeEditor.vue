@@ -508,8 +508,8 @@ const cmFocusModeTailDeco = EditorView.decorations.of((view): DecorationSet => {
 
 // 有非空选区时在 .cm-editor 上挂标记类,CSS 隐藏 .cm-activeLine 底色,
 // 避免拖选多行时末尾光标所在行仍拖着一条灰色底条显得杂乱。
-const hideActiveLineOnSelection = EditorView.editorAttributes.compute(['selection'], (state) =>
-  state.selection.ranges.some(r => !r.empty) ? { class: 'velo-cm-selecting' } : null,
+const hideActiveLineOnSelection = EditorView.editorAttributes.compute(['selection'], (state): Record<string, string> =>
+  state.selection.ranges.some(r => !r.empty) ? { class: 'velo-cm-selecting' } : {},
 )
 
 // ============================================================

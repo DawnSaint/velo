@@ -12,8 +12,6 @@
 // activeGroupId 状态提升到 App.vue，关闭再打开后记住上次停留的分组。
 
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
-import { isTauri } from '@tauri-apps/api/core'
-import { getVersion } from '@tauri-apps/api/app'
 import { X } from '@lucide/vue'
 import { getSettingsGroups } from './registry'
 import { registerBuiltinSettingsGroups } from './registerGroups'

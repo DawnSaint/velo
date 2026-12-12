@@ -6,9 +6,9 @@
 
 import { isMacOS } from './platform'
 
-export type ShortcutCategory = 'navigation' | 'file' | 'view' | 'text' | 'block' | 'table'
+type ShortcutCategory = 'navigation' | 'file' | 'view' | 'text' | 'block' | 'table'
 
-export type ShortcutScope = 'global' | 'editor'
+type ShortcutScope = 'global' | 'editor'
 
 export interface ShortcutCategoryMeta {
   id: ShortcutCategory
@@ -629,7 +629,7 @@ export function keyboardEventToKeySpec(e: KeyboardEvent, mac = isMacOS): string 
   const shift = e.shiftKey
 
   // 从 e.code 优先提取字母 / 数字 / 标点，避免 Shift 或 macOS Option 改变 e.key 字符
-  let mainKey = ''
+  let mainKey: string
   if (e.code && /^Key([A-Z])$/.test(e.code)) {
     mainKey = e.code.slice(3).toLowerCase()
   }

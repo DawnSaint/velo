@@ -50,7 +50,7 @@
 | `ProseMirrorEditor/nodes/__tests__/` | 4 | HtmlNodeView / FootnoteNodeViews(+integration) / mathLazyRender |
 | `ProseMirrorEditor/findreplace/__tests__/` | 2 | backend / findMatches |
 | `ProseMirrorEditor/composables/__tests__/` | 1 | useProseMirror |
-| `src/lib/export/__tests__/` | 12 | htmlRenderer（含 SCSS 源断言）/ svgRaster / fontFaceCss / docxRenderer + pdfPreview（paperSize / htmlInline / codeIndent / links / footnote / fontSubset / formulaVector / emptyLine） |
+| `src/lib/export/__tests__/` | 12 | htmlRenderer（含 CSS 源断言）/ svgRaster / fontFaceCss / docxRenderer + pdfPreview（paperSize / htmlInline / codeIndent / links / footnote / fontSubset / formulaVector / emptyLine） |
 | `src/composables/__tests__/` | 4 | useStaleEntry / useUpdater / useResizeSplitter / zoomCommands |
 | `src/directives/__tests__/` | 1 | veloScroll（浮动滚动条坐标同步与祖先位移过渡追踪） |
 

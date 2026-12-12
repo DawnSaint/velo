@@ -207,7 +207,7 @@ export function getFoldedRangeAtLine(
   return found
 }
 
-export const cmFoldField = StateField.define<DecorationSet>({
+const cmFoldField = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(folds, tr) {
     let next = tr.docChanged ? folds.map(tr.changes) : folds
