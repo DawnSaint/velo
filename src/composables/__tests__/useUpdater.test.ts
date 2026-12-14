@@ -5,6 +5,7 @@ import { relaunch } from '@tauri-apps/plugin-process'
 import { isTauri } from '@tauri-apps/api/core'
 import { useUpdater } from '../useUpdater'
 import { useNotifyStore } from '@/stores/notify'
+import { setLocalePreference } from '@/i18n'
 
 vi.mock('@tauri-apps/plugin-updater', () => ({
   check: vi.fn(),
@@ -124,6 +125,50 @@ describe('useUpdater', () => {
     await settingsUpdater.installNow()
     expect(fakeUpdate.install).toHaveBeenCalledTimes(1)
     expect(relaunch).toHaveBeenCalledTimes(1)
+  })
+
+  it('英文模式下改拉 CHANGELOG.md 并移除条目尾部的 git link', async () => {
+    setLocalePreference('en-US')
+    const fakeUpdate = makeFakeUpdate({ version: '0.8.2' })
+    vi.mocked(check).mockResolvedValue(fakeUpdate)
+    const requestedUrls: string[] = []
+    fetchMock.mockImplementation(async (input) => {
+      const url = String(input)
+      requestedUrls.push(url)
+      if (url.endsWith('/CHANGELOG.md')) {
+        return new Response(
+          [
+            '# Changelog',
+            '',
+            '## [0.8.2](https://github.com/DawnSaint/velo/compare/v0.8.1...v0.8.2) (2026-12-12)',
+            '',
+            '### Features',
+            '',
+            '* **settings:** redesign settings panel ([e0084e1](https://github.com/DawnSaint/velo/commit/e0084e1cd0ce11fe2097e7088ac623bda1df9c01))',
+            '* **editor:** polish source mode ([#42](https://github.com/DawnSaint/velo/issues/42)) ([d4548b9](https://github.com/DawnSaint/velo/commit/d4548b9f45f71bcd23fd52eba5e4559789a57da3)), closes [#42](https://github.com/DawnSaint/velo/issues/42)',
+            '',
+            '## [0.8.1](https://github.com/DawnSaint/velo/compare/v0.8.0...v0.8.1) (2026-12-09)',
+            '',
+            '* **editor:** old item ([35a62a9](https://github.com/DawnSaint/velo/commit/35a62a9af53c5050a5e5a2d7e7aa3166a359ed17))',
+          ].join('\n'),
+          { status: 200 },
+        )
+      }
+      return new Response('Not Found', { status: 404 })
+    })
+
+    const updater = useUpdater()
+    await updater.checkForUpdate(false)
+
+    expect(requestedUrls.some(u => u.endsWith('/CHANGELOG.md'))).toBe(true)
+    expect(requestedUrls.some(u => u.includes('RELEASE_NOTES.md'))).toBe(false)
+    expect(updater.status.value).toBe('available')
+    expect(updater.updateInfo.value?.body).toBe([
+      '### Features',
+      '',
+      '* **settings:** redesign settings panel',
+      '* **editor:** polish source mode',
+    ].join('\n'))
   })
 
   it('RELEASE_NOTES.md 均不可达时按需降级到 GitHub Release body', async () => {

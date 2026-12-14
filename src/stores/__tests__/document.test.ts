@@ -380,14 +380,15 @@ describe('document store', () => {
       expect(store.currentFilePath).toBe('/new.md')
     })
 
-    // 回归:示例文档(readOnlyLocked)点另存为不应被静默拦截 —— 另存为写新路径,
-    // 不覆盖只读源,且是 sample 唯一的"翻回可编辑"出口(状态栏 tooltip 承诺)。
+    // 回归:锁定只读文档(readOnlyLocked)点另存为不应被静默拦截 —— 另存为写新路径,
+    // 不覆盖只读源,且是只读锁文档唯一的"翻回可编辑"出口(状态栏 tooltip 承诺)。
     // 修复前 saveAsDoc 入口 `if (... || d.readOnlyLocked) return false` 直接吞掉,
     // 无弹窗无报错,路径/只读态都不变。
-    it('saveAs:示例文档(只读锁)正常弹窗 + 写盘 + 切路径 + 翻回可编辑', async () => {
+    it('saveAs:锁定只读文档正常弹窗 + 写盘 + 切路径 + 翻回可编辑', async () => {
       const store = useDocumentStore()
       store.init('')
-      store.openSampleTab('# sample content', '示例.md')
+      store.loadContent('# readonly content', null, true)
+      store.virtualFileName = 'readonly.md'
       expect(store.readOnlyLocked).toBe(true)
       expect(store.currentFilePath).toBeNull()
 
@@ -400,7 +401,7 @@ describe('document store', () => {
       expect(vi.mocked(saveDialog)).toHaveBeenCalledTimes(1)
       expect(ok).toBe(true)
       // 2. 写盘到用户挑的新路径,而非静默跳过(保留原始文本)
-      expect(vi.mocked(writeTextFile)).toHaveBeenCalledWith('/workspace/copy.md', '# sample content')
+      expect(vi.mocked(writeTextFile)).toHaveBeenCalledWith('/workspace/copy.md', '# readonly content')
       // 3. 路径切换
       expect(store.currentFilePath).toBe('/workspace/copy.md')
       // 4. 翻回可编辑 + 清掉虚拟标题(标题改显示真实路径)
@@ -845,7 +846,7 @@ describe('document store', () => {
     it('saveTabById:只读标签 → false,不写盘', async () => {
       const store = useDocumentStore()
       store.init('')
-      store.openSampleTab('sample content', '示例.md')
+      store.loadContent('readonly content', null, true)
       vi.mocked(writeTextFile).mockClear()
 
       const ok = await store.saveTabById(store.activeId)
@@ -1165,12 +1166,14 @@ describe('document store', () => {
       expect(store.openFilePaths).toEqual(['/a.md', '/b.md'])
     })
 
-    it('未命名空白 / sample 标签被过滤,只剩有 currentFilePath 的', async () => {
+    it('未命名空白 / 虚拟无路径标签被过滤,只剩有 currentFilePath 的', async () => {
       const store = useDocumentStore()
       store.init('') // 首个空白未命名标签
       vi.mocked(readTextFile).mockResolvedValueOnce('real')
       await store.openPathInTab('/real.md')
-      store.openSampleTab('# sample content', 'sample.md')
+      const extraId = store.createTab()
+      store.switchTab(extraId)
+      store.loadContent('# virtual content', null, true)
       expect(store.openFilePaths).toEqual(['/real.md'])
     })
 

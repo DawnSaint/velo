@@ -920,18 +920,6 @@ export const useDocumentStore = defineStore('document', () => {
     return true
   }
 
-  /** 装载示例(只读,无磁盘实体)到新标签或复用干净未命名标签(Zen 模式下替换当前干净文档)。 */
-  function openSampleTab(content: string, label: string) {
-    if (!isPristineBlank(activeDoc()) && !isZenLayout()) {
-      const id = createTab()
-      switchTab(id)
-    }
-    const d = ensureActiveDoc()
-    loadContentInto(d, content, null, true)
-    // loadContentInto 清了 virtualFileName,sample 需要虚拟标题 → 装载后再设
-    d.virtualFileName = label
-  }
-
   /** 窗口关闭 / 批量保存:遍历所有脏盘标签写盘。无 path 的脏盘标签走 saveAsDoc
    *  (弹 dialog);任一失败 / 用户取消 → 中止返回 false。 */
   async function saveAllDirtyTabs(): Promise<boolean> {
@@ -1594,7 +1582,6 @@ export const useDocumentStore = defineStore('document', () => {
     createTabsFromPaths,
     loadContentIntoTabs,
     openPathInNewTab,
-    openSampleTab,
     save,
     saveDoc,
     saveAs,

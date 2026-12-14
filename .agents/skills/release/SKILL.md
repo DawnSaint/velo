@@ -48,14 +48,14 @@ npm run ci
    - 自动 bump 版本号（`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `src-tauri/tauri.conf.json`）
    - 自动生成根目录 `CHANGELOG.md`
 3. 人工 review release PR → merge → release-please 自动创建 tag（`vX.Y.Z`）+ GitHub Release。
-4. tag push 自动触发 `ci.yml`（CI 全量检查）与 `build.yml`（workflow 名 **Build**），CI 通过后**同时构建 Windows + macOS ARM64** 并上传到该 Release。
-5. Linux 通过 GitHub Actions `workflow_dispatch` 手动触发：选择目标平台。
+4. tag push 自动触发 `ci.yml`（CI 全量检查）与 `build.yml`（workflow 名 **Build**），CI 通过后**同时构建 Windows + macOS ARM64 + Linux x64（deb）** 并上传到该 Release。
+5. 其他平台（如 `macos-x64`）或单平台验证可通过 GitHub Actions `workflow_dispatch` 手动触发：选择目标平台。
 6. 手动构建**不创建 Release**，仅产出 build artifact（避免 `tauri-action` 自动创建新 Release 条目）；Release 统一由 release-please 的 tag push 路径接管。
 
 ## 相关配置文件
 
 - `.github/workflows/release-please.yml` — push 到 `master` 触发，管理版本号 + release PR
-- `.github/workflows/build.yml` — tag push 自动构建 Windows + macOS ARM64 上传到 Release；支持 `workflow_dispatch`
+- `.github/workflows/build.yml` — tag push 自动构建 Windows + macOS ARM64 + Linux x64 (deb) 上传到 Release；支持 `workflow_dispatch`
 - `.github/workflows/ci.yml` — `workflow_dispatch` 手动触发 + tag push（`v*`）自动触发
 - `release-please-config.json` — release-type / extra-files 配置
 - `.release-please-manifest.json` — 版本起点

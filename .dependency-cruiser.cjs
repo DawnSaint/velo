@@ -127,6 +127,8 @@ module.exports = {
           '\\.bench\\.ts$',
           'src/test/setup\\.ts$',
           'src/vite-env\\.d\\.ts$',
+          // 纯类型文件仅被 import type 引用，默认未开启 tsPreCompilationDeps 时无运行时入边
+          'src/i18n/types\\.ts$',
         ],
       },
       to: {},

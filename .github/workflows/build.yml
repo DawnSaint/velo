@@ -2,13 +2,13 @@ name: Build
 
 # 触发方式：
 #   1. push tag v* —— release-please 创建 tag 后自动触发，
-#      同时构建 Windows + macOS ARM64 并上传到该 Release
+#      同时构建 Windows + macOS ARM64 + Linux x64 (deb) 并上传到该 Release
 #   2. workflow_dispatch —— 手动构建指定平台，仅上传 artifact，不创建 Release
 #
 # 设计取舍：
 #   - Release 只由 release-please 的 tag push 路径创建，手动构建只产出 artifact，
 #     避免 tauri-action 在 tagName 不存在时自动创建新 Release 条目。
-#   - tag push 的两个平台用 matrix 合并（共享 setup 链），仅 verify 步骤按 matrix.os 条件分支。
+#   - tag push 的三个平台用 matrix 合并（共享 setup 链），仅 Linux 依赖安装与 verify 步骤按 matrix.os 条件分支。
 on:
   push:
     tags:
@@ -43,6 +43,9 @@ jobs:
           - os: macos-latest
             artifact-name: Velo-macos-arm64
             artifact-path: src-tauri/target/release/bundle/dmg/*.dmg
+          - os: ubuntu-22.04
+            artifact-name: Velo-linux-x64
+            artifact-path: src-tauri/target/release/bundle/deb/*.deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -60,6 +63,12 @@ jobs:
         uses: swatinem/rust-cache@v2
         with:
           workspaces: './src-tauri -> target'
+
+      - name: Install Linux dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
 
       - name: Install frontend dependencies
         run: npm ci
@@ -100,6 +109,15 @@ jobs:
           echo "=== dmg: $dmg ==="
           hdiutil verify "$dmg"
           echo "dmg 校验通过"
+
+      - name: Verify deb (Linux)
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          deb=$(ls src-tauri/target/release/bundle/deb/*.deb | head -1)
+          echo "=== deb: $deb ==="
+          dpkg-deb -I "$deb"
+          dpkg-deb -c "$deb" | head -20
+          echo "deb 校验通过"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v7

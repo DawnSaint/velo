@@ -21,9 +21,9 @@
 //   302 跳转链(github.com → objects.githubusercontent.com)无 Access-Control-Allow-Origin,
 //   生产环境被 WebView CORS 拦截、dev 环境 Vite proxy 透传 302 后同样跨域失败(TypeError: Failed to fetch)。
 //   check() 返回的 Update 句柄在模块级缓存,供 App.vue 后台下载与设置页手动安装跨调用方复用。
-// - **release notes 来源**:更新卡片展示用户手写的 docs/RELEASE_NOTES.md(中文、
-//   面向用户),而非 release-please 自动生成的 CHANGELOG.md(英文 commit 流水账)。
-//   fetch GitHub raw 拿到 RELEASE_NOTES.md 全文后正则提取目标版本段落;
+// - **release notes 来源**:中文模式展示用户手写的 docs/RELEASE_NOTES.md(中文、
+//   面向用户),英文模式展示 release-please 生成的 CHANGELOG.md(英文,并去掉行尾 git link)。
+//   fetch GitHub raw 拿到对应文件全文后正则提取目标版本段落;
 //   raw 在国内网络间歇失败,降级 jsdelivr 按版本 tag 镜像(tag 内容 immutable,
 //   无分支缓存陈旧问题);均失败时再按需请求 GitHub REST API 降级回 release.body。
 
@@ -31,7 +31,7 @@ import { ref, readonly } from 'vue'
 import { check as checkUpdate, type DownloadEvent } from '@tauri-apps/plugin-updater'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { isTauri } from '@tauri-apps/api/core'
-import { t, interpolateSegments } from '@/i18n'
+import { currentLocale, t, interpolateSegments } from '@/i18n'
 import { useNotifyStore, type ToastSegment } from '@/stores/notify'
 import { useSystemStore } from '@/stores/system'
 
@@ -70,11 +70,14 @@ const RELEASES_API = 'https://api.github.com/repos/DawnSaint/velo/releases/lates
 /** dev 环境用 Vite proxy 避免 WebView2 跨域/CSP/混合内容拦截 */
 const RELEASES_API_DEV = '/github-api/repos/DawnSaint/velo/releases/latest'
 
-/** 仓库 master 分支 docs/RELEASE_NOTES.md 原始内容 */
-const RELEASE_NOTES_URL = 'https://raw.githubusercontent.com/DawnSaint/velo/master/docs/RELEASE_NOTES.md'
+/** 仓库 master 分支 raw 前缀 */
+const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com/DawnSaint/velo/master'
 
 /** dev 环境用 Vite proxy(raw.githubusercontent.com 也受 CSP 跨域拦截) */
-const RELEASE_NOTES_URL_DEV = '/github-raw/DawnSaint/velo/master/docs/RELEASE_NOTES.md'
+const GITHUB_RAW_BASE_DEV = '/github-raw/DawnSaint/velo/master'
+
+const RELEASE_NOTES_PATH = 'docs/RELEASE_NOTES.md'
+const CHANGELOG_PATH = 'CHANGELOG.md'
 
 interface GithubRelease {
   tag_name: string
@@ -121,15 +124,27 @@ function extractReleaseNotesSection(markdown: string, version: string): string |
   return rest.slice(0, endIdx).trim() || null
 }
 
+/** 去掉 CHANGELOG.md 条目尾部的 GitHub commit / issue 链接（如 ` ([abc1234](https://...))`） */
+function stripChangelogGitLinks(markdown: string): string {
+  return markdown
+    .replace(/[ \t]*,[ \t]*closes[ \t]+\[#\d+\]\(https?:\/\/[^)]+\)(?=[ \t]*$)/gim, '')
+    .replace(/[ \t]+\(\[(?:[0-9a-f]{7,}|#\d+)\]\(https?:\/\/[^)]+\)\)(?=[ \t]*$)/gim, '')
+    .replace(/[ \t]+\(\[#\d+\]\(https?:\/\/[^)]+\)\)(?=[ \t]*$)/gim, '')
+}
+
 /**
- * fetch docs/RELEASE_NOTES.md 并提取目标版本段落。
+ * fetch 更新日志并提取目标版本段落：
+ * - 中文模式拉取 docs/RELEASE_NOTES.md
+ * - 英文模式拉取 CHANGELOG.md 并移除条目尾部的 git link
  * raw 间歇失败时降级 jsdelivr 版本 tag 镜像;都失败(网络 / 解析不到对应版本)
  * 返回 null,调用方降级到 release.body。
  */
-async function fetchReleaseNotes(version: string, timeoutMs: number): Promise<string | null> {
+async function fetchReleaseNotes(version: string, timeoutMs: number, locale: string): Promise<string | null> {
+  const isZh = locale === 'zh-CN'
+  const filePath = isZh ? RELEASE_NOTES_PATH : CHANGELOG_PATH
   const urls = import.meta.env.DEV
-    ? [RELEASE_NOTES_URL_DEV, `/github-jsdelivr/gh/DawnSaint/velo@v${version}/docs/RELEASE_NOTES.md`]
-    : [RELEASE_NOTES_URL, `https://cdn.jsdelivr.net/gh/DawnSaint/velo@v${version}/docs/RELEASE_NOTES.md`]
+    ? [`${GITHUB_RAW_BASE_DEV}/${filePath}`, `/github-jsdelivr/gh/DawnSaint/velo@v${version}/${filePath}`]
+    : [`${GITHUB_RAW_BASE}/${filePath}`, `https://cdn.jsdelivr.net/gh/DawnSaint/velo@v${version}/${filePath}`]
   for (const url of urls) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -137,7 +152,9 @@ async function fetchReleaseNotes(version: string, timeoutMs: number): Promise<st
       const res = await fetch(url, { signal: controller.signal })
       if (!res.ok) continue
       const text = await res.text()
-      return extractReleaseNotesSection(text, version)
+      const section = extractReleaseNotesSection(text, version)
+      if (!section) return null
+      return isZh ? section : stripChangelogGitLinks(section)
     } catch {
       continue
     } finally {
@@ -177,16 +194,20 @@ export function useUpdater() {
       }
       pendingUpdate = update
       const version = update.version.replace(/^v/, '')
-      // 优先从 docs/RELEASE_NOTES.md 提取用户手写的版本日志;
+      const locale = currentLocale.value
+      // 中文模式拉取 docs/RELEASE_NOTES.md，英文模式拉取 CHANGELOG.md（去尾部 git link）；
       // 均失败时再按需请求 GitHub Release API 降级回 release.body,日常无更新时不消耗 API 限额。
-      const notes = await fetchReleaseNotes(version, 15_000)
+      const notes = await fetchReleaseNotes(version, 15_000, locale)
       const release = (!notes || !update.date)
         ? await fetchLatestRelease(15_000).catch(() => null)
         : null
+      const fallbackBody = release?.body
+        ? (locale === 'zh-CN' ? release.body : stripChangelogGitLinks(release.body))
+        : undefined
       status.value = 'available'
       updateInfo.value = {
         version,
-        body: notes ?? release?.body ?? (update.body || undefined),
+        body: notes ?? fallbackBody ?? (update.body || undefined),
         date: update.date ?? release?.published_at,
       }
       // silent(自动链路)时不弹「发现新版本」toast —— autoCheck 会接着后台下载,

@@ -11,49 +11,6 @@
 > - **文件命名**: `docs/research/<feature-name>.md`，一个功能一篇，不设总索引文件
 > - **写什么**: 候选方案对比、第三方依赖评估、与现有架构的结合点、风险点、推荐路线；不写实现步骤（实现后进 architecture docs）
 
-## I18N —— [RESEARCH](./research/i18n.md)
-
-### Phase 0：基础设施搭建与架构红线解耦
-
-- [x] 创建 `src/i18n/` 核心引擎（`index.ts`、`types.ts`、`detect.ts`、`formatters.ts`）与空骨架词条目录。
-- [x] 更新 `.dependency-cruiser.cjs`，增加 `i18n-no-upper` 规则。
-- [x] 重构 `src/stores/export.ts`（L99 / L220）及 `src/stores/document.ts`，**消除对 `'未命名'` 字符串的业务逻辑依赖**。
-- [x] 接入持久化（`persistence.ts` 新增 `editor.locale`、`editor.ts` 桥接、`public/theme-boot.js` 首帧同步 `html[lang]`）。
-- [x] 在 `GeneralGroup.vue` 增加「语言 / Language」设置项，验证中英热切换链路打通。
-- [x] 搭建 `scripts/lint-i18n.mjs`（含 baseline 模式）并接入 `npm run ci`；在 `src/test/setup.ts` 锁定测试默认语言为 `zh-CN`，补齐 `src/i18n/__tests__/`。
-
-### Phase 1：壳层、设置页、侧栏、通用组件与 Stores
-
-- [x] 改造 `settings/registry.ts`、`registerGroups.ts`、`SettingsPage.vue`、`SettingsItem.vue`、`useSettingsSearchIndex.ts` 支持响应式标题与语言热更新索引。
-- [x] 完成 4 个设置分组组件（`GeneralGroup` / `AppearanceGroup` / `EditorGroup` / `SystemGroup`）与 `SettingsSearchBox` / `VeloMultiSelect` 词条提取；将 `src/lib/cjkFormatter/types.ts` 的展示文案移出 `src/lib/`。
-- [x] 完成 `App.vue`、通用 UI 组件（`StatusCapsule`、`TabBar`、`TabContextMenu`、`FileMenuButton`、`WelcomeDialog`、`WindowControls`、`ZoomIndicator`、`QuickCommandPanel`、`WorkspaceSearchPanel`、`DiffView`、`ImagePreviewLightbox`、`ExportPanel`、`PdfPreviewPanel`、`ToastContainer`）。
-- [x] 完成 `Sidebar/` 全部 14 个文件词条提取与相对时间本地化。
-- [x] 完成 Pinia Stores（`document`、`export`、`confirm`、`imagePreview`、`versionHistory`）与 Composables（`useCommandPaletteItems`、`useUpdater`、`useWorkspaceSearch`、`useWorkspaceWatch`、`useStaleEntry`、`useZoom`），改造复合 Toast 为占位符分段插值。
-
-### Phase 2：ProseMirror 与 CodeMirror 编辑器内核
-
-- [x] 在 `transactionMeta.ts` 引入 `LOCALE_CHANGED_META`，在 `EditorInner.vue` 监听 `currentLocale` 派发刷新事务。
-- [x] 改造 `CodeHighlightWidget`、`MermaidDecoration`、`FoldDecoration`、`TocDecoration`、`FrontmatterNodeView`、`MathNodeViews`、`HtmlNodeView`、`imageNodeView`、`imageErrorPlaceholder` 支持语言热更新。
-- [x] 改造 `slashCommands.ts`、`shortcuts/bindings.ts`、`blockDiff.ts`、`imageContextActions.ts`、`mermaidContextActions.ts` 及 5 个编辑器右键菜单组件。
-- [x] 改造共享编辑器组件：`FindReplace.vue`、`TableSizePicker.vue`、`cmMarkdownFold.ts`、`treeDrop.ts`、`SourceModeEditor.vue`。
-
-### Phase 3：导出引擎、跨端（Rust / 壳集成 / NSIS）
-
-- [x] 改造 `src/lib/export/`（`htmlRenderer.ts`、`pdfPreview/*`），将硬编码中文警告与错误转为结构化错误码，由上层翻译展示，保持 `src/lib/` 零上层依赖。
-- [x] 改造 `src-tauri/src/`（`workspace.rs`、`git.rs`、`fonts.rs`）面向用户的返回错误为标准错误码，并在 `src/utils/formatError.ts` 集中翻译。
-- [x] 改造 `src-tauri/src/folder_menu.rs` 与 `linux_menu.rs` 支持按语言写入右键菜单标签，切换语言时自动同步。
-- [x] 改造 `src-tauri/tauri.conf.json` 与 `src-tauri/nsis/installer-hooks.nsh`，新增英文安装器语言与 `LangString` 词条。
-
-### Phase 4：走查、CI 收紧与文档同步
-
-- [x] **全界面英文走查**：在 1280×720 及侧栏最小宽度（200px）下逐页检查截断、换行与按钮溢出（重点：`StatusCapsule`、`SidebarSegmentedNav`、`FindReplace`、`PdfPreviewPanel`、所有右键菜单）。
-- [x] **CI 收紧**：将 `scripts/lint-i18n.mjs` baseline 归零，全量跑通 `npm run ci` 与 `cargo test`。
-- [x] **文档同步（严格遵循 `AGENTS.md`）**：
-  - 更新 `docs/ARCHITECTURE.md`（目录结构增加 `src/i18n/` 及模块路由）；
-  - 更新 `docs/architecture/document-io.md`（补充 `velo-settings.json` 的 `locale` 字段与 `theme-boot.js` 首帧语言缓存）、`docs/architecture/tauri.md`（壳集成与 NSIS 双语说明）、`docs/architecture/export.md`（导出诊断码）、`docs/architecture/testing.md`（测试默认语言锁定约定）；
-- [ ] **发版收口**：发版时将「自研轻量 i18n vs `vue-i18n`」及「ProseMirror Decoration 热更新策略」沉淀为 ADR 写入 `docs/DECISIONS.md`，更新 `docs/RELEASE_NOTES.md`，并按 `AGENTS.md` 规约移除 `docs/research/i18n.md`。
-
-
 ## P3 — 远期方向
 
 
