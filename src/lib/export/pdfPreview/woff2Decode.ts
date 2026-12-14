@@ -21,6 +21,7 @@
 // 本模块只能被懒加载链路 import（fontSubset.ts 是唯一消费方）。
 
 import bindingSource from 'wawoff2/build/decompress_binding.js?raw'
+import { encodeExportDiag } from '../diagnostics'
 
 interface Wawoff2Module {
   calledRun?: boolean
@@ -36,7 +37,7 @@ function loadRuntime(): Promise<Wawoff2Module> {
       // decompress 由 embind 在 runtime 初始化时注册，执行前断言为完整类型
       const em = {} as Wawoff2Module
       const fakeModule = { exports: em }
-      const timer = setTimeout(() => reject(new Error('wawoff2 wasm 初始化超时（15s）')), 15_000)
+      const timer = setTimeout(() => reject(new Error(encodeExportDiag('ERR_PDF_WOFF2_TIMEOUT'))), 15_000)
       const done = () => { clearTimeout(timer); resolve(em) }
       try {
         // binding 是 CJS 风格的 emscripten 产物：NODE 分支引用 require/__dirname，
@@ -72,7 +73,7 @@ function loadRuntime(): Promise<Wawoff2Module> {
 export async function decompressWoff2(woff2: Uint8Array): Promise<Uint8Array> {
   const em = await loadRuntime()
   const result = em.decompress(woff2)
-  if (result === false) throw new Error('ConvertWOFF2ToTTF failed（woff2 损坏？）')
+  if (result === false) throw new Error(encodeExportDiag('ERR_PDF_WOFF2_DECODE'))
   // 输出是 wasm 堆上的视图：立刻拷出，防后续调用覆盖 / 内存增长 detach
   return result.slice()
 }

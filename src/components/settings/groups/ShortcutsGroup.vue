@@ -53,7 +53,7 @@ const visibleDefs = computed(() =>
 function matchesQuery(def: ShortcutDef, rawQuery: string): boolean {
   const q = rawQuery.trim().toLowerCase()
   if (!q) return true
-  if (def.label.toLowerCase().includes(q)) return true
+  if (t(def.labelKey).toLowerCase().includes(q)) return true
   if (def.keywords.some(kw => kw.toLowerCase().includes(q))) return true
   const keys = shortcutsStore.getBindings(def.id)
   if (keys.some(k => formatShortcutLabel(k).toLowerCase().includes(q) || k.toLowerCase().includes(q))) {
@@ -133,7 +133,7 @@ function onRecordKeydown(e: KeyboardEvent) {
       index,
       keySpec,
       conflictActionId: hit.id,
-      conflictLabel: hit.label,
+      conflictLabel: t(hit.labelKey),
     }
     return
   }
@@ -252,12 +252,12 @@ onBeforeUnmount(() => {
     <SettingsSection
       v-for="group in visibleGroups"
       :key="group.category.id"
-      :title="group.category.title"
+      :title="t(group.category.titleKey)"
     >
       <SettingsItem
         v-for="def in group.items"
         :key="def.id"
-        :label="def.label"
+        :label="t(def.labelKey)"
         :keywords="[...def.keywords, '快捷键', 'shortcut']"
         variant="block"
       >
@@ -268,13 +268,13 @@ onBeforeUnmount(() => {
           <div class="flex min-h-[30px] items-center justify-between gap-4">
             <!-- 左侧动作名称 + 已修改复位入口 -->
             <div class="flex min-w-0 items-center gap-2">
-              <span class="velo-setting-label truncate">{{ def.label }}</span>
+              <span class="velo-setting-label truncate">{{ t(def.labelKey) }}</span>
               <button
                 v-if="shortcutsStore.isModified(def.id)"
                 type="button"
                 class="inline-flex size-5 shrink-0 items-center justify-center rounded-md text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-active)]"
                 :title="t('settings.shortcuts.resetDefaultTitle')"
-                :aria-label="t('settings.shortcuts.resetDefaultAria', { label: def.label })"
+                :aria-label="t('settings.shortcuts.resetDefaultAria', { label: t(def.labelKey) })"
                 :data-testid="`shortcut-reset-${def.id}`"
                 @click="onResetAction(def.id)"
               >
@@ -296,7 +296,7 @@ onBeforeUnmount(() => {
                     type="button"
                     class="flex size-6 items-center justify-center rounded-md text-[var(--chrome-text-secondary)] opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 hover:bg-[var(--surface-hover)] hover:text-[var(--chrome-text-active)]"
                     :title="t('settings.shortcuts.addTitle')"
-                    :aria-label="t('settings.shortcuts.addAria', { label: def.label })"
+                    :aria-label="t('settings.shortcuts.addAria', { label: t(def.labelKey) })"
                     :data-testid="`shortcut-add-${def.id}`"
                     @click="startRecording(def.id, -1)"
                   >
@@ -329,7 +329,7 @@ onBeforeUnmount(() => {
                     type="button"
                     class="flex size-7 items-center justify-center rounded-md text-[var(--chrome-text-secondary)] transition-colors hover:bg-[var(--surface-hover)] hover:text-red-500 dark:hover:text-red-400"
                     :title="t('settings.shortcuts.removeTitle')"
-                    :aria-label="t('settings.shortcuts.removeAria', { label: def.label, key: formatShortcutLabel(keySpec) })"
+                    :aria-label="t('settings.shortcuts.removeAria', { label: t(def.labelKey), key: formatShortcutLabel(keySpec) })"
                     :data-testid="`shortcut-delete-${def.id}-${idx}`"
                     @click="onRemoveBinding(def.id, idx)"
                   >

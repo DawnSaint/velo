@@ -388,7 +388,7 @@ describe('htmlRenderer', () => {
       const { html, warnings } = await buildExportHtml(baseOpts('$\\frac{}$'))
       // 失败的 LaTeX 渲染会走 katexHtml 的 try/catch 降级
       expect(html).toMatch(/math-error/)
-      expect(warnings.some(w => w.includes('公式'))).toBe(true)
+      expect(warnings.some(w => w.includes('WARN_INLINE_MATH_FAILED'))).toBe(true)
     })
 
     it('treats unclosed $$ opener with trailing text as plain text', async () => {
@@ -514,7 +514,7 @@ describe('htmlRenderer', () => {
     it('degrades to a file path with a warning when the image cannot be read', async () => {
       vi.mocked(readFile).mockRejectedValue(new Error('ENOENT'))
       const { html, warnings } = await buildExportHtml(opts('![pic](assets/pic.png)'))
-      expect(warnings.some(w => w.includes('图片内嵌失败'))).toBe(true)
+      expect(warnings.some(w => w.includes('WARN_IMAGE_EMBED_FAILED'))).toBe(true)
       // 降级路径:convertFileSrc 在测试里恒等,src 为算出的绝对路径
       expect(html).toContain('/docs/assets/pic.png')
     })
@@ -530,7 +530,7 @@ describe('htmlRenderer', () => {
       const { html, warnings } = await buildExportHtml(
         opts('```mermaid\ngraph TD; A-->B;\n```'),
       )
-      expect(warnings.some(w => w.includes('光栅化'))).toBe(true)
+      expect(warnings.some(w => w.includes('WARN_MERMAID_RASTER_FALLBACK'))).toBe(true)
       // 降级回内联 SVG
       expect(html).toContain('<svg')
     }, 20000)

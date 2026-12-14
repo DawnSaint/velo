@@ -9,6 +9,7 @@
 // 正缩放 `q sx 0 0 sy x y cm ... Q`，不需要负 d —— 负 d 会把文字整体镜像，
 // 这是 SVG→PDF 最容易踩的坑。
 
+import { encodeExportDiag } from '../diagnostics'
 import { FONT_RES, colorToRgb, encodeGidsHex, encodeMixed, measureMixed, type Tokens } from './tokens'
 
 export interface SvgToPdfResult {
@@ -239,7 +240,7 @@ export function svgToPdf(svgSource: string, tokens: Tokens): SvgToPdfResult {
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
   const root = doc.documentElement
   if (!root || root.nodeName === 'parsererror') {
-    return { pdf: '', width: 0, height: 0, warnings: ['SVG 解析失败'] }
+    return { pdf: '', width: 0, height: 0, warnings: [encodeExportDiag('WARN_PDF_SVG_PARSE_FAILED')] }
   }
   const vb = (root.getAttribute('viewBox') ?? '').trim().split(/[\s,]+/).map(Number)
   const hasViewBox = vb.length === 4 && vb.every(n => Number.isFinite(n))
@@ -320,7 +321,7 @@ export function svgToPdf(svgSource: string, tokens: Tokens): SvgToPdfResult {
         }
       }
     } else if (!['svg', 'g', 'tspan', 'defs', 'title', 'desc'].includes(tag)) {
-      warnings.push(`SVG 元素未适配: ${tag}`)
+      warnings.push(encodeExportDiag('WARN_PDF_SVG_UNSUPPORTED_ELEMENT', { tag }))
     }
 
     if (tag !== 'text' && tag !== 'path' && tag !== 'rect') {

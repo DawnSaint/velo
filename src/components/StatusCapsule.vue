@@ -122,7 +122,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="statsOpen"
-      class="absolute top-full right-0 z-30 mt-1.5 w-56 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] p-3 text-left shadow-[var(--shadow-popover)]"
+      class="absolute top-full right-0 z-30 mt-1.5 min-w-56 w-max rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] p-3 text-left shadow-[var(--shadow-popover)]"
       role="dialog"
       :aria-label="t('shell.statusCapsule.statsTitle')"
     >
@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
     <button
       v-if="dirty && !autoSaveEnabled"
       type="button"
-      class="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-amber-600 transition-colors hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50 dark:text-amber-400"
+      class="inline-flex items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-0.5 text-amber-600 transition-colors hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/50 dark:text-amber-400"
       :title="t('shell.statusCapsule.unsavedDiffTitle')"
       :aria-label="t('shell.statusCapsule.unsavedDiffAria')"
       @click="emit('open-unsaved-diff')"
@@ -216,7 +216,7 @@ onBeforeUnmount(() => {
 
     <div
       v-if="statsOpen"
-      class="absolute right-0 bottom-9 z-30 w-56 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] p-3 text-left shadow-[var(--shadow-popover)]"
+      class="absolute right-0 bottom-9 z-30 min-w-56 w-max rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] p-3 text-left shadow-[var(--shadow-popover)]"
       role="dialog"
       :aria-label="t('shell.statusCapsule.statsTitle')"
     >
@@ -260,6 +260,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 0.25rem;
+  white-space: nowrap;
   border-radius: 9999px;
   padding: 0.125rem 0.25rem;
   transition: background-color 120ms ease, color 120ms ease;

@@ -13,4 +13,18 @@ export default {
   listSeparator: '、',
   desktopOnly: '此功能仅在桌面端可用',
   unknownError: '未知错误',
+  errors: {
+    ERR_WORKSPACE_NOT_FOUND: '工作区根不存在或不是目录：{detail}',
+    ERR_WORKSPACE_SCAN_FAILED: '扫描任务失败：{detail}',
+    ERR_INVALID_REGEX: '正则表达式无效：{detail}',
+    ERR_WORKSPACE_SEARCH_FAILED: '搜索任务失败：{detail}',
+    ERR_WORKSPACE_REPLACE_FAILED: '替换任务失败：{detail}',
+    ERR_GIT_EXEC_FAILED: 'git 执行失败：{detail}',
+    ERR_GIT_BARE_REPO: 'bare 仓库无工作目录',
+    ERR_GIT_INVALID_HASH: '无效的提交哈希：{detail}',
+    ERR_GIT_PATH_NOT_FOUND: '路径不存在：{detail}',
+    ERR_GIT_UNAVAILABLE: 'git 不可用',
+    ERR_FONT_SUBSET_TASK: '系统字体子集化线程异常：{detail}',
+    ERR_FONT_FALLBACK_TASK: '系统兜底字体查找线程异常：{detail}',
+  },
 } as const

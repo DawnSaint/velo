@@ -12,7 +12,7 @@ import { useDocumentStore } from '@/stores/document'
 import { useNotifyStore } from '@/stores/notify'
 import { renderMarkdown } from '@/lib/renderMarkdown'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const appVersion = ref('')
 
 const tauri = isTauri()
@@ -43,7 +43,7 @@ async function refreshShellState() {
 
 async function toggleFolderMenu() {
   try {
-    await invoke('set_shell_integration', { kind: 'folder', enabled: folderMenuOn.value })
+    await invoke('set_shell_integration', { kind: 'folder', enabled: folderMenuOn.value, locale: locale.value })
   } catch (e) {
     console.warn('[settings] 切换文件夹菜单失败', e)
   }
@@ -51,7 +51,7 @@ async function toggleFolderMenu() {
 
 async function toggleMdMenu() {
   try {
-    await invoke('set_shell_integration', { kind: 'md', enabled: mdMenuOn.value })
+    await invoke('set_shell_integration', { kind: 'md', enabled: mdMenuOn.value, locale: locale.value })
   } catch (e) {
     console.warn('[settings] 切换 .md 菜单失败', e)
   }

@@ -41,7 +41,6 @@
     ],
     "targets": [
       "deb",
-      "appimage",
       "app",
       "dmg",
       "nsis"
@@ -53,7 +52,8 @@
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
         "languages": [
-          "SimpChinese"
+          "SimpChinese",
+          "English"
         ],
         "template": "nsis/installer.nsi",
         "installerHooks": "nsis/installer-hooks.nsh"

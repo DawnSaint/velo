@@ -8,6 +8,27 @@ Var VeloChkMdMenu
 Var VeloOptFolderMenu
 Var VeloOptMdMenu
 
+; -- Localized strings (inserted after MUI_LANGUAGE in installer.nsi) --
+!define VELO_HAS_LANG_STRINGS
+!macro VELO_LANG_STRINGS
+  LangString VELO_TASKS_TITLE ${LANG_SIMPCHINESE} "其他任务"
+  LangString VELO_TASKS_TITLE ${LANG_ENGLISH} "Additional Tasks"
+  LangString VELO_TASKS_SUBTITLE ${LANG_SIMPCHINESE} "选择要执行的附加任务"
+  LangString VELO_TASKS_SUBTITLE ${LANG_ENGLISH} "Select additional tasks to perform"
+  LangString VELO_CHK_FOLDER_MENU ${LANG_SIMPCHINESE} '添加"在 Velo 中打开"到文件夹右键菜单'
+  LangString VELO_CHK_FOLDER_MENU ${LANG_ENGLISH} 'Add "Open in Velo" to folder context menu'
+  LangString VELO_CHK_MD_MENU ${LANG_SIMPCHINESE} '添加"在 Velo 中打开"到 Markdown 文件右键菜单'
+  LangString VELO_CHK_MD_MENU ${LANG_ENGLISH} 'Add "Open in Velo" to Markdown file context menu'
+  LangString VELO_OPEN_MENU_LABEL ${LANG_SIMPCHINESE} "在 Velo 中打开"
+  LangString VELO_OPEN_MENU_LABEL ${LANG_ENGLISH} "Open in Velo"
+  LangString VELO_MD_DESC ${LANG_SIMPCHINESE} "Markdown 文档"
+  LangString VELO_MD_DESC ${LANG_ENGLISH} "Markdown Document"
+  LangString VELO_APP_DESC ${LANG_SIMPCHINESE} "Markdown 编辑器"
+  LangString VELO_APP_DESC ${LANG_ENGLISH} "Markdown Editor"
+  LangString VELO_MENU_LOCALE ${LANG_SIMPCHINESE} "zh-CN"
+  LangString VELO_MENU_LOCALE ${LANG_ENGLISH} "en-US"
+!macroend
+
 ; -- Additional Tasks --
 
 Function PageTasks
@@ -21,11 +42,11 @@ Function PageTasks
   ${If} $0 == error
     Abort
   ${EndIf}
-  !insertmacro MUI_HEADER_TEXT "其他任务" "选择要执行的附加任务"
-  ${NSD_CreateCheckbox} 0 10u 100% 12u '添加"在 Velo 中打开"到文件夹右键菜单'
+  !insertmacro MUI_HEADER_TEXT "$(VELO_TASKS_TITLE)" "$(VELO_TASKS_SUBTITLE)"
+  ${NSD_CreateCheckbox} 0 10u 100% 12u "$(VELO_CHK_FOLDER_MENU)"
   Pop $VeloChkMenu
   ${NSD_SetState} $VeloChkMenu ${BST_CHECKED}
-  ${NSD_CreateCheckbox} 0 30u 100% 12u '添加"在 Velo 中打开"到 Markdown 文件右键菜单'
+  ${NSD_CreateCheckbox} 0 30u 100% 12u "$(VELO_CHK_MD_MENU)"
   Pop $VeloChkMdMenu
   ${NSD_SetState} $VeloChkMdMenu ${BST_CHECKED}
   nsDialogs::Show
@@ -50,7 +71,7 @@ FunctionEnd
 
 ; 注册一个 md 扩展名的 SystemFileAssociations 右键 verb(含 Icon + command)。
 !macro VELO_MD_VERB EXTOUT
-  WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\${EXTOUT}\shell\OpenInVelo" "" "在 Velo 中打开"
+  WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\${EXTOUT}\shell\OpenInVelo" "" "$(VELO_OPEN_MENU_LABEL)"
   WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\${EXTOUT}\shell\OpenInVelo" "Icon" "${VeloMdVerbIcon}"
   WriteRegStr SHCTX "Software\Classes\SystemFileAssociations\${EXTOUT}\shell\OpenInVelo\command" "" "${VeloMdVerbCmd}"
 !macroend
@@ -72,17 +93,17 @@ FunctionEnd
     StrCpy $VeloOptMdMenu 1
   ${EndIf}
 
-  WriteRegStr SHCTX "Software\Classes\Velo.md" "" "Markdown 文档"
+  WriteRegStr SHCTX "Software\Classes\Velo.md" "" "$(VELO_MD_DESC)"
   WriteRegStr SHCTX "Software\Classes\Velo.md\DefaultIcon" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\",0"
   WriteRegStr SHCTX "Software\Classes\Velo.md\shell" "" "open"
-  WriteRegStr SHCTX "Software\Classes\Velo.md\shell\open" "" "Open with Velo"
+  WriteRegStr SHCTX "Software\Classes\Velo.md\shell\open" "" "$(VELO_OPEN_MENU_LABEL)"
   WriteRegStr SHCTX "Software\Classes\Velo.md\shell\open\command" "" "$\"$INSTDIR\${MAINBINARYNAME}.exe$\" $\"%1$\""
 
   ; 注册 RegisteredApplications + Capabilities —— 让 Velo 出现在 Windows
   ; "设置 > 默认应用" 列表中。始终注册,与用户是否勾选设为默认无关。
   WriteRegStr SHCTX "Software\RegisteredApplications" "Velo" "Software\Velo\Capabilities"
   WriteRegStr SHCTX "Software\Velo\Capabilities" "ApplicationName" "Velo"
-  WriteRegStr SHCTX "Software\Velo\Capabilities" "ApplicationDescription" "Markdown 编辑器"
+  WriteRegStr SHCTX "Software\Velo\Capabilities" "ApplicationDescription" "$(VELO_APP_DESC)"
   ; Capabilities\FileAssociations:把全部 Markdown 扩展名都指向 ProgID Velo.md,
   ; 让 Velo 出现在 Windows "设置 > 默认应用" 列表中、所有 md 类文件都认。
   ; (VELO_CAP_EXT 宏 + VeloMdProgId 等在文件顶层定义)
@@ -96,7 +117,7 @@ FunctionEnd
   !insertmacro VELO_CAP_EXT ".mdtext"
 
   ${If} $VeloOptFolderMenu == 1
-    WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenInVelo" "" "在 Velo 中打开"
+    WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenInVelo" "" "$(VELO_OPEN_MENU_LABEL)"
     WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenInVelo" "Icon" "${VeloMdVerbIcon}"
     WriteRegStr SHCTX "Software\Classes\Directory\shell\OpenInVelo\command" "" "${VeloMdVerbCmd}"
   ${EndIf}
@@ -116,6 +137,7 @@ FunctionEnd
 
   WriteRegStr HKCU "Software\com.velo.editor\ShellIntegration" "FolderMenu" "$VeloOptFolderMenu"
   WriteRegStr HKCU "Software\com.velo.editor\ShellIntegration" "MdMenu" "$VeloOptMdMenu"
+  WriteRegStr HKCU "Software\com.velo.editor\ShellIntegration" "MenuLocale" "$(VELO_MENU_LOCALE)"
 
 !macroend
 ; -- PREUNINSTALL --

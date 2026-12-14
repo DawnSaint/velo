@@ -37,22 +37,21 @@
 - [x] 改造 `slashCommands.ts`、`shortcuts/bindings.ts`、`blockDiff.ts`、`imageContextActions.ts`、`mermaidContextActions.ts` 及 5 个编辑器右键菜单组件。
 - [x] 改造共享编辑器组件：`FindReplace.vue`、`TableSizePicker.vue`、`cmMarkdownFold.ts`、`treeDrop.ts`、`SourceModeEditor.vue`。
 
-### Phase 3：导出引擎、跨端（Rust / 壳集成 / NSIS）与示例文档
+### Phase 3：导出引擎、跨端（Rust / 壳集成 / NSIS）
 
-- [ ] 改造 `src/lib/export/`（`htmlRenderer.ts`、`pdfPreview/*`），将硬编码中文警告与错误转为结构化错误码，由上层翻译展示，保持 `src/lib/` 零上层依赖。
-- [ ] 改造 `src-tauri/src/`（`workspace.rs`、`git.rs`、`fonts.rs`）面向用户的返回错误为标准错误码，并在 `src/utils/formatError.ts` 集中翻译。
-- [ ] 改造 `src-tauri/src/folder_menu.rs` 与 `linux_menu.rs` 支持按语言写入右键菜单标签，切换语言时自动同步。
-- [ ] 改造 `src-tauri/tauri.conf.json` 与 `src-tauri/nsis/installer-hooks.nsh`，新增英文安装器语言与 `LangString` 词条。
-- [ ] 拆分 `src/assets/sample.md` 为 `sample.zh-CN.md` 与 `sample.en-US.md` 并按当前语言按需加载。
+- [x] 改造 `src/lib/export/`（`htmlRenderer.ts`、`pdfPreview/*`），将硬编码中文警告与错误转为结构化错误码，由上层翻译展示，保持 `src/lib/` 零上层依赖。
+- [x] 改造 `src-tauri/src/`（`workspace.rs`、`git.rs`、`fonts.rs`）面向用户的返回错误为标准错误码，并在 `src/utils/formatError.ts` 集中翻译。
+- [x] 改造 `src-tauri/src/folder_menu.rs` 与 `linux_menu.rs` 支持按语言写入右键菜单标签，切换语言时自动同步。
+- [x] 改造 `src-tauri/tauri.conf.json` 与 `src-tauri/nsis/installer-hooks.nsh`，新增英文安装器语言与 `LangString` 词条。
 
 ### Phase 4：走查、CI 收紧与文档同步
 
-- [ ] **全界面英文走查**：在 1280×720 及侧栏最小宽度（200px）下逐页检查截断、换行与按钮溢出（重点：`StatusCapsule`、`SidebarSegmentedNav`、`FindReplace`、`PdfPreviewPanel`、所有右键菜单）。
-- [ ] **CI 收紧**：将 `scripts/lint-i18n.mjs` baseline 归零，全量跑通 `npm run ci` 与 `cargo test`。
-- [ ] **文档同步（严格遵循 `AGENTS.md`）**：
-- 更新 `docs/ARCHITECTURE.md`（目录结构增加 `src/i18n/` 及模块路由）；
-- 更新 `docs/architecture/document-io.md`（补充 `velo-settings.json` 的 `locale` 字段与 `theme-boot.js` 首帧语言缓存）、`docs/architecture/tauri.md`（壳集成与 NSIS 双语说明）、`docs/architecture/testing.md`（测试默认语言锁定约定）；
-- 发版时将「自研轻量 i18n vs `vue-i18n`」及「ProseMirror Decoration 热更新策略」沉淀为 ADR 写入 `docs/DECISIONS.md`，更新 `docs/RELEASE_NOTES.md`，并按 `AGENTS.md` 规约移除调研文档。
+- [x] **全界面英文走查**：在 1280×720 及侧栏最小宽度（200px）下逐页检查截断、换行与按钮溢出（重点：`StatusCapsule`、`SidebarSegmentedNav`、`FindReplace`、`PdfPreviewPanel`、所有右键菜单）。
+- [x] **CI 收紧**：将 `scripts/lint-i18n.mjs` baseline 归零，全量跑通 `npm run ci` 与 `cargo test`。
+- [x] **文档同步（严格遵循 `AGENTS.md`）**：
+  - 更新 `docs/ARCHITECTURE.md`（目录结构增加 `src/i18n/` 及模块路由）；
+  - 更新 `docs/architecture/document-io.md`（补充 `velo-settings.json` 的 `locale` 字段与 `theme-boot.js` 首帧语言缓存）、`docs/architecture/tauri.md`（壳集成与 NSIS 双语说明）、`docs/architecture/export.md`（导出诊断码）、`docs/architecture/testing.md`（测试默认语言锁定约定）；
+- [ ] **发版收口**：发版时将「自研轻量 i18n vs `vue-i18n`」及「ProseMirror Decoration 热更新策略」沉淀为 ADR 写入 `docs/DECISIONS.md`，更新 `docs/RELEASE_NOTES.md`，并按 `AGENTS.md` 规约移除 `docs/research/i18n.md`。
 
 
 ## P3 — 远期方向

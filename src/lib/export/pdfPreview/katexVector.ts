@@ -16,6 +16,7 @@
 import type { FormulaContent, FontRole, PdfColor } from './types'
 import { fontSet } from './tokens'
 import { buildKatexFontSet, type SubsetFont } from './fontSubset'
+import { encodeExportDiag } from '../diagnostics'
 
 /** 测量放大倍率：探针字号 = bodyPt × 该值 */
 const KATEX_PROBE_SCALE = 10
@@ -576,7 +577,7 @@ export async function finalizeFormulaVector(items: MeasuredFormula[]): Promise<F
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
     for (const item of items) failed.add(item.id)
-    return { contents, fonts: [], failed, warnings: [`公式矢量字体子集化失败，已回退位图: ${msg}`] }
+    return { contents, fonts: [], failed, warnings: [encodeExportDiag('WARN_PDF_MATH_FONT_SUBSET_FAILED', { error: msg })] }
   }
 
   const bodyFonts = fontSet()
@@ -616,12 +617,18 @@ export async function finalizeFormulaVector(items: MeasuredFormula[]): Promise<F
     }
     if (missing.length) {
       failed.add(item.id)
-      warnings.push(`公式矢量缺字，已回退位图（${missing.slice(0, 6).join(' ')}）: ${item.tex.slice(0, 40)}`)
+      warnings.push(encodeExportDiag('WARN_PDF_MATH_MISSING_GLYPHS', {
+        missing: missing.slice(0, 6).join(' '),
+        tex: item.tex.slice(0, 40),
+      }))
       continue
     }
     if (item.ops.unsupported.length) {
       failed.add(item.id)
-      warnings.push(`公式含未适配形状，已回退位图（${[...new Set(item.ops.unsupported)].slice(0, 4).join(' ')}）: ${item.tex.slice(0, 40)}`)
+      warnings.push(encodeExportDiag('WARN_PDF_MATH_UNSUPPORTED_SHAPES', {
+        shapes: [...new Set(item.ops.unsupported)].slice(0, 4).join(' '),
+        tex: item.tex.slice(0, 40),
+      }))
       continue
     }
     contents.set(item.id, {

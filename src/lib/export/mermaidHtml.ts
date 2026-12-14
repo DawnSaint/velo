@@ -13,6 +13,8 @@
 // idPrefix 唯一性:用 module-local counter 自增,保证一次导出多 mermaid 块
 // 不共享 SVG 内部 id(pele 用 idPrefix 前缀无障碍 title/description 等 id)。
 
+import { encodeExportDiag } from './diagnostics'
+
 export interface MermaidRenderResult {
   svg: string
   error: string | null
@@ -51,10 +53,10 @@ export async function renderMermaidSvg(
     // PeleError(unsupported-diagram / syntax / semantic / limit)→ 用户可读
     // message;其他异常也降级为 error,不向上抛(导出流程不能被单块中断)。
     if (e instanceof pele.PeleError) {
-      const msg = e.message || 'mermaid 渲染失败'
+      const msg = e.message || encodeExportDiag('ERR_EXPORT_MERMAID_RENDER')
       return { svg: '', error: msg }
     }
-    const msg = (e instanceof Error ? e.message : String(e)) || 'mermaid 渲染失败'
+    const msg = (e instanceof Error ? e.message : String(e)) || encodeExportDiag('ERR_EXPORT_MERMAID_RENDER')
     return { svg: '', error: msg }
   }
 }

@@ -77,7 +77,7 @@ fn run_git(dir: &str, args: &[&str]) -> Result<String, String> {
         .arg(dir)
         .args(args)
         .output()
-        .map_err(|e| format!("git 执行失败: {e}"))?;
+        .map_err(|e| format!("ERR_GIT_EXEC_FAILED: {e}"))?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -170,7 +170,7 @@ fn open_repo(file_path: &str) -> Result<(git2::Repository, String), String> {
     let repo = git2::Repository::discover(parent).map_err(|e| format!("git2 discover: {e}"))?;
     let workdir = repo
         .workdir()
-        .ok_or_else(|| "bare 仓库无 workdir".to_string())?;
+        .ok_or_else(|| "ERR_GIT_BARE_REPO".to_string())?;
     let mut root = workdir.to_string_lossy().to_string();
     while root.ends_with('/') || root.ends_with('\\') {
         root.pop();
@@ -265,12 +265,12 @@ fn file_history_git2(file_path: &str) -> Result<Vec<GitCommitEntry>, String> {
 fn show_file_git2(repo_root: &str, commit_hash: &str, file_path: &str) -> Result<String, String> {
     let repo = git2::Repository::open(repo_root).map_err(|e| format!("git2 open: {e}"))?;
     let rel = rel_to_workdir(repo_root, file_path);
-    let oid = git2::Oid::from_str(commit_hash).map_err(|e| format!("无效 hash: {e}"))?;
+    let oid = git2::Oid::from_str(commit_hash).map_err(|e| format!("ERR_GIT_INVALID_HASH: {e}"))?;
     let commit = repo.find_commit(oid).map_err(|e| format!("find_commit: {e}"))?;
     let tree = commit.tree().map_err(|e| format!("tree: {e}"))?;
     let entry = tree
         .get_path(Path::new(&rel))
-        .map_err(|e| format!("路径不存在: {e}"))?;
+        .map_err(|e| format!("ERR_GIT_PATH_NOT_FOUND: {e}"))?;
     let blob = repo.find_blob(entry.id()).map_err(|e| format!("blob: {e}"))?;
     // 与 CLI `git show` 的 stdout 一致：按 UTF-8 损失转换（二进制内容罕见）
     Ok(String::from_utf8_lossy(blob.content()).to_string())
@@ -398,7 +398,7 @@ pub async fn git_show_file(
     }
     // 降级：CLI
     if !git_available() {
-        return Err("git 不可用".to_string());
+        return Err("ERR_GIT_UNAVAILABLE".to_string());
     }
     let rel_path = relative_to_repo(&repo_root, &file_path);
     let treeish = format!("{commit_hash}:{rel_path}");

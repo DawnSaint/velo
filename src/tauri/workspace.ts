@@ -29,9 +29,9 @@ export interface WorkspaceFileEntry {
  * 非 Tauri 环境 / command 失败时 throw,调用方自行降级。
  */
 export async function scanWorkspaceFiles(root: string): Promise<WorkspaceFileEntry[]> {
-  if (!tauriOnly()) throw new Error('scan_workspace_files 需要 Tauri 运行时')
+  if (!tauriOnly()) throw new Error('scan_workspace_files requires Tauri runtime')
   const raw = await invoke<WorkspaceFileEntryRaw[]>('scan_workspace_files', { root })
-  if (!Array.isArray(raw)) throw new Error('scan_workspace_files 返回结构异常')
+  if (!Array.isArray(raw)) throw new Error('scan_workspace_files returned invalid payload')
   return raw.map(e => ({ fullPath: e.full_path, name: e.name, relPath: e.rel_path }))
 }
 
@@ -133,7 +133,7 @@ export async function searchWorkspaceRust(params: {
   searchId: number
   onEvent: (event: SearchEvent) => void
 }): Promise<void> {
-  if (!tauriOnly()) throw new Error('search_workspace 需要 Tauri 运行时')
+  if (!tauriOnly()) throw new Error('search_workspace requires Tauri runtime')
   const channel = new Channel<SearchEventRaw>()
   channel.onmessage = raw => params.onEvent(normalizeSearchEvent(raw))
   await invoke('search_workspace', {
@@ -180,6 +180,6 @@ export async function replaceWorkspaceRust(
   plan: ReplacePlanRaw,
   dirtyPaths: string[],
 ): Promise<ReplaceOutcomeRaw> {
-  if (!tauriOnly()) throw new Error('replace_workspace 需要 Tauri 运行时')
+  if (!tauriOnly()) throw new Error('replace_workspace requires Tauri runtime')
   return invoke<ReplaceOutcomeRaw>('replace_workspace', { paths, plan, dirtyPaths })
 }

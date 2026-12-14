@@ -13,4 +13,18 @@ export default {
   listSeparator: ', ',
   desktopOnly: 'This feature is only available in the desktop app',
   unknownError: 'Unknown error',
+  errors: {
+    ERR_WORKSPACE_NOT_FOUND: 'Workspace root does not exist or is not a directory: {detail}',
+    ERR_WORKSPACE_SCAN_FAILED: 'Workspace scan task failed: {detail}',
+    ERR_INVALID_REGEX: 'Invalid regular expression: {detail}',
+    ERR_WORKSPACE_SEARCH_FAILED: 'Workspace search task failed: {detail}',
+    ERR_WORKSPACE_REPLACE_FAILED: 'Workspace replace task failed: {detail}',
+    ERR_GIT_EXEC_FAILED: 'Failed to execute git: {detail}',
+    ERR_GIT_BARE_REPO: 'Bare repository has no working directory',
+    ERR_GIT_INVALID_HASH: 'Invalid commit hash: {detail}',
+    ERR_GIT_PATH_NOT_FOUND: 'Path not found: {detail}',
+    ERR_GIT_UNAVAILABLE: 'git is unavailable',
+    ERR_FONT_SUBSET_TASK: 'System font subsetting task failed: {detail}',
+    ERR_FONT_FALLBACK_TASK: 'System fallback font lookup failed: {detail}',
+  },
 } as const

@@ -398,7 +398,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
         </button>
       </div>
       <span
-        class="min-w-14 px-1 text-center text-xs tabular-nums"
+        class="min-w-14 shrink-0 whitespace-nowrap px-1 text-center text-xs tabular-nums"
         :class="(matches.length === 0 && query && !hasError) || hasError ? 'text-red-400' : 'text-gray-400'"
       >
         {{ matchCountText }}
@@ -474,7 +474,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
       <button
         type="button"
         :disabled="matches.length === 0"
-        class="shrink-0 rounded px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-30 dark:text-gray-300"
+        class="shrink-0 whitespace-nowrap rounded px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-30 dark:text-gray-300"
         :title="t('editor.findReplace.replaceCurrentTitle')"
         @click="replaceCurrent"
       >
@@ -483,7 +483,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
       <button
         type="button"
         :disabled="matches.length === 0"
-        class="shrink-0 rounded px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-30 dark:text-gray-300"
+        class="shrink-0 whitespace-nowrap rounded px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-30 dark:text-gray-300"
         :title="t('editor.findReplace.replaceAllTitle')"
         @click="replaceAll"
       >

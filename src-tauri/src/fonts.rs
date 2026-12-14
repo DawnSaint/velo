@@ -581,7 +581,7 @@ pub async fn resolve_and_subset_system_font(
         None
     })
     .await
-    .map_err(|e| format!("系统字体子集化线程异常: {e}"))
+    .map_err(|e| format!("ERR_FONT_SUBSET_TASK: {e}"))
 }
 
 /// 为主字体栈均未覆盖的剩余字符（及多码点 emoji 序列）查找系统兜底字体并子集化。
@@ -705,7 +705,7 @@ pub async fn fallback_subset_system_fonts(
         out
     })
     .await
-    .map_err(|e| format!("系统兜底字体查找线程异常: {e}"))
+    .map_err(|e| format!("ERR_FONT_FALLBACK_TASK: {e}"))
 }
 
 #[cfg(test)]

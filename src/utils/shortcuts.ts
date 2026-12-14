@@ -5,6 +5,7 @@
 // 持久化到 velo-settings.json。
 
 import { isMacOS } from './platform'
+import type { MessageKey } from '@/i18n'
 
 type ShortcutCategory = 'navigation' | 'file' | 'view' | 'text' | 'block' | 'table'
 
@@ -12,23 +13,23 @@ type ShortcutScope = 'global' | 'editor'
 
 export interface ShortcutCategoryMeta {
   id: ShortcutCategory
-  title: string
+  titleKey: MessageKey
 }
 
 export const SHORTCUT_CATEGORIES: readonly ShortcutCategoryMeta[] = [
-  { id: 'navigation', title: '导航与搜索' },
-  { id: 'file', title: '文件与窗口' },
-  { id: 'view', title: '视图与模式' },
-  { id: 'text', title: '文本格式' },
-  { id: 'block', title: '块级与标题' },
-  { id: 'table', title: '表格操作' },
+  { id: 'navigation', titleKey: 'settings.shortcuts.categories.navigation' },
+  { id: 'file', titleKey: 'settings.shortcuts.categories.file' },
+  { id: 'view', titleKey: 'settings.shortcuts.categories.view' },
+  { id: 'text', titleKey: 'settings.shortcuts.categories.text' },
+  { id: 'block', titleKey: 'settings.shortcuts.categories.block' },
+  { id: 'table', titleKey: 'settings.shortcuts.categories.table' },
 ] as const
 
 export interface ShortcutDef {
   /** 稳定动作 id，同时作为 velo-settings.json 持久化覆盖的键 */
   id: string
-  /** 设置页显示的动作名称 */
-  label: string
+  /** 设置页显示的动作名称 i18n key */
+  labelKey: MessageKey
   /** 所属分组 */
   category: ShortcutCategory
   /** 作用域：global = 窗口级捕获；editor = 编辑器聚焦时生效 */
@@ -45,7 +46,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   // ---- 导航与搜索 ----
   {
     id: 'workspace.quickOpen',
-    label: '快速打开文件',
+    labelKey: 'settings.shortcuts.actions.quickOpen',
     category: 'navigation',
     scope: 'global',
     defaultKeys: ['Mod-p'],
@@ -53,7 +54,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'app.commandPalette',
-    label: '打开命令面板',
+    labelKey: 'settings.shortcuts.actions.commandPalette',
     category: 'navigation',
     scope: 'global',
     defaultKeys: ['Mod-Shift-p'],
@@ -61,7 +62,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'edit.find',
-    label: '查找',
+    labelKey: 'settings.shortcuts.actions.find',
     category: 'navigation',
     scope: 'global',
     defaultKeys: ['Mod-f'],
@@ -69,7 +70,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'edit.replace',
-    label: '替换',
+    labelKey: 'settings.shortcuts.actions.replace',
     category: 'navigation',
     scope: 'global',
     defaultKeys: ['Mod-h'],
@@ -77,7 +78,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'workspace.search',
-    label: '搜索工作区',
+    labelKey: 'settings.shortcuts.actions.workspaceSearch',
     category: 'navigation',
     scope: 'global',
     defaultKeys: ['Mod-Shift-f'],
@@ -85,7 +86,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'workspace.replace',
-    label: '替换工作区',
+    labelKey: 'settings.shortcuts.actions.workspaceReplace',
     category: 'navigation',
     scope: 'global',
     defaultKeys: ['Mod-Shift-h'],
@@ -95,7 +96,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   // ---- 文件与窗口 ----
   {
     id: 'file.new',
-    label: '新建文件',
+    labelKey: 'settings.shortcuts.actions.fileNew',
     category: 'file',
     scope: 'global',
     defaultKeys: ['Mod-n'],
@@ -103,7 +104,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'window.new',
-    label: '新窗口',
+    labelKey: 'settings.shortcuts.actions.windowNew',
     category: 'file',
     scope: 'global',
     defaultKeys: ['Mod-Shift-n'],
@@ -112,7 +113,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'file.open',
-    label: '打开文件',
+    labelKey: 'settings.shortcuts.actions.fileOpen',
     category: 'file',
     scope: 'global',
     defaultKeys: ['Mod-o'],
@@ -120,7 +121,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'file.save',
-    label: '保存',
+    labelKey: 'settings.shortcuts.actions.fileSave',
     category: 'file',
     scope: 'global',
     defaultKeys: ['Mod-s'],
@@ -128,7 +129,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'file.saveAs',
-    label: '另存为',
+    labelKey: 'settings.shortcuts.actions.fileSaveAs',
     category: 'file',
     scope: 'global',
     defaultKeys: ['Mod-Shift-s'],
@@ -136,7 +137,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'file.export',
-    label: '导出',
+    labelKey: 'settings.shortcuts.actions.fileExport',
     category: 'file',
     scope: 'global',
     defaultKeys: ['Mod-Shift-e'],
@@ -144,7 +145,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'settings.open',
-    label: '打开设置',
+    labelKey: 'settings.shortcuts.actions.settingsOpen',
     category: 'file',
     scope: 'global',
     defaultKeys: ['Mod-,'],
@@ -154,7 +155,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   // ---- 视图与模式 ----
   {
     id: 'editor.toggleSource',
-    label: '切换源码模式',
+    labelKey: 'settings.shortcuts.actions.toggleSource',
     category: 'view',
     scope: 'global',
     defaultKeys: ['Mod-`'],
@@ -162,7 +163,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'editor.readMode',
-    label: '阅读模式',
+    labelKey: 'settings.shortcuts.actions.readMode',
     category: 'view',
     scope: 'global',
     defaultKeys: ['Mod-Shift-r'],
@@ -170,7 +171,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'editor.focusMode',
-    label: '专注模式',
+    labelKey: 'settings.shortcuts.actions.focusMode',
     category: 'view',
     scope: 'global',
     defaultKeys: ['F8'],
@@ -178,7 +179,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'editor.typewriterMode',
-    label: '打字机模式',
+    labelKey: 'settings.shortcuts.actions.typewriterMode',
     category: 'view',
     scope: 'global',
     defaultKeys: ['F9'],
@@ -186,7 +187,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'window.fullscreen',
-    label: '全屏模式',
+    labelKey: 'settings.shortcuts.actions.fullscreen',
     category: 'view',
     scope: 'global',
     defaultKeys: ['F11'],
@@ -195,7 +196,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'view.zoomIn',
-    label: '放大视图',
+    labelKey: 'settings.shortcuts.actions.zoomIn',
     category: 'view',
     scope: 'global',
     defaultKeys: ['Mod-Shift-='],
@@ -203,7 +204,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'view.zoomOut',
-    label: '缩小视图',
+    labelKey: 'settings.shortcuts.actions.zoomOut',
     category: 'view',
     scope: 'global',
     defaultKeys: ['Mod-Shift--'],
@@ -211,7 +212,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'view.zoomReset',
-    label: '重置缩放',
+    labelKey: 'settings.shortcuts.actions.zoomReset',
     category: 'view',
     scope: 'global',
     defaultKeys: ['Mod-Shift-0'],
@@ -221,7 +222,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   // ---- 文本格式 ----
   {
     id: 'format.bold',
-    label: '加粗',
+    labelKey: 'settings.shortcuts.actions.bold',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-b'],
@@ -229,7 +230,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.italic',
-    label: '斜体',
+    labelKey: 'settings.shortcuts.actions.italic',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-i'],
@@ -237,7 +238,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.strike',
-    label: '删除线',
+    labelKey: 'settings.shortcuts.actions.strike',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-Shift-x'],
@@ -245,7 +246,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.highlight',
-    label: '高亮',
+    labelKey: 'settings.shortcuts.actions.highlight',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-Alt-h'],
@@ -253,7 +254,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.underline',
-    label: '下划线',
+    labelKey: 'settings.shortcuts.actions.underline',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-u'],
@@ -261,7 +262,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.superscript',
-    label: '上标',
+    labelKey: 'settings.shortcuts.actions.superscript',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-Alt-.'],
@@ -269,7 +270,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.subscript',
-    label: '下标',
+    labelKey: 'settings.shortcuts.actions.subscript',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-Alt-,'],
@@ -277,7 +278,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.clear',
-    label: '清除格式',
+    labelKey: 'settings.shortcuts.actions.clearFormat',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-\\'],
@@ -285,7 +286,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.link',
-    label: '插入链接',
+    labelKey: 'settings.shortcuts.actions.link',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-k'],
@@ -293,7 +294,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.image',
-    label: '插入图片',
+    labelKey: 'settings.shortcuts.actions.image',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-Shift-i'],
@@ -301,7 +302,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'format.cjk',
-    label: '格式化排版',
+    labelKey: 'settings.shortcuts.actions.cjkFormat',
     category: 'text',
     scope: 'editor',
     defaultKeys: ['Mod-Shift-l'],
@@ -311,7 +312,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   // ---- 块级与标题 ----
   {
     id: 'block.paragraph',
-    label: '段落',
+    labelKey: 'settings.shortcuts.actions.paragraph',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-0'],
@@ -319,7 +320,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.heading1',
-    label: '标题 1',
+    labelKey: 'settings.shortcuts.actions.heading1',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-1'],
@@ -327,7 +328,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.heading2',
-    label: '标题 2',
+    labelKey: 'settings.shortcuts.actions.heading2',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-2'],
@@ -335,7 +336,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.heading3',
-    label: '标题 3',
+    labelKey: 'settings.shortcuts.actions.heading3',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-3'],
@@ -343,7 +344,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.heading4',
-    label: '标题 4',
+    labelKey: 'settings.shortcuts.actions.heading4',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-4'],
@@ -351,7 +352,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.heading5',
-    label: '标题 5',
+    labelKey: 'settings.shortcuts.actions.heading5',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-5'],
@@ -359,7 +360,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.heading6',
-    label: '标题 6',
+    labelKey: 'settings.shortcuts.actions.heading6',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-6'],
@@ -367,7 +368,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.promoteHeading',
-    label: '提升标题级别',
+    labelKey: 'settings.shortcuts.actions.promoteHeading',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-='],
@@ -375,7 +376,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.demoteHeading',
-    label: '降低标题级别',
+    labelKey: 'settings.shortcuts.actions.demoteHeading',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod--'],
@@ -383,7 +384,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.orderedList',
-    label: '有序列表',
+    labelKey: 'settings.shortcuts.actions.orderedList',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-Shift-7'],
@@ -391,7 +392,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.bulletList',
-    label: '无序列表',
+    labelKey: 'settings.shortcuts.actions.bulletList',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-Shift-8'],
@@ -399,7 +400,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.blockquote',
-    label: '引用',
+    labelKey: 'settings.shortcuts.actions.blockquote',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-Shift->'],
@@ -407,7 +408,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'block.codeBlock',
-    label: '代码块',
+    labelKey: 'settings.shortcuts.actions.codeBlock',
     category: 'block',
     scope: 'editor',
     defaultKeys: ['Mod-Shift-c'],
@@ -417,7 +418,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   // ---- 表格操作 ----
   {
     id: 'table.insert',
-    label: '插入表格',
+    labelKey: 'settings.shortcuts.actions.tableInsert',
     category: 'table',
     scope: 'editor',
     defaultKeys: ['Mod-t'],
@@ -425,7 +426,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'table.addRowAfter',
-    label: '表格：下方插入行',
+    labelKey: 'settings.shortcuts.actions.tableAddRowAfter',
     category: 'table',
     scope: 'editor',
     defaultKeys: ['Mod-Enter'],
@@ -433,7 +434,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'table.addRowBefore',
-    label: '表格：上方插入行',
+    labelKey: 'settings.shortcuts.actions.tableAddRowBefore',
     category: 'table',
     scope: 'editor',
     defaultKeys: ['Mod-Shift-Enter'],
@@ -441,7 +442,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'table.deleteRow',
-    label: '表格：删除当前行',
+    labelKey: 'settings.shortcuts.actions.tableDeleteRow',
     category: 'table',
     scope: 'editor',
     defaultKeys: ['Mod-Backspace'],
@@ -449,7 +450,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'table.deleteColumn',
-    label: '表格：删除当前列',
+    labelKey: 'settings.shortcuts.actions.tableDeleteColumn',
     category: 'table',
     scope: 'editor',
     defaultKeys: ['Mod-Shift-Backspace'],
@@ -457,7 +458,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'table.moveRowUp',
-    label: '表格：上移行',
+    labelKey: 'settings.shortcuts.actions.tableMoveRowUp',
     category: 'table',
     scope: 'editor',
     defaultKeys: ['Alt-ArrowUp', 'Mod-Shift-ArrowUp'],
@@ -465,7 +466,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'table.moveRowDown',
-    label: '表格：下移行',
+    labelKey: 'settings.shortcuts.actions.tableMoveRowDown',
     category: 'table',
     scope: 'editor',
     defaultKeys: ['Alt-ArrowDown', 'Mod-Shift-ArrowDown'],
@@ -473,7 +474,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'table.moveColumnLeft',
-    label: '表格：左移列',
+    labelKey: 'settings.shortcuts.actions.tableMoveColumnLeft',
     category: 'table',
     scope: 'editor',
     defaultKeys: ['Alt-ArrowLeft', 'Mod-Shift-ArrowLeft'],
@@ -481,7 +482,7 @@ export const SHORTCUT_DEFS: readonly ShortcutDef[] = [
   },
   {
     id: 'table.moveColumnRight',
-    label: '表格：右移列',
+    labelKey: 'settings.shortcuts.actions.tableMoveColumnRight',
     category: 'table',
     scope: 'editor',
     defaultKeys: ['Alt-ArrowRight', 'Mod-Shift-ArrowRight'],

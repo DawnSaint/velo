@@ -485,6 +485,9 @@ FunctionEnd
 {{#each language_files}}
   !include "{{this}}"
 {{/each}}
+!ifdef VELO_HAS_LANG_STRINGS
+  !insertmacro VELO_LANG_STRINGS
+!endif
 
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode

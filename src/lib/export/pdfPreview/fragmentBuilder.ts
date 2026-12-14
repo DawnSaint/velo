@@ -18,6 +18,7 @@ import { renderMermaidSvg } from '../mermaidHtml'
 import { rasterizeSvgToPngDataUri, PELE_LIGHT_VARS } from '../svgRaster'
 import { sanitizeHtml } from '../sanitizeHtml'
 import { loadKatexCssWithFontsInlined } from '../katexCss'
+import { encodeExportDiag } from '../diagnostics'
 import { resolveImageAssetAbsPath, extFromFileName, extToMime } from '@/utils/imagePath'
 import { readFile } from '@/tauri/fs'
 import { svgToPdf } from './svgToPdf'
@@ -233,7 +234,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('图片加载失败'))
+    img.onerror = () => reject(new Error(encodeExportDiag('ERR_EXPORT_IMAGE_LOAD')))
     img.src = src
   })
 }
@@ -574,7 +575,7 @@ export async function buildFragments(
       const display = item.kind === 'katex-block'
       const tex = String(node.value ?? '')
       const { html, error } = await renderKatexHtml(tex, display)
-      if (error) warnings.push(`公式渲染失败: ${error}`)
+      if (error) warnings.push(encodeExportDiag('WARN_PDF_MATH_RENDER_FAILED', { error }))
       const el = elementFromHtml(html)
       if (error || !el.querySelector('.katex-html')) {
         // 语法错误占位 / 无 katex-html：保持旧的位图降级路径
@@ -582,7 +583,7 @@ export async function buildFragments(
       } else {
         const measured = await measureKatexVector(el as HTMLElement, opts.fontSize)
         if (!measured) {
-          warnings.push(`公式矢量测量失败，已回退位图: ${tex.slice(0, 40)}`)
+          warnings.push(encodeExportDiag('WARN_PDF_MATH_VECTOR_FALLBACK', { tex: tex.slice(0, 40) }))
           frag = await buildBitmapFragment(id, item.kind, el, katexCss, bg, tex)
         } else {
           pendingFormula.push({ id, kind: item.kind, tex, box: measured.box, ops: measured.ops })
@@ -594,11 +595,11 @@ export async function buildFragments(
     } else if (item.kind === 'mermaid') {
       const { svg, error } = await renderMermaidSvg(String(node.value ?? ''))
       if (!svg) {
-        warnings.push(`mermaid 渲染失败: ${error ?? '未知错误'}`)
+        warnings.push(encodeExportDiag('WARN_PDF_MERMAID_RENDER_FAILED', { error: error ?? 'unknown error' }))
         return
       }
       const v = svgToPdf(svg, tokens)
-      if (v.warnings.length) warnings.push(...v.warnings.map(w => `mermaid 矢量降级: ${w}`))
+      if (v.warnings.length) warnings.push(...v.warnings.map(w => encodeExportDiag('WARN_PDF_MERMAID_VECTOR_FALLBACK', { reason: w })))
       const sized = fixPeleVars(svg)
       const el = new DOMParser().parseFromString(sized, 'image/svg+xml').documentElement
       frag = {
@@ -639,9 +640,9 @@ export async function buildFragments(
       const rawUrl = /^https?:/i.test(spec.src)
         ? await fetchRemoteImageDataUri(spec.src)
         : await imageSrcToUrl(spec.src, src)
-      if (!rawUrl) { warnings.push(`图片无法读取: ${spec.src}`); return }
+      if (!rawUrl) { warnings.push(encodeExportDiag('WARN_PDF_IMAGE_READ_FAILED', { src: spec.src })); return }
       const got = await imageToJpeg(rawUrl, bg, { width: spec.width, height: spec.height })
-      if (!got) { warnings.push(`图片无法加载: ${spec.src}`); return }
+      if (!got) { warnings.push(encodeExportDiag('WARN_PDF_IMAGE_LOAD_FAILED', { src: spec.src })); return }
       const el = document.createElement('img')
       el.setAttribute('src', rawUrl)
       el.setAttribute('alt', spec.alt)
@@ -662,9 +663,9 @@ export async function buildFragments(
       return
     } else if (item.kind === 'image') {
       const url = await imageSrcToUrl(String(node.url ?? ''), src)
-      if (!url) { warnings.push(`图片无法读取: ${node.url}`); return }
+      if (!url) { warnings.push(encodeExportDiag('WARN_PDF_IMAGE_READ_FAILED', { src: String(node.url ?? '') })); return }
       const got = await imageToJpeg(url, bg)
-      if (!got) { warnings.push(`图片无法加载: ${node.url}`); return }
+      if (!got) { warnings.push(encodeExportDiag('WARN_PDF_IMAGE_LOAD_FAILED', { src: String(node.url ?? '') })); return }
       const el = document.createElement('img')
       el.setAttribute('src', url)
       el.setAttribute('alt', String(node.alt ?? ''))

@@ -4,7 +4,7 @@
 >
 > **何时阅读**：改 `lib/export/*`、`stores/export.ts`、图片截图链路、导出样式或新增 mdast node 输出时。
 >
-> **代码入口**：`src/lib/export/{htmlRenderer,docxRenderer,imageRenderer,svgRaster,katexHtml,mermaidHtml,shikiHtml,sanitizeHtml,katexCss,fontFaceCss}.ts`、`src/lib/export/pdfPreview/*`、`src/lib/export/exportStyles.scss`、`src/components/{ExportPanel,PdfPreviewPanel}.vue`、`src/stores/export.ts`。
+> **代码入口**：`src/lib/export/{diagnostics,htmlRenderer,docxRenderer,imageRenderer,svgRaster,katexHtml,mermaidHtml,shikiHtml,sanitizeHtml,katexCss,fontFaceCss}.ts`、`src/lib/export/pdfPreview/*`、`src/lib/export/exportStyles.css`、`src/components/{ExportPanel,PdfPreviewPanel}.vue`、`src/stores/export.ts`。
 >
 > **相关文档**：[架构入口](../ARCHITECTURE.md) · [编辑器](./editor.md) · [Tauri 架构](./tauri.md)
 
@@ -44,7 +44,7 @@
 | `yaml` / `toml` | `''` 剥离（元数据非内容） |
 | `footnoteDefinition` | `<div class="footnote-definition" id="velo-fn-{slug}">` 三段 flex（见「关键取舍」） |
 
-- **降级**：mermaid / katex / shiki 任一失败 → 原文 / `math-error` + 收进 `warnings`，不中断。
+- **降级与结构化诊断码**：mermaid / katex / shiki / 图片 / PDF 字体等失败或降级不中断导出，统一经 `src/lib/export/diagnostics.ts`（Layer 0，零上层依赖）编码为 `WARN_*` / `ERR_*`（可选 `::JSON` 参数），由上层 `src/utils/formatError.ts`（`formatDiagnostic` / `formatError`）按当前语言翻译展示。`ExportOptions.lang` 支持透传当前界面语言写入导出 HTML 的 `<html lang="...">`。
 - **dual theme token** 仍写双 hex，dark 靠 `exportStyles.scss` 的 `@media (prefers-color-scheme: dark)` 接管（同 GitHub README 自适应）；`@media print` 强制 light 给 PDF 用。
 - **CSS 来源**：`exportStyles.scss` `@forward` 编辑器 `_editor-*.scss` partials + `buildFontFaceCss()`。
 - **内嵌字体按需内联**：`buildFontFaceCss(fontFamily, fontMono)` 只内联两个 font-family 栈里实际命中的内嵌字体族（`resolveBundledFamilies` 从逗号分隔的 CSS 栈解析，大小写敏感匹配 `BUNDLED_FONTS` 注册名）。字体资产走 `?url` 复用 `_fonts.scss` 的 `.woff2` 产物，导出时仅对命中族并行 `fetch` 转 base64 并做模块级缓存，避免在导出 chunk 中重复打包一份 ~5MB Base64 副本。`buildAllFontFaceCss()` 保留作测试对照基准与未来「全量内联」选项的挂载点。**已知取舍**：HTML 导出换一台没装该字体的机器打开会回退到系统字体；DOCX 的 `htmlToContent` 显式丢弃 `@font-face`（见 `docx/dist/html.mjs` 注释）。

@@ -18,7 +18,8 @@ import {
   writeSidebarOpenMirror,
   type ShellLayout,
 } from '@/utils/themeBoot'
-import { localePreference, setLocalePreference, type LocalePreference } from '@/i18n'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { currentLocale, localePreference, setLocalePreference, type LocalePreference } from '@/i18n'
 
 export type { ShellLayout, LocalePreference }
 
@@ -115,6 +116,9 @@ export const useEditorStore = defineStore('editor', () => {
     get: () => localePreference.value,
     set: (val) => {
       setLocalePreference(val)
+      if (isTauri()) {
+        void invoke('sync_shell_menu_locale', { locale: currentLocale.value }).catch(() => {})
+      }
     },
   })
   /** 界面布局模式：Island ('island'，默认) / Zen ('zen')。全局持久化偏好，初值读首帧镜像防闪。 */
@@ -220,6 +224,9 @@ export const useEditorStore = defineStore('editor', () => {
     if (typeof e.monoFont === 'string') monoFont.value = e.monoFont
     if (e.locale === 'system' || e.locale === 'zh-CN' || e.locale === 'en-US') {
       setLocalePreference(e.locale)
+      if (isTauri()) {
+        void invoke('sync_shell_menu_locale', { locale: currentLocale.value }).catch(() => {})
+      }
     }
     if (e.themeMode === 'system' || e.themeMode === 'light' || e.themeMode === 'dark') {
       themeMode.value = e.themeMode

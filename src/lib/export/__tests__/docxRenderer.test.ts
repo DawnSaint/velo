@@ -74,7 +74,7 @@ describe('buildExportDocx', () => {
       baseOpts('```mermaid\ngraph TD; A-->B;\n```'),
     )
     expect(bytes.length).toBeGreaterThan(1000)
-    expect(warnings.some(w => w.includes('光栅化'))).toBe(true)
+    expect(warnings.some(w => w.includes('WARN_MERMAID_RASTER_FALLBACK'))).toBe(true)
   }, 20000)
 
   it('collects htmlToContent warnings (e.g. unsupported elements)', async () => {

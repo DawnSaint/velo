@@ -116,7 +116,7 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
         // 大文档（返回 Promise）走 isLargeStringDoc 分支的 rAF 异步路径。
         doc = opts.fromMarkdown
           ? opts.fromMarkdown(opts.initialDoc, opts.schema) as PMNode
-          : (() => { throw new Error('[useProseMirror] initialDoc 是 string 但未提供 fromMarkdown') })()
+          : (() => { throw new Error('[useProseMirror] initialDoc is a string but fromMarkdown was not provided') })()
       }
     } else {
       doc = opts.initialDoc

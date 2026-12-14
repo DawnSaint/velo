@@ -28,6 +28,8 @@ export const PELE_LIGHT_VARS: Readonly<Record<string, string>> = {
   '--pele-radius': '4px',
 }
 
+import { encodeExportDiag } from './diagnostics'
+
 export interface RasterizeOptions {
   /** 放大倍数，默认 2 —— 高清屏 / 打印都足够清晰。 */
   scale?: number
@@ -131,7 +133,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve(img)
-    img.onerror = () => reject(new Error('SVG 加载失败'))
+    img.onerror = () => reject(new Error(encodeExportDiag('ERR_EXPORT_SVG_LOAD')))
     img.src = src
   })
 }

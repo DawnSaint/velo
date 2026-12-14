@@ -72,7 +72,7 @@ fn is_markdown(name: &str) -> bool {
 pub fn scan_workspace(root: &str) -> Result<Vec<WorkspaceFileEntry>, String> {
     let root_path = Path::new(root);
     if !root_path.is_dir() {
-        return Err(format!("工作区根不存在或不是目录: {root}"));
+        return Err(format!("ERR_WORKSPACE_NOT_FOUND: {root}"));
     }
 
     let mut out = Vec::new();
@@ -128,7 +128,7 @@ pub fn scan_workspace(root: &str) -> Result<Vec<WorkspaceFileEntry>, String> {
 pub async fn scan_workspace_files(root: String) -> Result<Vec<WorkspaceFileEntry>, String> {
     tauri::async_runtime::spawn_blocking(move || scan_workspace(&root))
         .await
-        .map_err(|e| format!("扫描任务失败: {e}"))?
+        .map_err(|e| format!("ERR_WORKSPACE_SCAN_FAILED: {e}"))?
 }
 
 // ============ Phase 2:全文搜索 / 替换 ============
@@ -357,7 +357,7 @@ fn build_matcher(query: &str, options: &SearchOptions) -> Result<grep_regex::Reg
     RegexMatcherBuilder::new()
         .case_insensitive(!options.case_sensitive)
         .build(&body)
-        .map_err(|e| format!("正则编译失败: {e}"))
+        .map_err(|e| format!("ERR_INVALID_REGEX: {e}"))
 }
 
 /// 全文搜索：walkdir 收集 → rayon 按文件并行 grep → Channel 分批流式回传。
@@ -422,7 +422,7 @@ pub async fn search_workspace(
         Ok::<(), String>(())
     })
     .await
-    .map_err(|e| format!("搜索任务失败: {e}"))?;
+    .map_err(|e| format!("ERR_WORKSPACE_SEARCH_FAILED: {e}"))?;
 
     remove_cancel_token(search_id);
     result
@@ -542,7 +542,7 @@ pub async fn replace_workspace(
                     if seen.insert(p.clone()) {
                         outcome.failed_files.push(ReplaceFailure {
                             full_path: p.clone(),
-                            reason: format!("正则表达式无效: {e}"),
+                            reason: format!("ERR_INVALID_REGEX: {e}"),
                         });
                     }
                 }
@@ -584,7 +584,7 @@ pub async fn replace_workspace(
         outcome
     })
     .await
-    .map_err(|e| format!("替换任务失败: {e}"))
+    .map_err(|e| format!("ERR_WORKSPACE_REPLACE_FAILED: {e}"))
 }
 
 #[cfg(test)]

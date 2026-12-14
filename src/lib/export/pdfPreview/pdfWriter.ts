@@ -12,6 +12,7 @@
 //   A 档 → `q w 0 0 h x y cm /ImN Do Q`（/DCTDecode 图像 XObject）
 //   都没有 → 降级为 fallbackText，进 warnings。
 
+import { encodeExportDiag } from '../diagnostics'
 import { svgPathToPdfOps } from './svgToPdf'
 import {
   fontMeta, fontSlotKeys, FONT_RES, colorToRgb, encodeGidsHex, encodeMixed, formulaFontList,
@@ -166,9 +167,9 @@ async function ensureFragmentImages(doc: PdfDocument): Promise<string[]> {
     try {
       const img = await fr.rasterize?.()
       if (img) fr.image = img
-      else warnings.push(`富片段 ${id} 位图化失败，已降级为文字`)
+      else warnings.push(encodeExportDiag('WARN_PDF_FRAGMENT_RASTER_FAILED', { id }))
     } catch {
-      warnings.push(`富片段 ${id} 位图化异常，已降级为文字`)
+      warnings.push(encodeExportDiag('WARN_PDF_FRAGMENT_RASTER_ERROR', { id }))
     }
   }))
   return warnings

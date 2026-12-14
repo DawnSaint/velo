@@ -66,6 +66,7 @@ import { sanitizeHtml } from './sanitizeHtml'
 import { get as emojiGet, has as emojiHas } from 'node-emoji'
 import { loadKatexCssWithFontsInlined } from './katexCss'
 import { buildFontFaceCss } from './fontFaceCss'
+import { encodeExportDiag } from './diagnostics'
 
 // ========== 入口 ==========
 
@@ -88,6 +89,8 @@ export interface ExportOptions {
   fontSize: string
   /** 当前文件路径,用于解析相对图片路径;untitled 时为 null。 */
   currentFilePath: string | null
+  /** 导出 HTML 的 lang 属性，默认 zh-CN。 */
+  lang?: string
   /** 编辑器用户选的 light 主题;settings.codeLightTheme 兜底。 */
   lightTheme: string
   /** 编辑器用户选的 dark 主题;settings.codeDarkTheme 兜底。 */
@@ -221,8 +224,9 @@ export async function buildExportHtml(opts: ExportOptions): Promise<ExportResult
   ])
 
   const title = fileName || 'Velo Export'
+  const docLang = opts.lang || 'zh-CN'
   const html = `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="${escapeHtml(docLang)}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -238,7 +242,7 @@ export async function buildExportHtml(opts: ExportOptions): Promise<ExportResult
 ${editorCss}
 ${fontFaceCss}
 ${katexCss}
-/* 导出 HTML 自适应:浏览器 / 打印机的系统暗色会翻面,不需要 <html class="dark"> */
+/* Adaptive dark mode for exported HTML via prefers-color-scheme */
 @media (prefers-color-scheme: dark) {
   .velo-editor {
     background: #1a1a1a;
@@ -369,12 +373,12 @@ async function mdastNodeToHtml(node: RootContent | any, ctx: WalkContext): Promi
             if (png) {
               return `<div class="velo-mermaid-block"><img src="${escapeHtml(png)}" alt="mermaid diagram" /></div>`
             }
-            ctx.warnings.push('mermaid SVG 光栅化失败:降级为内联 SVG(WPS 等不支持 SVG 的查看器可能显示空白)')
+            ctx.warnings.push(encodeExportDiag('WARN_MERMAID_RASTER_FALLBACK'))
           }
           return `<div class="velo-mermaid-block">${svg}</div>`
         }
-        if (error) ctx.warnings.push(`mermaid 块解析失败: ${error}`)
-        return `<div class="velo-mermaid-block">${mermaidErrorHtml(value, error ?? '未知错误')}</div>`
+        if (error) ctx.warnings.push(encodeExportDiag('WARN_MERMAID_PARSE_FAILED', { error }))
+        return `<div class="velo-mermaid-block">${mermaidErrorHtml(value, error ?? 'unknown error')}</div>`
       }
       // 其他代码块走 shiki 高亮
       const result = await renderCodeBlockHtml({
@@ -384,12 +388,12 @@ async function mdastNodeToHtml(node: RootContent | any, ctx: WalkContext): Promi
         darkTheme: ctx.darkTheme,
       })
       if (result.html) return result.html
-      ctx.warnings.push(`代码块高亮失败 (lang=${lang || 'plain'}): 降级为纯文本`)
+      ctx.warnings.push(encodeExportDiag('WARN_CODE_HIGHLIGHT_FALLBACK', { lang: lang || 'plain' }))
       return codeBlockFallbackHtml(value, lang)
     }
     case 'math': {
       const { html, error } = await renderKatexHtml(node.value, true)
-      if (error) ctx.warnings.push(`块级公式渲染失败: ${error}`)
+      if (error) ctx.warnings.push(encodeExportDiag('WARN_BLOCK_MATH_FAILED', { error }))
       return html
     }
     case 'list': {
@@ -613,7 +617,10 @@ async function inlineNodeToHtml(node: PhrasingContent | any, ctx: WalkContext): 
           return `<img src="${escapeHtml(dataUri)}" alt="${alt}"${title} />`
         }
         catch (e) {
-          ctx.warnings.push(`图片内嵌失败(${node.url}):${e instanceof Error ? e.message : String(e)}`)
+          ctx.warnings.push(encodeExportDiag('WARN_IMAGE_EMBED_FAILED', {
+            url: node.url,
+            error: e instanceof Error ? e.message : String(e),
+          }))
         }
       }
       let src = node.url
@@ -630,7 +637,7 @@ async function inlineNodeToHtml(node: PhrasingContent | any, ctx: WalkContext): 
       return '<br />'
     case 'inlineMath': {
       const { html, error } = await renderKatexHtml(node.value, false)
-      if (error) ctx.warnings.push(`行内公式渲染失败: ${error}`)
+      if (error) ctx.warnings.push(encodeExportDiag('WARN_INLINE_MATH_FAILED', { error }))
       return html
     }
     case 'footnoteReference': {
@@ -797,7 +804,10 @@ async function resolveHtmlImgSrcs(html: string, ctx: WalkContext): Promise<strin
           nextUrl = `data:${mime};base64,${uint8ToBase64(bytes)}`
         }
         catch (e) {
-          ctx.warnings.push(`图片内嵌失败(${rawUrl}):${e instanceof Error ? e.message : String(e)}`)
+          ctx.warnings.push(encodeExportDiag('WARN_IMAGE_EMBED_FAILED', {
+            url: rawUrl,
+            error: e instanceof Error ? e.message : String(e),
+          }))
           if (ctx.currentFilePath) nextUrl = convertFileSrc(abs)
         }
       }

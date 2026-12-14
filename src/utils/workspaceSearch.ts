@@ -1,3 +1,4 @@
+import { t } from '@/i18n'
 import { buildPattern, replaceInText, type FindOptions } from '@/components/editor/findreplace/pattern'
 import type { FindReplaceBackend } from '@/components/editor/findreplace/types'
 import { isMarkdownPath } from '@/utils/markdownPath'
@@ -375,11 +376,11 @@ export async function searchWorkspaceMarkdown(
     return { groups: [], progress }
   }
   if (!tauriOnly()) {
-    setProgress(progress, { phase: 'error', error: '全文搜索需要 Tauri 文件系统权限' }, callbacks)
+    setProgress(progress, { phase: 'error', error: t('commands.workspaceSearch.needTauri') }, callbacks)
     return { groups: [], progress }
   }
   if (!buildPattern(trimmedQuery, options)) {
-    setProgress(progress, { phase: 'error', error: '正则表达式无效' }, callbacks)
+    setProgress(progress, { phase: 'error', error: t('commands.workspaceSearch.invalidRegex') }, callbacks)
     return { groups: [], progress }
   }
 
@@ -523,7 +524,7 @@ export async function applyWorkspaceReplace(
     for (const h of hits) {
       if (!seen.has(h.fullPath)) {
         seen.add(h.fullPath)
-        result.failedFiles.push({ fullPath: h.fullPath, reason: '替换需要 Tauri 文件系统权限' })
+        result.failedFiles.push({ fullPath: h.fullPath, reason: t('commands.workspaceSearch.replaceNeedTauri') })
       }
     }
     return result
@@ -535,7 +536,7 @@ export async function applyWorkspaceReplace(
     for (const h of hits) {
       if (!seen.has(h.fullPath)) {
         seen.add(h.fullPath)
-        result.failedFiles.push({ fullPath: h.fullPath, reason: '正则表达式无效' })
+        result.failedFiles.push({ fullPath: h.fullPath, reason: t('commands.workspaceSearch.invalidRegex') })
       }
     }
     return result

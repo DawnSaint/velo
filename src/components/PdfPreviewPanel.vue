@@ -15,7 +15,7 @@ import { useNotifyStore } from '@/stores/notify'
 import { save as saveDialog } from '@/tauri/dialog'
 import { writeFile } from '@/tauri/fs'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
-import { formatError } from '@/utils/formatError'
+import { formatDiagnostic, formatError } from '@/utils/formatError'
 import VeloSelect from '@/components/settings/VeloSelect.vue'
 // 纸张表是纯常量，直接从 types 子模块取 —— 避免把整个 PDF 引擎拉进主包
 // （引擎仍走下面的动态 import）。
@@ -419,14 +419,14 @@ async function doExport() {
         >
           <!-- 顶栏 -->
           <div class="flex h-14 shrink-0 items-center gap-3 border-b border-[var(--surface-border)] px-5">
-            <span class="text-base font-semibold text-[var(--chrome-text-active)]">{{ t('export.pdfPreview.title') }}</span>
-            <span class="rounded-md bg-[var(--surface-hover)] px-2 py-0.5 text-xs text-[var(--chrome-text-secondary)]">
+            <span class="shrink-0 whitespace-nowrap text-base font-semibold text-[var(--chrome-text-active)]">{{ t('export.pdfPreview.title') }}</span>
+            <span class="shrink-0 whitespace-nowrap rounded-md bg-[var(--surface-hover)] px-2 py-0.5 text-xs text-[var(--chrome-text-secondary)]">
               {{ t('export.pdfPreview.pageCount', { count: pageCount() }) }}
             </span>
-            <span v-if="isDev" class="text-xs text-[var(--chrome-text-secondary)]">
+            <span v-if="isDev" class="truncate text-xs text-[var(--chrome-text-secondary)]">
               {{ t('export.pdfPreview.timing', { build: buildMs.toFixed(0), layout: layoutMs.toFixed(1), render: renderMs.toFixed(1) }) }}
             </span>
-            <span v-if="warnCount()" class="text-xs text-amber-600 dark:text-amber-400">{{ t('export.pdfPreview.degradedCount', { count: warnCount() }) }}</span>
+            <span v-if="warnCount()" class="shrink-0 whitespace-nowrap text-xs text-amber-600 dark:text-amber-400">{{ t('export.pdfPreview.degradedCount', { count: warnCount() }) }}</span>
             <div class="ml-auto flex items-center gap-3">
               <div class="flex items-center rounded-lg border border-[var(--surface-border)] bg-[var(--surface-2)]/60 p-0.5">
                 <button
@@ -463,7 +463,7 @@ async function doExport() {
               <button
                 type="button"
                 :disabled="exporting"
-                class="rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-sm text-[var(--chrome-text-primary)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+                class="shrink-0 whitespace-nowrap rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-sm text-[var(--chrome-text-primary)] transition-colors hover:bg-[var(--surface-hover)] disabled:cursor-not-allowed disabled:opacity-50"
                 @click="exportStore.closePdfPreview()"
               >
                 {{ t('common.close') }}
@@ -471,7 +471,7 @@ async function doExport() {
               <button
                 type="button"
                 :disabled="exporting || !doc"
-                class="flex items-center gap-2 rounded-lg bg-[var(--chrome-accent-blue)] px-4 py-1.5 text-sm font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
+                class="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-[var(--chrome-accent-blue)] px-4 py-1.5 text-sm font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50"
                 @click="void doExport()"
               >
                 <Loader2 v-if="exporting" class="h-4 w-4 animate-spin" />
@@ -499,14 +499,16 @@ async function doExport() {
                 />
               </div>
 
-              <div class="mb-6">
+              <div class="mb-5 space-y-3.5">
                 <!-- 水平（左右） -->
-                <div class="flex items-center gap-2">
-                  <span class="w-12 shrink-0 text-[11px] text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.marginH') }}</span>
-                  <span class="w-9 shrink-0 text-right text-[11px] tabular-nums text-[var(--chrome-text-primary)]">{{ marginH.active }}</span>
+                <div>
+                  <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                    <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.marginH') }}</span>
+                    <span class="shrink-0 tabular-nums text-[var(--chrome-text-primary)]">{{ marginH.active }} mm</span>
+                  </div>
                   <div
                     :ref="marginH.attach"
-                    class="velo-slider-track relative h-6 min-w-0 flex-1 touch-none select-none"
+                    class="velo-slider-track relative h-6 w-full touch-none select-none"
                     :class="{ 'is-dragging': marginH.draggingRatio !== null }"
                     role="slider"
                     :aria-label="t('export.pdfPreview.marginHAria')"
@@ -528,12 +530,14 @@ async function doExport() {
                   </div>
                 </div>
                 <!-- 垂直（上下） -->
-                <div class="mt-4 flex items-center gap-2">
-                  <span class="w-12 shrink-0 text-[11px] text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.marginV') }}</span>
-                  <span class="w-9 shrink-0 text-right text-[11px] tabular-nums text-[var(--chrome-text-primary)]">{{ marginV.active }}</span>
+                <div>
+                  <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                    <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.marginV') }}</span>
+                    <span class="shrink-0 tabular-nums text-[var(--chrome-text-primary)]">{{ marginV.active }} mm</span>
+                  </div>
                   <div
                     :ref="marginV.attach"
-                    class="velo-slider-track relative h-6 min-w-0 flex-1 touch-none select-none"
+                    class="velo-slider-track relative h-6 w-full touch-none select-none"
                     :class="{ 'is-dragging': marginV.draggingRatio !== null }"
                     role="slider"
                     :aria-label="t('export.pdfPreview.marginVAria')"
@@ -556,13 +560,15 @@ async function doExport() {
                 </div>
               </div>
 
-              <div class="mb-6 space-y-4">
-                <div class="flex items-center gap-2">
-                  <span class="w-12 shrink-0 text-[11px] text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.fontSize') }}</span>
-                  <span class="w-9 shrink-0 text-right text-[11px] tabular-nums text-[var(--chrome-text-primary)]">{{ fontSize.active }}pt</span>
+              <div class="mb-5 space-y-3.5">
+                <div>
+                  <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                    <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.fontSize') }}</span>
+                    <span class="shrink-0 tabular-nums text-[var(--chrome-text-primary)]">{{ fontSize.active }}pt</span>
+                  </div>
                   <div
                     :ref="fontSize.attach"
-                    class="velo-slider-track relative h-6 min-w-0 flex-1 touch-none select-none"
+                    class="velo-slider-track relative h-6 w-full touch-none select-none"
                     :class="{ 'is-dragging': fontSize.draggingRatio !== null }"
                     role="slider"
                     :aria-label="t('export.pdfPreview.fontSizeAria')"
@@ -583,12 +589,14 @@ async function doExport() {
                     />
                   </div>
                 </div>
-                <div class="flex items-center gap-2">
-                  <span class="w-12 shrink-0 text-[11px] text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.lineHeight') }}</span>
-                  <span class="w-9 shrink-0 text-right text-[11px] tabular-nums text-[var(--chrome-text-primary)]">{{ lineHeight.active.toFixed(2) }}</span>
+                <div>
+                  <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                    <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.lineHeight') }}</span>
+                    <span class="shrink-0 tabular-nums text-[var(--chrome-text-primary)]">{{ lineHeight.active.toFixed(2) }}</span>
+                  </div>
                   <div
                     :ref="lineHeight.attach"
-                    class="velo-slider-track relative h-6 min-w-0 flex-1 touch-none select-none"
+                    class="velo-slider-track relative h-6 w-full touch-none select-none"
                     :class="{ 'is-dragging': lineHeight.draggingRatio !== null }"
                     role="slider"
                     :aria-label="t('export.pdfPreview.lineHeight')"
@@ -620,7 +628,7 @@ async function doExport() {
               <div v-if="errorText" class="mt-4 rounded-md bg-red-500/10 p-2 text-[11px] text-red-600 dark:text-red-400">{{ errorText }}</div>
               <div v-if="doc?.warnings?.length" class="mt-4 space-y-1">
                 <div class="text-[11px] font-semibold text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.warnings') }}</div>
-                <div v-for="(w, i) in doc.warnings.slice(0, 8)" :key="i" class="text-[11px] text-amber-600 dark:text-amber-400">· {{ w }}</div>
+                <div v-for="(w, i) in doc.warnings.slice(0, 8)" :key="i" class="text-[11px] text-amber-600 dark:text-amber-400">· {{ formatDiagnostic(w) }}</div>
               </div>
               <div v-if="doc?.missingGlyphs?.length" class="mt-3">
                 <div class="text-[11px] font-semibold text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.missingGlyphs') }}</div>

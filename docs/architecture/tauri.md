@@ -52,7 +52,7 @@
 
 | 来源 | 命令 |
 | --- | --- |
-| `lib.rs` | `take_window_cli_args` / `show_main_window` / `new_app_window` / `open_devtools` / `gpu_accel_state` / `set_gpu_accel` / `open_default_apps_settings` / `shell_integration_state` / `set_shell_integration` |
+| `lib.rs` | `take_window_cli_args` / `show_main_window` / `new_app_window` / `open_devtools` / `gpu_accel_state` / `set_gpu_accel` / `open_default_apps_settings` / `shell_integration_state` / `set_shell_integration` / `sync_shell_menu_locale` |
 | `git.rs` | `git_repo_root` / `git_file_history` / `git_show_file` |
 | `workspace.rs` | `scan_workspace_files` / `search_workspace` / `cancel_workspace_search` / `replace_workspace` |
 | `fonts.rs` / `color_fonts.rs` | `resolve_and_subset_system_font` / `fallback_subset_system_fonts`（`fontdb` + `ttf-parser` + `subsetter` + `rustybuzz` shaping + Type3 COLR/sbix/CBDT 彩色字形提取） |
@@ -71,8 +71,10 @@
   - 文件夹菜单：`HKCU\Software\Classes\Directory\shell\OpenInVelo`，command `"<exe>" "%1"`（`%1` 非 `%V`，引号防路径含空格拆词）。
   - md 菜单：`HKCU\Software\Classes\SystemFileAssociations\.{md,markdown,mdown,mkd,mkdown,mdwn,mdtxt,mdtext}\shell\OpenInVelo`（独立于文件关联 checkbox）；HKLM 同路径由卸载器清旧 per-machine 残留。
 - **卸载自动注销**：`NSIS_HOOK_PREUNINSTALL` 删 ProgID / RegisteredApplications / Capabilities，自底向上清菜单树（`command` 子树先于父键），`SHChangeNotify` 刷新 Shell，删偏好标志。
-- **运行时刷新**：`folder_menu::ensure_registered` 读偏好（`"1"` 刷新 exe 路径 / `"0"` 跳过 / 未设置 → 注册，兼容便携与旧版升级）。debug 构建 `#[cfg(debug_assertions)]` 只读写偏好不碰注册表 —— debug exe 是临时路径，写注册表会让右键菜单启动 debug 版连 Vite dev server + 弹终端窗口。
-- **Linux**：`linux_menu::ensure_registered` 按 `$XDG_CURRENT_DESKTOP` 分发 —— KDE 写 `~/.local/share/kio/servicemenus/*.desktop`（`Actions=OpenInVelo`，文件须 chmod +x），GNOME / Nemo / Caja / MATE 写 `~/.local/share/nautilus/scripts/`；偏好文件 `~/.config/com.velo.editor/folder-menu`。Thunar / XFCE 无文件级机制，不支持；Linux 不注册 md 文件菜单。
+- **双语安装器与壳集成**：`tauri.conf.json` 配置 `languages: ["SimpChinese", "English"]`；`installer-hooks.nsh` 通过 `!macro VELO_LANG_STRINGS` 定义 `LangString`（由 `installer.nsi` 在 `MUI_LANGUAGE` 之后展开），覆盖附加任务页、ProgID/应用描述、右键菜单标签与 `MenuLocale` 偏好。切换应用语言时 `editorStore.locale` 异步调用 `sync_shell_menu_locale` 静默更新已启用的 Windows 注册表或 Linux action 文件（Nautilus 同步清理旧语种脚本名避免重复项）。
+- **面向用户的 Rust 错误码**：`workspace.rs`、`git.rs`、`fonts.rs` 经 IPC 返回的错误统一使用 `ERR_*` 标准码（可选 `: <detail>`），由前端 `src/utils/formatError.ts` 按当前界面语言翻译展示；`log::*` 诊断日志保持原样。
+- **运行时刷新**：`folder_menu::ensure_registered` 读偏好（`"1"` 刷新 exe 路径并沿用 `MenuLocale` / `"0"` 跳过 / 未设置 → 注册，兼容便携与旧版升级）。debug 构建 `#[cfg(debug_assertions)]` 只读写偏好不碰注册表 —— debug exe 是临时路径，写注册表会让右键菜单启动 debug 版连 Vite dev server + 弹终端窗口。
+- **Linux**：`linux_menu::ensure_registered` 按 `$XDG_CURRENT_DESKTOP` 分发 —— KDE 写 `~/.local/share/kio/servicemenus/*.desktop`（`Actions=OpenInVelo`，文件须 chmod +x），GNOME / Nemo / Caja / MATE 写 `~/.local/share/nautilus/scripts/`；偏好文件 `~/.config/com.velo.editor/folder-menu` 与 `folder-menu-locale`。Thunar / XFCE 无文件级机制，不支持；Linux 不注册 md 文件菜单。
 - **macOS**：Finder 服务已移除，见「关键取舍」。
 - 安装器内置 WiX 检测（`PageReinstall` 遍历 `HKLM\...\Uninstall` 匹配旧 MSI 的 ProductName + Publisher），提示先卸载旧版。
 

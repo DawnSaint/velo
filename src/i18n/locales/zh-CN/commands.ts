@@ -22,6 +22,8 @@ export default {
     title: '全局搜索',
     openWorkspaceFirst: '请先打开一个工作区',
     invalidRegex: '正则表达式无效',
+    needTauri: '全文搜索需要 Tauri 文件系统权限',
+    replaceNeedTauri: '替换需要 Tauri 文件系统权限',
     canceledResult: '已停止，显示当前 {count} 个结果',
     doneResult: '{count} 个结果',
     noMatches: '无匹配项',

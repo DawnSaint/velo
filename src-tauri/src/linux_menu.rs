@@ -21,7 +21,40 @@
 
 use std::path::PathBuf;
 
-const SCRIPT_LABEL: &str = "在 Velo 中打开";
+const SCRIPT_LABEL_ZH: &str = "在 Velo 中打开";
+const SCRIPT_LABEL_EN: &str = "Open in Velo";
+
+fn script_label_for_locale(locale: &str) -> &'static str {
+    if locale.to_ascii_lowercase().starts_with("en") {
+        SCRIPT_LABEL_EN
+    } else {
+        SCRIPT_LABEL_ZH
+    }
+}
+
+fn locale_pref_path() -> Option<PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(PathBuf::from(home).join(".config/com.velo.editor/folder-menu-locale"))
+}
+
+fn read_menu_locale() -> String {
+    locale_pref_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "zh-CN".to_string())
+}
+
+fn write_menu_locale(locale: &str) {
+    if let Some(path) = locale_pref_path() {
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::write(&path, locale) {
+            log::warn!("[shell_integration] 写 Linux 菜单语言偏好失败: {e}");
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 偏好存取 —— pref 文件路径语义（macOS Finder 服务已移除，路径保留向后兼容）。
@@ -65,7 +98,7 @@ fn current_exe() -> Option<PathBuf> {
 // Dolphin ServiceMenu（KDE）
 // ---------------------------------------------------------------------------
 
-fn dolphin_service_menu_path(exe: &std::path::Path) -> String {
+fn dolphin_service_menu_path(exe: &std::path::Path, label: &str) -> String {
     // 当前官方 KDE 格式(develop.kde.org/docs/apps/dolphin/service-menus/):
     // Type=Service + MimeType= 决定何时出现,Actions= 列出动作。
     // 目录用 inode/directory;%f 传单个选中路径。文件必须 chmod +x 才出现在菜单。
@@ -77,14 +110,14 @@ fn dolphin_service_menu_path(exe: &std::path::Path) -> String {
          Icon=text-markdown\n\
          \n\
          [Desktop Action OpenInVelo]\n\
-         Name={SCRIPT_LABEL}\n\
+         Name={label}\n\
          Icon=text-markdown\n\
          Exec={exe} %f\n",
         exe = exe.display()
     )
 }
 
-fn install_dolphin_service_menu(exe: &std::path::Path) -> bool {
+fn install_dolphin_service_menu(exe: &std::path::Path, label: &str) -> bool {
     let home = match std::env::var_os("HOME") {
         Some(h) => h,
         None => return false,
@@ -93,7 +126,7 @@ fn install_dolphin_service_menu(exe: &std::path::Path) -> bool {
     let dir = PathBuf::from(home).join(".local/share/kio/servicemenus");
     let file = dir.join("velo-openfolder.desktop");
 
-    let content = dolphin_service_menu_path(exe);
+    let content = dolphin_service_menu_path(exe, label);
     if !write_action_file(&file, &content) {
         return false;
     }
@@ -130,13 +163,19 @@ fn nautilus_script_content(exe: &std::path::Path) -> String {
     )
 }
 
-fn install_nautilus_script(exe: &std::path::Path) -> bool {
+fn install_nautilus_script(exe: &std::path::Path, label: &str) -> bool {
     let home = match std::env::var_os("HOME") {
         Some(h) => h,
         None => return false,
     };
     let dir = PathBuf::from(home).join(".local/share/nautilus/scripts");
-    let file = PathBuf::from(&dir).join(SCRIPT_LABEL);
+    // 切换语言时清掉另一语种的脚本文件，避免右键「脚本」子菜单出现中英双份条目。
+    for stale in [SCRIPT_LABEL_ZH, SCRIPT_LABEL_EN] {
+        if stale != label {
+            let _ = std::fs::remove_file(dir.join(stale));
+        }
+    }
+    let file = PathBuf::from(&dir).join(label);
 
     let content = nautilus_script_content(exe);
     if !write_action_file(&file, &content) {
@@ -203,7 +242,7 @@ fn is_gnome_family(desktop: &str) -> bool {
 }
 
 /// 按当前 DE 安装对应 action 文件。best-effort，失败仅 log。
-fn install_for_current_de() {
+fn install_for_current_de(label: &str) {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     let exe = match current_exe() {
         Some(p) => p,
@@ -214,9 +253,9 @@ fn install_for_current_de() {
     };
 
     if is_kde(&desktop) {
-        install_dolphin_service_menu(&exe);
+        install_dolphin_service_menu(&exe, label);
     } else if is_gnome_family(&desktop) {
-        install_nautilus_script(&exe);
+        install_nautilus_script(&exe, label);
     } else {
         // 未知 DE：退到 Nautilus 脚本 + 警告。Thunar/XFCE 无文件级机制，本分支只能放弃。
         if !desktop.is_empty() {
@@ -224,7 +263,7 @@ fn install_for_current_de() {
                 "[shell_integration] 未识别的桌面环境 \"{desktop}\"，退到 Nautilus 脚本"
             );
         }
-        install_nautilus_script(&exe);
+        install_nautilus_script(&exe, label);
     }
 }
 
@@ -238,16 +277,29 @@ pub fn ensure_registered() {
         log::info!("[shell_integration] 文件夹右键菜单偏好为 0，跳过注册");
         return;
     }
-    install_for_current_de();
+    let label = script_label_for_locale(&read_menu_locale());
+    install_for_current_de(label);
 }
 
 /// 运行时切换文件夹右键菜单。写入偏好 + 安装/保留 action 文件。
 /// Linux action 文件没有「注销」语义（文件一写就常驻），禁用仅停止刷新；
 /// 菜单项仍可能出现但点击后不工作。与 Windows 注册表即时注销语义不同，
 /// 但符合 Linux 各 DE 的能力边界。
-pub fn set_folder_menu(enabled: bool) {
+pub fn set_folder_menu(enabled: bool, locale: Option<&str>) {
     write_pref(enabled);
+    if let Some(loc) = locale {
+        write_menu_locale(loc);
+    }
     if enabled {
-        install_for_current_de();
+        let label = script_label_for_locale(locale.unwrap_or(&read_menu_locale()));
+        install_for_current_de(label);
+    }
+}
+
+/// 切换应用语言时同步已启用的 Linux 文件夹右键菜单标签。
+pub fn sync_locale(locale: &str) {
+    write_menu_locale(locale);
+    if folder_menu_enabled() {
+        install_for_current_de(script_label_for_locale(locale));
     }
 }

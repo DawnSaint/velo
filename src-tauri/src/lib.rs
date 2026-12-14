@@ -282,29 +282,46 @@ fn shell_integration_state() -> ShellIntegrationState {
 }
 
 /// 前端设置面板:运行时切换文件夹或 .md 右键菜单。
-/// `kind` = "folder" | "md";`enabled` = 启用/禁用。
+/// `kind` = "folder" | "md";`enabled` = 启用/禁用;`locale` = 可选当前界面语言。
 /// Linux 只认 "folder" kind。
 #[tauri::command]
-fn set_shell_integration(kind: String, enabled: bool) {
+fn set_shell_integration(kind: String, enabled: bool, locale: Option<String>) {
     #[cfg(target_os = "windows")]
     {
         match kind.as_str() {
-            "folder" => folder_menu::set_folder_menu(enabled),
-            "md" => folder_menu::set_md_menu(enabled),
+            "folder" => folder_menu::set_folder_menu(enabled, locale.as_deref()),
+            "md" => folder_menu::set_md_menu(enabled, locale.as_deref()),
             other => log::warn!("[shell_integration] 未知的菜单种类: {other}"),
         }
     }
     #[cfg(target_os = "linux")]
     {
         match kind.as_str() {
-            "folder" => linux_menu::set_folder_menu(enabled),
+            "folder" => linux_menu::set_folder_menu(enabled, locale.as_deref()),
             "md" => log::warn!("[shell_integration] Linux 暂不支持 md 文件菜单"),
             other => log::warn!("[shell_integration] 未知的菜单种类: {other}"),
         }
     }
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
-        let _ = (kind, enabled);
+        let _ = (kind, enabled, locale);
+    }
+}
+
+/// 切换界面语言时静默同步操作系统右键菜单标签（若已启用）。
+#[tauri::command]
+fn sync_shell_menu_locale(locale: String) {
+    #[cfg(target_os = "windows")]
+    {
+        folder_menu::sync_locale(&locale);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux_menu::sync_locale(&locale);
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = locale;
     }
 }
 
@@ -364,6 +381,7 @@ pub fn run() {
             open_default_apps_settings,
             shell_integration_state,
             set_shell_integration,
+            sync_shell_menu_locale,
             #[cfg(target_os = "windows")]
             gpu_accel_state,
             #[cfg(target_os = "windows")]

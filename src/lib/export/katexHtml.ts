@@ -10,6 +10,7 @@
 // woff/ttf 引用,保证导出 HTML 完全自包含(无 fonts/ 目录也能渲染)。
 
 import type Katex from 'katex'
+import { encodeExportDiag } from './diagnostics'
 
 // katex 懒加载 —— 与 editor 侧 MathNodeViews.ts 的 getKatex 共享 Vite 拆出的
 // katex chunk(同 dynamic import 路径,ESM 缓存同一模块实例)。导出场景不需要
@@ -49,8 +50,8 @@ export async function renderKatexHtml(source: string, displayMode: boolean): Pro
     // 与 MathNodeViews 的"(空)"占位行为对齐
     return {
       html: displayMode
-        ? '<div class="math-block math-error">(空)</div>'
-        : '<span class="math-inline math-error">(空)</span>',
+        ? '<div class="math-block math-error">(empty)</div>'
+        : '<span class="math-inline math-error">(empty)</span>',
       error: null,
     }
   }
@@ -64,7 +65,7 @@ export async function renderKatexHtml(source: string, displayMode: boolean): Pro
     return { html, error: null }
   }
   catch (e: unknown) {
-    const msg = (e instanceof Error ? e.message : String(e)) || 'LaTeX 语法错误'
+    const msg = (e instanceof Error ? e.message : String(e)) || encodeExportDiag('ERR_EXPORT_KATEX_SYNTAX')
     const safe = escapeHtml(source)
     return {
       html: displayMode

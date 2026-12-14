@@ -65,7 +65,7 @@ watch([() => props.x, () => props.y], positionMenu, { flush: 'post' })
     <div
       ref="rootEl"
       v-bind="$attrs"
-      class="fixed z-[1100] min-w-48 text-gray-600 rounded-lg bg-[var(--surface-3)] py-1 text-xs shadow-[var(--shadow-popover)] dark:text-gray-200"
+      class="fixed z-[1100] min-w-48 max-w-[calc(100vw-16px)] text-gray-600 rounded-lg bg-[var(--surface-3)] py-1 text-xs shadow-[var(--shadow-popover)] dark:text-gray-200"
       :class="minWidthClass"
       :style="{ left: `${posLeft}px`, top: `${posTop}px` }"
       role="menu"

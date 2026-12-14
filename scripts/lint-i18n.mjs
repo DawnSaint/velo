@@ -133,9 +133,10 @@ function checkLocaleSymmetryAndPlaceholders() {
   return { errors, keyCount: zhKeys.size }
 }
 
-// ── 检查 3：硬编码中文扫描（剔除注释与 <style> 块） ──────────────────
+// ── 检查 3：硬编码中文扫描（TS AST 字符串字面量 + Vue 模板） ──────────
 
 const EXCLUDED_DIRS = new Set(['i18n', '__tests__', 'bench', 'test', 'assets'])
+const CONSOLE_METHODS = new Set(['log', 'info', 'warn', 'error', 'debug'])
 
 function collectSourceFiles(dir) {
   const results = []
@@ -161,110 +162,72 @@ function collectSourceFiles(dir) {
   return results
 }
 
-// 保留换行符，将 JS/TS 注释替换为等长空格（正确跳过字符串/模板字面量中的 // 与 /*）
-function maskJsComments(code) {
-  const out = []
-  let i = 0
-  const len = code.length
-  let state = 'code' // 'code' | 'single' | 'double' | 'template' | 'lineComment' | 'blockComment'
-
-  while (i < len) {
-    const ch = code[i]
-    const next = code[i + 1]
-
-    if (state === 'lineComment') {
-      if (ch === '\n') {
-        out.push('\n')
-        state = 'code'
-      } else {
-        out.push(' ')
-      }
-      i += 1
-      continue
-    }
-
-    if (state === 'blockComment') {
-      if (ch === '*' && next === '/') {
-        out.push('  ')
-        i += 2
-        state = 'code'
-      } else {
-        out.push(ch === '\n' ? '\n' : ' ')
-        i += 1
-      }
-      continue
-    }
-
-    if (state === 'single' || state === 'double' || state === 'template') {
-      out.push(ch)
-      if (ch === '\\' && i + 1 < len) {
-        out.push(next)
-        i += 2
-        continue
-      }
+function isInsideConsoleCall(node) {
+  let cur = node.parent
+  while (cur) {
+    if (ts.isCallExpression(cur)) {
+      const expr = cur.expression
       if (
-        (state === 'single' && ch === "'")
-        || (state === 'double' && ch === '"')
-        || (state === 'template' && ch === '`')
+        ts.isPropertyAccessExpression(expr)
+        && ts.isIdentifier(expr.expression)
+        && expr.expression.text === 'console'
+        && CONSOLE_METHODS.has(expr.name.text)
       ) {
-        state = 'code'
+        return true
       }
-      i += 1
-      continue
     }
-
-    // state === 'code'
-    if (ch === '/' && next === '/') {
-      out.push('  ')
-      i += 2
-      state = 'lineComment'
-      continue
-    }
-    if (ch === '/' && next === '*') {
-      out.push('  ')
-      i += 2
-      state = 'blockComment'
-      continue
-    }
-    if (ch === "'") {
-      out.push(ch)
-      state = 'single'
-      i += 1
-      continue
-    }
-    if (ch === '"') {
-      out.push(ch)
-      state = 'double'
-      i += 1
-      continue
-    }
-    if (ch === '`') {
-      out.push(ch)
-      state = 'template'
-      i += 1
-      continue
-    }
-    out.push(ch)
-    i += 1
+    cur = cur.parent
   }
+  return false
+}
 
-  return out.join('')
+function isInsideKeywordsProp(node) {
+  let cur = node.parent
+  while (cur) {
+    if (ts.isPropertyAssignment(cur) && getPropertyName(cur.name) === 'keywords') {
+      return true
+    }
+    cur = cur.parent
+  }
+  return false
+}
+
+function isIgnoredLine(rawLines, lineIdx) {
+  const rawLine = rawLines[lineIdx] ?? ''
+  const prevRawLine = lineIdx > 0 ? (rawLines[lineIdx - 1] ?? '') : ''
+  return rawLine.includes('i18n-ignore') || prevRawLine.includes('i18n-ignore-next-line')
+}
+
+function scanTsCode(code, relPath, rawLines, lineOffset, violations, seenLines) {
+  const sf = ts.createSourceFile(relPath, code, ts.ScriptTarget.Latest, true)
+  function visit(node) {
+    if (
+      ts.isStringLiteral(node)
+      || ts.isNoSubstitutionTemplateLiteral(node)
+      || ts.isTemplateHead(node)
+      || ts.isTemplateMiddle(node)
+      || ts.isTemplateTail(node)
+    ) {
+      if (CJK_REGEX.test(node.getText(sf)) && !isInsideConsoleCall(node) && !isInsideKeywordsProp(node)) {
+        const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf))
+        const absLine = lineOffset + line
+        if (!seenLines.has(absLine) && !isIgnoredLine(rawLines, absLine)) {
+          seenLines.add(absLine)
+          violations.push({
+            file: relPath,
+            line: absLine + 1,
+            content: (rawLines[absLine] ?? '').trim(),
+          })
+        }
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
 }
 
 function maskHtmlComments(text) {
   return text.replace(/<!--[\s\S]*?-->/g, m => m.replace(/[^\n]/g, ' '))
-}
-
-function maskVueContent(content) {
-  // 1. 屏蔽 <style> 块（保留换行以保持行号一致）
-  let masked = content.replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, m => m.replace(/[^\n]/g, ' '))
-  // 2. 分别处理 <script> 块内的 JS 注释
-  masked = masked.replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/g, (_, open, body, close) => {
-    return open + maskJsComments(body) + close
-  })
-  // 3. 屏蔽 <template> / 顶层 HTML 注释
-  masked = maskHtmlComments(masked)
-  return masked
 }
 
 function scanHardcodedChinese() {
@@ -274,21 +237,39 @@ function scanHardcodedChinese() {
   for (const file of files) {
     const raw = fs.readFileSync(file, 'utf8')
     const relPath = path.relative(projectRoot, file).replace(/\\/g, '/')
-    const masked = file.endsWith('.vue') ? maskVueContent(raw) : maskJsComments(raw)
     const rawLines = raw.split('\n')
-    const maskedLines = masked.split('\n')
+    const seenLines = new Set()
 
-    for (let i = 0; i < maskedLines.length; i++) {
-      if (!CJK_REGEX.test(maskedLines[i])) continue
-      const rawLine = rawLines[i] ?? ''
-      const prevRawLine = i > 0 ? (rawLines[i - 1] ?? '') : ''
-      if (rawLine.includes('i18n-ignore') || prevRawLine.includes('i18n-ignore-next-line')) {
-        continue
-      }
+    if (file.endsWith('.ts')) {
+      scanTsCode(raw, relPath, rawLines, 0, violations, seenLines)
+      continue
+    }
+
+    // .vue 文件：<script> 走 TS AST，<template> 去注释后按行扫描，<style> 跳过
+    const scriptRe = /(<script\b[^>]*>)([\s\S]*?)(<\/script>)/g
+    let match
+    while ((match = scriptRe.exec(raw)) !== null) {
+      const bodyStart = match.index + match[1].length
+      const lineOffset = raw.slice(0, bodyStart).split('\n').length - 1
+      scanTsCode(match[2], relPath, rawLines, lineOffset, violations, seenLines)
+    }
+
+    // 先剥离 <script>，再剥离 <style>（避免 <script> 注释内提及 `<style>` 导致误截断）
+    const templateOnly = maskHtmlComments(
+      raw
+        .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, m => m.replace(/[^\n]/g, ' '))
+        .replace(/<style\b[^>]*>[\s\S]*?<\/style>/g, m => m.replace(/[^\n]/g, ' ')),
+    )
+    const templateLines = templateOnly.split('\n')
+    for (let i = 0; i < templateLines.length; i++) {
+      if (!CJK_REGEX.test(templateLines[i])) continue
+      if (/:keywords\s*=/.test(templateLines[i])) continue
+      if (seenLines.has(i) || isIgnoredLine(rawLines, i)) continue
+      seenLines.add(i)
       violations.push({
         file: relPath,
         line: i + 1,
-        content: rawLine.trim(),
+        content: (rawLines[i] ?? '').trim(),
       })
     }
   }

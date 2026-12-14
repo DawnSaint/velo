@@ -57,7 +57,16 @@ fn delete_verb_both_hives(parent_path: &str, leaf: &str) {
 // ---- 文件夹右键菜单 ----
 const MENU_KEY_PATH: &str = r"Software\Classes\Directory\shell\OpenInVelo";
 const COMMAND_KEY_PATH: &str = r"Software\Classes\Directory\shell\OpenInVelo\command";
-const MENU_LABEL: &str = "在 Velo 中打开";
+const MENU_LABEL_ZH: &str = "在 Velo 中打开";
+const MENU_LABEL_EN: &str = "Open in Velo";
+
+fn menu_label_for_locale(locale: &str) -> &'static str {
+  if locale.to_ascii_lowercase().starts_with("en") {
+    MENU_LABEL_EN
+  } else {
+    MENU_LABEL_ZH
+  }
+}
 
 // ---- md 文件右键菜单(SystemFileAssociations) ----
 // GitHub Linguist + Typora + VS Code 公认的 Markdown 扩展名全集,顺序无关。
@@ -68,6 +77,7 @@ const MD_MENU_STEM: &str = r"Software\Classes\SystemFileAssociations";
 const PREF_KEY_PATH: &str = r"Software\com.velo.editor\ShellIntegration";
 const PREF_FOLDER_MENU: &str = "FolderMenu";
 const PREF_MD_MENU: &str = "MdMenu";
+const PREF_MENU_LOCALE: &str = "MenuLocale";
 
 /// 启动时调用:读 FolderMenu 偏好,按需刷新文件夹菜单的 exe 路径。
 /// best-effort:失败仅 warn,不抛错给调用方。
@@ -92,7 +102,8 @@ pub fn ensure_registered() {
         return;
       }
     };
-    if let Err(e) = register_folder_menu(&exe.to_string_lossy()) {
+    let label = menu_label_for_locale(&read_menu_locale());
+    if let Err(e) = register_folder_menu(&exe.to_string_lossy(), label) {
       log::warn!("[shell_integration] 刷新文件夹右键菜单失败: {}", e);
     }
   }
@@ -113,8 +124,11 @@ pub fn md_menu_enabled() -> bool {
 }
 
 /// 运行时切换文件夹右键菜单。写入偏好 + 注册/注销菜单树 + SHChangeNotify。
-pub fn set_folder_menu(enabled: bool) {
+pub fn set_folder_menu(enabled: bool, locale: Option<&str>) {
   write_pref(PREF_FOLDER_MENU, enabled);
+  if let Some(loc) = locale {
+    write_str_pref(PREF_MENU_LOCALE, loc);
+  }
   // debug 构建不修改注册表菜单树(避免写入 debug exe 路径),只更新偏好标志。
   #[cfg(debug_assertions)]
   {
@@ -132,7 +146,8 @@ pub fn set_folder_menu(enabled: bool) {
           return;
         }
       };
-      if let Err(e) = register_folder_menu(&exe) {
+      let label = menu_label_for_locale(locale.unwrap_or(&read_menu_locale()));
+      if let Err(e) = register_folder_menu(&exe, label) {
         log::warn!("[shell_integration] 注册文件夹右键菜单失败: {}", e);
       }
     } else {
@@ -143,8 +158,11 @@ pub fn set_folder_menu(enabled: bool) {
 }
 
 /// 运行时切换 .md 文件右键菜单。写入偏好 + 注册/注销菜单树 + SHChangeNotify。
-pub fn set_md_menu(enabled: bool) {
+pub fn set_md_menu(enabled: bool, locale: Option<&str>) {
   write_pref(PREF_MD_MENU, enabled);
+  if let Some(loc) = locale {
+    write_str_pref(PREF_MENU_LOCALE, loc);
+  }
   // debug 构建不修改注册表菜单树(避免写入 debug exe 路径),只更新偏好标志。
   #[cfg(debug_assertions)]
   {
@@ -162,11 +180,50 @@ pub fn set_md_menu(enabled: bool) {
           return;
         }
       };
-      if let Err(e) = register_md_menu(&exe) {
+      let label = menu_label_for_locale(locale.unwrap_or(&read_menu_locale()));
+      if let Err(e) = register_md_menu(&exe, label) {
         log::warn!("[shell_integration] 注册 .md 右键菜单失败: {}", e);
       }
     } else {
       unregister_md_menu();  // 双侧 best-effort,内部已处理错误
+    }
+    notify_shell_changed();
+  }
+}
+
+/// 切换应用语言时同步已启用的系统右键菜单标签。
+pub fn sync_locale(locale: &str) {
+  write_str_pref(PREF_MENU_LOCALE, locale);
+  #[cfg(debug_assertions)]
+  {
+    let _ = menu_label_for_locale(locale);
+    return;
+  }
+
+  #[cfg(not(debug_assertions))]
+  {
+    let folder_on = folder_menu_enabled();
+    let md_on = md_menu_enabled();
+    if !folder_on && !md_on {
+      return;
+    }
+    let exe = match std::env::current_exe() {
+      Ok(p) => p.to_string_lossy().to_string(),
+      Err(e) => {
+        log::warn!("[shell_integration] 取 exe 路径失败: {}", e);
+        return;
+      }
+    };
+    let label = menu_label_for_locale(locale);
+    if folder_on {
+      if let Err(e) = register_folder_menu(&exe, label) {
+        log::warn!("[shell_integration] 同步文件夹右键菜单语言失败: {}", e);
+      }
+    }
+    if md_on {
+      if let Err(e) = register_md_menu(&exe, label) {
+        log::warn!("[shell_integration] 同步 .md 右键菜单语言失败: {}", e);
+      }
     }
     notify_shell_changed();
   }
@@ -177,10 +234,10 @@ pub fn set_md_menu(enabled: bool) {
 // ---------------------------------------------------------------------------
 
 /// 写文件夹右键菜单的 verb + command。
-fn register_folder_menu(exe: &str) -> std::io::Result<()> {
+fn register_folder_menu(exe: &str, label: &str) -> std::io::Result<()> {
   let hkcu = RegKey::predef(HKEY_CURRENT_USER);
   let (menu_key, _) = hkcu.create_subkey(MENU_KEY_PATH)?;
-  menu_key.set_value("", &MENU_LABEL)?;
+  menu_key.set_value("", &label)?;
   menu_key.set_value("Icon", &format!("{},0", exe))?;
   let (cmd_key, _) = hkcu.create_subkey(COMMAND_KEY_PATH)?;
   // "%1" 必须带引号,文件夹路径含空格时未引号 = 拆词
@@ -193,14 +250,14 @@ fn unregister_folder_menu() {
   delete_verb_both_hives(r"Software\Classes\Directory\shell", "OpenInVelo");
 }
 
-/// 写三处扩展名的 md 右键菜单。
-fn register_md_menu(exe: &str) -> std::io::Result<()> {
+/// 写全部扩展名的 md 右键菜单。
+fn register_md_menu(exe: &str, label: &str) -> std::io::Result<()> {
   let hkcu = RegKey::predef(HKEY_CURRENT_USER);
   for ext in MD_EXTS {
     let verb_path = format!("{MD_MENU_STEM}\\{ext}\\shell\\OpenInVelo");
     let command_path = format!("{MD_MENU_STEM}\\{ext}\\shell\\OpenInVelo\\command");
     let (menu_key, _) = hkcu.create_subkey(&verb_path)?;
-    menu_key.set_value("", &MENU_LABEL)?;
+    menu_key.set_value("", &label)?;
     menu_key.set_value("Icon", &format!("{},0", exe))?;
     let (cmd_key, _) = hkcu.create_subkey(&command_path)?;
     cmd_key.set_value("", &format!("\"{}\" \"%1\"", exe))?;
@@ -226,8 +283,16 @@ fn read_pref(name: &str) -> Option<String> {
   prefs.get_value::<String, _>(name).ok()
 }
 
+fn read_menu_locale() -> String {
+  read_pref(PREF_MENU_LOCALE).unwrap_or_else(|| "zh-CN".to_string())
+}
+
 fn write_pref(name: &str, enabled: bool) {
   let value = if enabled { "1" } else { "0" };
+  write_str_pref(name, value);
+}
+
+fn write_str_pref(name: &str, value: &str) {
   let hkcu = RegKey::predef(HKEY_CURRENT_USER);
   if let Ok((key, _)) = hkcu.create_subkey(PREF_KEY_PATH) {
     if let Err(e) = key.set_value(name, &value) {

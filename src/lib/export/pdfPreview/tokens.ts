@@ -7,6 +7,7 @@
 // 按文档字符集运行时子集化 + 解析注入（installFontSet）。布局 / 序列化开始前
 // 必须已注入；未注入时 glyph() 会抛错而不是静默画错字。
 
+import { encodeExportDiag } from '../diagnostics'
 import type { FontKey, FontRole, PdfLayoutOptions } from './types'
 import { segmentGraphemes, type FontMeta, type FontSet, type Type3FontData } from './fontSubset'
 import { MM_TO_PT, PDF_PAPER_SIZES } from './types'
@@ -45,7 +46,7 @@ export function installFontSet(set: FontSet): void {
 }
 
 export function fontSet(): FontSet {
-  if (!activeFonts) throw new Error('字体未就绪：请先 buildPdf()')
+  if (!activeFonts) throw new Error(encodeExportDiag('ERR_PDF_FONTS_NOT_READY'))
   return activeFonts
 }
 

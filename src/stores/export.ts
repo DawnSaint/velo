@@ -20,7 +20,7 @@
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { t } from '@/i18n'
+import { currentLocale, t } from '@/i18n'
 import { save as saveDialog } from '@/tauri/dialog'
 import { writeTextFile, writeFile } from '@/tauri/fs'
 import { isTauri, convertFileSrc } from '@tauri-apps/api/core'
@@ -59,7 +59,7 @@ export const EXPORT_TYPES: ExportTypeSpec[] = [
   { type: 'pdf', label: 'PDF', ext: 'pdf', exts: ['pdf'] },
   { type: 'docx', label: 'Word', ext: 'docx', exts: ['docx'] },
   { type: 'html', label: 'HTML', ext: 'html', exts: ['html', 'htm'] },
-  { type: 'image', label: '图片', ext: 'png', exts: ['png', 'jpg', 'jpeg'] },
+  { type: 'image', label: 'Image', ext: 'png', exts: ['png', 'jpg', 'jpeg'] },
 ]
 
 function specOf(type: ExportType): ExportTypeSpec {
@@ -163,6 +163,7 @@ export const useExportStore = defineStore('export', () => {
       fontMono: editorStore.fontMono,
       fontSize: editorStore.fontSize,
       currentFilePath: docStore.currentFilePath,
+      lang: currentLocale.value,
       lightTheme: editorStore.codeLightTheme,
       darkTheme: editorStore.codeDarkTheme,
     }

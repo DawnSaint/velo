@@ -14,6 +14,7 @@
 import { parse as parseFont } from 'opentype.js'
 import { fallbackSubsetSystemFonts, resolveAndSubsetSystemFont, type Type3FontData } from '@/tauri/fonts'
 import { loadKatexWoff2Bytes } from '../katexCss'
+import { encodeExportDiag } from '../diagnostics'
 import { decompressWoff2 } from './woff2Decode'
 import hbSubsetWasmUrl from 'harfbuzzjs/dist/harfbuzz-subset.wasm?url'
 // 默认三套显式 ?url 导入（保留单测 vi.mock 入口，同时作为无设置 / 非 Tauri 的保底源）。
@@ -262,7 +263,7 @@ function loadHb(): Promise<HbExports> {
   if (!hbPromise) {
     hbPromise = fetch(hbSubsetWasmUrl)
       .then(r => {
-        if (!r.ok) throw new Error(`hb-subset wasm 加载失败: ${r.status}`)
+        if (!r.ok) throw new Error(encodeExportDiag('ERR_PDF_HB_WASM_LOAD', { status: r.status }))
         return r.arrayBuffer()
       })
       .then(async buf => {
@@ -281,7 +282,7 @@ async function hbSubset(sfnt: Uint8Array, text: string): Promise<Uint8Array> {
   const heap = () => new Uint8Array(hb.memory.buffer)
 
   const input = hb.hb_subset_input_create_or_fail()
-  if (!input) throw new Error('hb_subset_input_create_or_fail 失败')
+  if (!input) throw new Error(encodeExportDiag('ERR_PDF_HB_INPUT_CREATE'))
   const fontBuffer = hb.malloc(sfnt.byteLength)
   // heap() 必须在 malloc 之后现取：ALLOW_MEMORY_GROWTH 下 malloc 可能增长
   // 内存并 detach 旧 ArrayBuffer，提前取的视图会失效。
@@ -300,12 +301,12 @@ async function hbSubset(sfnt: Uint8Array, text: string): Promise<Uint8Array> {
     for (const ch of text) hb.hb_set_add(unicodes, ch.codePointAt(0) ?? 0)
 
     const subset = hb.hb_subset_or_fail(face, input)
-    if (!subset) throw new Error('hb_subset_or_fail 失败（字体损坏或字符集为空）')
+    if (!subset) throw new Error(encodeExportDiag('ERR_PDF_HB_SUBSET_FAILED'))
     try {
       const result = hb.hb_face_reference_blob(subset)
       const offset = hb.hb_blob_get_data(result, 0)
       const len = hb.hb_blob_get_length(result)
-      if (!len) throw new Error('子集字体为空')
+      if (!len) throw new Error(encodeExportDiag('ERR_PDF_SUBSET_EMPTY'))
       const out = heap().slice(offset, offset + len)
       hb.hb_blob_destroy(result)
       return out
@@ -454,7 +455,7 @@ export async function buildFontSet(text: string, fontPrefs?: FontStackPrefs): Pr
       ['mono', 'JetBrainsMono-Regular.woff2'],
     ] as const) {
       const sfnt = await loadBundledSfnt(filename)
-      if (!sfnt) throw new Error(`字体加载失败: ${role}`)
+      if (!sfnt) throw new Error(encodeExportDiag('ERR_PDF_FONT_LOAD', { role }))
       const ttf = await hbSubset(sfnt, text)
       const meta = extractMeta(ttf, text, role === 'mono' ? undefined : kernPairs)
       slots[role] = { meta, ttf }
@@ -506,7 +507,7 @@ export async function buildFontSet(text: string, fontPrefs?: FontStackPrefs): Pr
       // 保底：若用户栈全部未命中（如纯系统字体在非 Tauri web 环境），回退默认打包字体
       if (chains[role].length === 0) {
         const sfnt = await loadBundledSfnt(defaultFile)
-        if (!sfnt) throw new Error(`字体加载失败: ${role}`)
+        if (!sfnt) throw new Error(encodeExportDiag('ERR_PDF_FONT_LOAD', { role }))
         const ttf = await hbSubset(sfnt, text)
         const meta = extractMeta(ttf, text, roleKernPairs)
         slots[role] = { meta, ttf }
@@ -571,7 +572,7 @@ async function katexFullSfnt(filename: string): Promise<Uint8Array> {
   const hit = katexFullySfnt.get(filename)
   if (hit) return hit
   const woff2 = await loadKatexWoff2Bytes(filename)
-  if (!woff2) throw new Error(`KaTeX 字体未找到: ${filename}`)
+  if (!woff2) throw new Error(encodeExportDiag('ERR_PDF_KATEX_FONT_NOT_FOUND', { filename }))
   const sfnt = (await decompressWoff2(woff2)).slice()
   katexFullySfnt.set(filename, sfnt)
   return sfnt

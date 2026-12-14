@@ -22,6 +22,8 @@ export default {
     title: 'Search',
     openWorkspaceFirst: 'Open a workspace first',
     invalidRegex: 'Invalid regular expression',
+    needTauri: 'Workspace search requires Tauri filesystem permissions',
+    replaceNeedTauri: 'Workspace replace requires Tauri filesystem permissions',
     canceledResult: 'Stopped, showing {count} result | Stopped, showing {count} results',
     doneResult: '{count} result | {count} results',
     noMatches: 'No matches',
