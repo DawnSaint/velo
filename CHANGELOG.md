@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.3](https://github.com/DawnSaint/velo/compare/v0.8.2...v0.8.3) (2026-12-14)
+
+
+### Features
+
+* **i18n:** add core i18n engine and Phase 0 infrastructure ([426bde6](https://github.com/DawnSaint/velo/commit/426bde64fd1ee65065f01d214b504fd5bcc56d8d))
+* **i18n:** complete Phase 3 export/native localization and Phase 4 CI tightening ([f431a71](https://github.com/DawnSaint/velo/commit/f431a71ec9a7c1cce93c937aad9b7f27abe78a08))
+* **i18n:** localize ProseMirror and CodeMirror editor core ([2b97988](https://github.com/DawnSaint/velo/commit/2b97988bc186b818f49920a843798bdea690a93f))
+* **i18n:** localize shell, settings, sidebar, stores, and composables ([6181fe0](https://github.com/DawnSaint/velo/commit/6181fe0810177327831794920b28918c6241cd0e))
+
 ## [0.8.2](https://github.com/DawnSaint/velo/compare/v0.8.1...v0.8.2) (2026-12-12)
 
 
