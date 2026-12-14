@@ -30,6 +30,7 @@ import type { EditorView, NodeView, ViewMutationRecord } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
 import { foldKey } from './FoldDecoration'
 import { chevronDownSvg } from '@/components/icons/widgetIcons'
+import { onLocaleChange, t } from '@/i18n'
 
 function createFrontmatterNodeView() {
   return function frontmatterNodeViewFactory(
@@ -55,19 +56,21 @@ function createFrontmatterNodeView() {
     titleSpan.contentEditable = 'false'
     header.appendChild(titleSpan)
 
+    let currentLang = (_node.attrs.lang as string) || 'yaml'
+
     // == 折叠 chevron(▼) —— 独立 DOM,PM 不接管,click 走 foldKey 集中 toggle ==
     const chevron = document.createElement('button')
     chevron.type = 'button'
     chevron.className = 'velo-icon-btn velo-frontmatter-fold-btn'
     chevron.contentEditable = 'false'
-    chevron.title = '展开'
-    chevron.setAttribute('aria-label', '展开')
+    chevron.title = t('editor.fold.expand')
+    chevron.setAttribute('aria-label', t('editor.fold.expand'))
     chevron.innerHTML = chevronDownSvg(14)
     // 初始态:默认展开(data-fold-state='expanded');update() 会再同步一次
     chevron.setAttribute('data-fold-state', 'expanded')
     function setChevronCollapsed(collapsed: boolean): void {
       chevron.setAttribute('data-fold-state', collapsed ? 'collapsed' : 'expanded')
-      chevron.title = collapsed ? '展开' : '折叠'
+      chevron.title = collapsed ? t('editor.fold.expand') : t('editor.fold.collapse')
       chevron.setAttribute('aria-label', chevron.title)
     }
     chevron.addEventListener('mousedown', (e) => {
@@ -100,10 +103,14 @@ function createFrontmatterNodeView() {
     langBtn.contentEditable = 'false'
     function refreshLangChip(lang: string): void {
       const kind = lang === 'toml' ? 'toml' : 'yaml'
+      currentLang = kind
       langBtn.setAttribute('data-lang', kind)
       langBtn.textContent = kind.toUpperCase() // YAML / TOML
-      langBtn.title = `当前格式: ${kind.toUpperCase()}，点击切换为 ${kind === 'toml' ? 'YAML' : 'TOML'}`
-      langBtn.setAttribute('aria-label', `当前格式 ${kind}，点击切换`)
+      langBtn.title = t('editor.frontmatter.formatTitle', {
+        current: kind.toUpperCase(),
+        next: kind === 'toml' ? 'YAML' : 'TOML',
+      })
+      langBtn.setAttribute('aria-label', t('editor.frontmatter.formatAria', { current: kind }))
     }
     refreshLangChip((_node.attrs.lang as string) || 'yaml')
     langBtn.addEventListener('mousedown', (e) => {
@@ -146,6 +153,11 @@ function createFrontmatterNodeView() {
       dom.classList.toggle('is-collapsed', collapsed)
     }
 
+    const unsubLocale = onLocaleChange(() => {
+      refreshChevron()
+      refreshLangChip(currentLang)
+    })
+
     return {
       dom,
       contentDOM: code,
@@ -156,6 +168,9 @@ function createFrontmatterNodeView() {
         // 同步 wrapper 的 data-lang(供 CSS 区分 yaml / toml 色调),同样由 update 驱动。
         dom.setAttribute('data-lang', newNode.attrs.lang === 'toml' ? 'toml' : 'yaml')
         return true
+      },
+      destroy() {
+        unsubLocale()
       },
       // header(含 chevron)内事件隔离:click/mousedown 不交给 PM,chev click 自管
       stopEvent(event: Event) {

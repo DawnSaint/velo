@@ -21,3 +21,9 @@
  * 脱节,Ctrl+S 写盘会写出错误的转义串)。
  */
 export const SKIP_CONTENT_EMIT = 'velo:skipContentEmit'
+
+/**
+ * 设为 true 时,通知所有持有本地化 UI 文案的 ProseMirror Decoration 插件原地重建装饰,
+ * 实现界面语言热切换而不销毁 EditorView 或丢失撤销栈。
+ */
+export const LOCALE_CHANGED_META = 'velo:localeChanged'

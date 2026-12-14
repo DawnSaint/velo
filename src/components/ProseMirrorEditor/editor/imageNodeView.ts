@@ -3,6 +3,7 @@ import type { EditorView, NodeView } from 'prosemirror-view'
 
 import { triggerImageEdit } from '../image/imageEditPlugin'
 import { codeXmlSvg } from '@/components/icons/widgetIcons'
+import { onLocaleChange, t } from '@/i18n'
 import { createSelectionSync } from '../nodes/selectionSync'
 import { attachImageErrorFallback } from './imageErrorPlaceholder'
 
@@ -55,7 +56,7 @@ export function createImageNodeView(opts: ImageViewOptions) {
     const editBtn = document.createElement('button')
     editBtn.type = 'button'
     editBtn.className = 'velo-icon-btn velo-icon-btn--hidden velo-icon-btn--on-media image-edit-btn'
-    editBtn.title = '编辑图片源码'
+    editBtn.title = t('editor.image.editSource')
     editBtn.innerHTML = codeXmlSvg(12)
     // capture 阶段拦 mousedown:stopPropagation → PM 不抢 selection(NodeSelection
     //   保持,否则点按钮瞬间图片取消选中、按钮消失);preventDefault → 不让按钮抢
@@ -89,7 +90,7 @@ export function createImageNodeView(opts: ImageViewOptions) {
         // 落盘后的 src 写回这个节点,所以这里不提供 input UI。
         const placeholder = document.createElement('span')
         placeholder.className = 'image-edit'
-        placeholder.textContent = '粘贴或拖入图片'
+        placeholder.textContent = t('editor.image.dropPlaceholder')
         frame.appendChild(placeholder)
       } else {
         const img = document.createElement('img')
@@ -129,6 +130,12 @@ export function createImageNodeView(opts: ImageViewOptions) {
       getNode: () => node,
     })
 
+    const unsubLocale = onLocaleChange(() => {
+      editBtn.title = t('editor.image.editSource')
+      const placeholder = wrapper.querySelector('.image-edit')
+      if (placeholder) placeholder.textContent = t('editor.image.dropPlaceholder')
+    })
+
     return {
       dom: wrapper,
       update(newNode: PMNode) {
@@ -148,6 +155,7 @@ export function createImageNodeView(opts: ImageViewOptions) {
         return true
       },
       destroy() {
+        unsubLocale()
         selectionSync.destroy()
       },
     }

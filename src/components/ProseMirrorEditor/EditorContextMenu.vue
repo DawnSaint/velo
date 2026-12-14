@@ -9,6 +9,7 @@ import { ChevronRight } from '@lucide/vue'
 import ContextMenuShell from '../ContextMenuShell.vue'
 import TableSizePicker from '../editor/TableSizePicker.vue'
 import { formatShortcutKey } from './editor/shortcuts/registry'
+import { t } from '@/i18n'
 
 export type EditorMenuAction = 'cut' | 'copy' | 'paste'
 
@@ -92,7 +93,7 @@ function onTableSelect(rows: number, cols: number) {
       @mouseenter="closeTableSubmenu"
       @click="fire('cut')"
     >
-      <span class="ctx-menu-item__label">剪切</span>
+      <span class="ctx-menu-item__label">{{ t('editor.contextMenu.cut') }}</span>
       <span class="velo-kbd">{{ cutShortcut }}</span>
     </button>
 
@@ -103,7 +104,7 @@ function onTableSelect(rows: number, cols: number) {
       @mouseenter="closeTableSubmenu"
       @click="fire('copy')"
     >
-      <span class="ctx-menu-item__label">复制</span>
+      <span class="ctx-menu-item__label">{{ t('editor.contextMenu.copy') }}</span>
       <span class="velo-kbd">{{ copyShortcut }}</span>
     </button>
 
@@ -114,7 +115,7 @@ function onTableSelect(rows: number, cols: number) {
       @mouseenter="closeTableSubmenu"
       @click="fire('paste')"
     >
-      <span class="ctx-menu-item__label">粘贴</span>
+      <span class="ctx-menu-item__label">{{ t('editor.contextMenu.paste') }}</span>
       <span class="velo-kbd">{{ pasteShortcut }}</span>
     </button>
 
@@ -128,7 +129,7 @@ function onTableSelect(rows: number, cols: number) {
         @mouseenter="openTableSubmenu"
         @click="openTableSubmenu"
       >
-        <span class="ctx-menu-item__label">插入表格</span>
+        <span class="ctx-menu-item__label">{{ t('editor.contextMenu.insertTable') }}</span>
         <span class="velo-kbd">{{ tableShortcut }}</span>
         <ChevronRight class="ml-1 h-3.5 w-3.5 shrink-0 opacity-60" />
       </button>

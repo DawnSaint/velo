@@ -48,6 +48,8 @@ import { codeWrapPlugin } from './nodes/CodeWrapPlugin'
 import { codeLineNumberPlugin } from './nodes/CodeLineNumberWidget'
 import { findHighlight } from './findreplace/findHighlight'
 import { linkClickPlugin } from './plugins/linkClick'
+import { LOCALE_CHANGED_META } from './editor/transactionMeta'
+import { currentLocale, t } from '@/i18n'
 import type { Node as PMNode } from 'prosemirror-model'
 
 const props = defineProps<{
@@ -359,7 +361,7 @@ function createView() {
 
   try {
     const newDoc = parseMarkdown(props.newContent)
-    if (!newDoc) throw new Error('无法解析新版本内容')
+    if (!newDoc) throw new Error(t('editor.diff.parseNewFailed'))
 
     const view = new EditorView(containerRef.value, {
       state: makeState(newDoc),
@@ -447,6 +449,14 @@ watch(
     }
   },
 )
+
+// 语言热切换:重建 diff 装饰(段落拆分/合并提示与类型变更 tooltip)并通知内嵌 Decoration 插件。
+watch(currentLocale, () => {
+  const view = viewRef.value
+  if (!view || view.isDestroyed) return
+  view.dispatch(view.state.tr.setMeta(LOCALE_CHANGED_META, true))
+  applyOldDoc(view)
+})
 </script>
 
 <template>
@@ -456,7 +466,7 @@ watch(
     :class="{ 'velo-hide-scrollbar': hideScrollbar }"
   >
     <div v-if="error" class="p-4 text-sm text-red-500">
-      diff 渲染失败:{{ error }}
+      {{ t('editor.diff.renderFailed', { error }) }}
     </div>
     <div ref="containerRef" class="velo-editor velo-diff-editor" />
   </div>

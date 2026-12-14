@@ -19,6 +19,7 @@ import {
   clampTableCols,
   clampTableRows,
 } from './tableInsert'
+import { t } from '@/i18n'
 
 defineOptions({ inheritAttrs: false })
 
@@ -191,7 +192,7 @@ function onKeydown(event: KeyboardEvent) {
       v-bind="$attrs"
       tabindex="-1"
       role="dialog"
-      aria-label="选择表格尺寸"
+      :aria-label="t('editor.tablePicker.dialogAria')"
       data-testid="table-size-picker"
       class="table-size-picker fixed z-[1150] select-none rounded-lg border border-[var(--surface-border)] bg-[var(--surface-3)] p-2.5 text-xs text-[var(--chrome-text-primary)] shadow-[var(--shadow-popover)] outline-none"
       :style="{ left: `${posLeft}px`, top: `${posTop}px` }"
@@ -215,7 +216,7 @@ function onKeydown(event: KeyboardEvent) {
               'is-selected': r <= selectedRows && c <= selectedCols,
               'is-header': r === 1 && r <= selectedRows && c <= selectedCols,
             }"
-            :aria-label="`${r} 行 ${c} 列`"
+            :aria-label="t('editor.tablePicker.cellAria', { rows: r, cols: c })"
             :data-testid="`table-cell-${r}-${c}`"
             @mouseenter="onCellHover(r, c)"
             @mousedown.prevent
@@ -232,7 +233,7 @@ function onKeydown(event: KeyboardEvent) {
             type="number"
             :min="TABLE_MIN_ROWS"
             :max="TABLE_MAX_ROWS"
-            aria-label="表格行数"
+            :aria-label="t('editor.tablePicker.rowsAria')"
             data-testid="table-rows-input"
             class="table-size-input"
             @input="onRowsInputChange"
@@ -244,7 +245,7 @@ function onKeydown(event: KeyboardEvent) {
             type="number"
             :min="TABLE_MIN_COLS"
             :max="TABLE_MAX_COLS"
-            aria-label="表格列数"
+            :aria-label="t('editor.tablePicker.colsAria')"
             data-testid="table-cols-input"
             class="table-size-input"
             @input="onColsInputChange"
@@ -258,7 +259,7 @@ function onKeydown(event: KeyboardEvent) {
           @mousedown.prevent
           @click="submit"
         >
-          插入
+          {{ t('editor.tablePicker.insert') }}
         </button>
       </div>
     </div>

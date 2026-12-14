@@ -19,6 +19,7 @@ import { ChevronDown, ChevronRight, ChevronUp, X } from '@lucide/vue'
 import { replaceInText, type FindOptions, type Match } from './pattern'
 import type { FindReplaceBackend } from './types'
 import { findIntentKey } from '@/components/editor/findreplace/findIntent'
+import { t } from '@/i18n'
 
 const props = defineProps<{
   open: boolean
@@ -72,8 +73,8 @@ const hasError = computed(() => {
 
 const matchCountText = computed(() => {
   if (!query.value) return ''
-  if (hasError.value) return '正则错误'
-  if (matches.value.length === 0) return '无结果'
+  if (hasError.value) return t('editor.findReplace.regexError')
+  if (matches.value.length === 0) return t('editor.findReplace.noResults')
   return `${currentIndex.value + 1} / ${matches.value.length}`
 })
 
@@ -369,7 +370,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
         <button
           type="button"
           class="absolute left-0.5 top-1/2 -translate-y-1/2 flex w-6 h-6 shrink-0 items-center justify-center rounded text-gray-500 transition-colors dark:text-gray-400"
-          :title="showReplace ? '隐藏替换' : '显示替换'"
+          :title="showReplace ? t('editor.findReplace.hideReplace') : t('editor.findReplace.showReplace')"
           @click="toggleReplace"
         >
           <ChevronDown v-if="showReplace" :size="12" />
@@ -380,7 +381,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
           v-model="query"
           type="text"
           data-fr-input="find"
-          placeholder="查找"
+          :placeholder="t('editor.findReplace.findPlaceholder')"
           class="w-full rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] py-1 pl-6 pr-7 text-xs text-gray-900/80 outline-none transition-colors focus:border-[var(--md-primary-color)] dark:text-gray-100/80"
           :class="{ 'border-red-400 focus:border-red-400 focus:ring-red-400/25 dark:border-red-500': hasError }"
           @keydown="onFindKeydown"
@@ -390,7 +391,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
           type="button"
           data-fr-input="find-clear"
           class="absolute right-1 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-600 dark:hover:text-gray-300"
-          title="清空"
+          :title="t('common.clear')"
           @click="clearQuery"
         >
           <X class="size-3" :stroke-width="2.5" />
@@ -406,7 +407,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
         type="button"
         :disabled="matches.length === 0"
         class="flex size-7 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-30 dark:text-gray-400"
-        title="上一个 (Shift+Enter)"
+        :title="t('editor.findReplace.prevTitle')"
         @click="findPrev"
       >
         <ChevronUp :size="12" />
@@ -415,7 +416,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
         type="button"
         :disabled="matches.length === 0"
         class="flex size-7 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] dark:text-gray-400"
-        title="下一个 (Enter)"
+        :title="t('editor.findReplace.nextTitle')"
         @click="findNext"
       >
         <ChevronDown :size="12" />
@@ -424,7 +425,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
         type="button"
         class="flex size-7 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] dark:text-gray-400"
         :class="{ 'bg-[var(--surface-pressed)] text-gray-900 dark:text-gray-100': caseSensitive }"
-        title="区分大小写"
+        :title="t('editor.findReplace.caseSensitive')"
         @click="caseSensitive = !caseSensitive"
       >
         <span class="text-xs font-semibold">Aa</span>
@@ -433,7 +434,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
         type="button"
         class="flex size-7 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] dark:text-gray-400"
         :class="{ 'bg-[var(--surface-pressed)] text-gray-900 dark:text-gray-100': wholeWord }"
-        title="全词匹配"
+        :title="t('editor.findReplace.wholeWord')"
         @click="wholeWord = !wholeWord"
       >
         <span class="text-xs font-semibold italic">W</span>
@@ -442,7 +443,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
         type="button"
         class="flex size-7 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] dark:text-gray-400"
         :class="{ 'bg-[var(--surface-pressed)] text-gray-900 dark:text-gray-100': regex }"
-        title="正则表达式"
+        :title="t('editor.findReplace.regex')"
         @click="regex = !regex"
       >
         <span class="text-[10px] font-semibold">.*</span>
@@ -450,7 +451,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
       <button
         type="button"
         class="flex size-7 shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] dark:text-gray-400"
-        title="关闭 (Esc)"
+        :title="t('editor.findReplace.closeTitle')"
         @click="close"
       >
         <X :size="12" />
@@ -466,7 +467,7 @@ function onReplaceKeydown(e: KeyboardEvent) {
         v-model="replacement"
         type="text"
         data-fr-input="replace"
-        placeholder="替换为"
+        :placeholder="t('editor.findReplace.replacePlaceholder')"
         class="min-w-0 flex-1 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] px-2 py-1 text-xs text-gray-900/80 outline-none transition-colors focus:outline-none focus:border-[var(--md-primary-color)] dark:text-gray-100/80"
         @keydown="onReplaceKeydown"
       >
@@ -474,19 +475,19 @@ function onReplaceKeydown(e: KeyboardEvent) {
         type="button"
         :disabled="matches.length === 0"
         class="shrink-0 rounded px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-30 dark:text-gray-300"
-        title="替换当前 (Enter)"
+        :title="t('editor.findReplace.replaceCurrentTitle')"
         @click="replaceCurrent"
       >
-        替换
+        {{ t('common.replace') }}
       </button>
       <button
         type="button"
         :disabled="matches.length === 0"
         class="shrink-0 rounded px-2 py-1 text-xs text-gray-600 transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-30 dark:text-gray-300"
-        title="全部替换"
+        :title="t('editor.findReplace.replaceAllTitle')"
         @click="replaceAll"
       >
-        全部
+        {{ t('common.all') }}
       </button>
     </div>
   </div>

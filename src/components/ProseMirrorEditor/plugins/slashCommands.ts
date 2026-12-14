@@ -14,6 +14,7 @@ import { insertTable } from '../editor/shortcuts/commands/tableCommands'
 import { linkClickPluginKey } from './linkClick'
 import { imageEditKey } from '../image/imageEditPlugin'
 import { syntaxAutoFormatPlugin } from './syntaxAutoFormat'
+import { t, type MessageKey } from '@/i18n'
 
 export type SlashCommandGroup = 'basic' | 'common'
 
@@ -56,7 +57,7 @@ export interface SlashCommandRange {
 
 export interface SlashCommandItem {
   id: string
-  label: string
+  labelKey: MessageKey
   group: SlashCommandGroup
   keywords: readonly string[]
   icon: SlashIconName
@@ -66,9 +67,9 @@ export interface SlashCommandItem {
   execute: (view: EditorView, range: SlashCommandRange) => boolean
 }
 
-export const SLASH_GROUP_LABELS: Record<SlashCommandGroup, string> = {
-  basic: '基础',
-  common: '常用',
+export const SLASH_GROUP_LABEL_KEYS: Record<SlashCommandGroup, MessageKey> = {
+  basic: 'editor.slash.groups.basic',
+  common: 'editor.slash.groups.common',
 }
 
 // ============================================================
@@ -145,14 +146,14 @@ function replaceParagraphWithBlock(
 
 function makeHeadingCommand(
   level: 1 | 2 | 3 | 4 | 5 | 6,
-  label: string,
+  labelKey: MessageKey,
   extraKeywords: string[],
 ): SlashCommandItem {
   return {
     id: `heading-${level}`,
-    label,
+    labelKey,
     group: 'basic',
-    keywords: [`h${level}`, `heading${level}`, '#'.repeat(level), 'biaoti', 'bt', '标题', ...extraKeywords],
+    keywords: [`h${level}`, `heading${level}`, '#'.repeat(level), 'biaoti', 'bt', '标题', ...extraKeywords], // i18n-ignore
     icon: `h${level}`,
     iconTone: 'blue',
     isAvailable: (state) => !isInsideTable(state),
@@ -166,17 +167,17 @@ function makeHeadingCommand(
 
 export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   // ── 基础 ──────────────────────────────────────────────────────────
-  makeHeadingCommand(1, '一级标题', ['yiji', 'yj', 'title', '大标题']),
-  makeHeadingCommand(2, '二级标题', ['erji', 'ej']),
-  makeHeadingCommand(3, '三级标题', ['sanji', 'sj']),
-  makeHeadingCommand(4, '四级标题', ['siji']),
-  makeHeadingCommand(5, '五级标题', ['wuji']),
-  makeHeadingCommand(6, '六级标题', ['liuji']),
+  makeHeadingCommand(1, 'editor.slash.items.heading1', ['yiji', 'yj', 'title', '大标题', '一级标题']), // i18n-ignore
+  makeHeadingCommand(2, 'editor.slash.items.heading2', ['erji', 'ej', '二级标题']), // i18n-ignore
+  makeHeadingCommand(3, 'editor.slash.items.heading3', ['sanji', 'sj', '三级标题']), // i18n-ignore
+  makeHeadingCommand(4, 'editor.slash.items.heading4', ['siji', '四级标题']), // i18n-ignore
+  makeHeadingCommand(5, 'editor.slash.items.heading5', ['wuji', '五级标题']), // i18n-ignore
+  makeHeadingCommand(6, 'editor.slash.items.heading6', ['liuji', '六级标题']), // i18n-ignore
   {
     id: 'ordered-list',
-    label: '有序列表',
+    labelKey: 'editor.slash.items.orderedList',
     group: 'basic',
-    keywords: ['ol', 'ordered', 'number', 'list', '1.', 'youxu', 'yxlb', '编号', '列表'],
+    keywords: ['ol', 'ordered', 'number', 'list', '1.', 'youxu', 'yxlb', '编号', '列表', '有序列表'], // i18n-ignore
     icon: 'ordered-list',
     iconTone: 'indigo',
     isAvailable: (state) => !isInsideTable(state) && !isInsideListItem(state),
@@ -191,9 +192,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'bullet-list',
-    label: '无序列表',
+    labelKey: 'editor.slash.items.bulletList',
     group: 'basic',
-    keywords: ['ul', 'bullet', 'list', '-', '*', 'wuxu', 'wxlb', '项目符号', '列表'],
+    keywords: ['ul', 'bullet', 'list', '-', '*', 'wuxu', 'wxlb', '项目符号', '列表', '无序列表'], // i18n-ignore
     icon: 'bullet-list',
     iconTone: 'indigo',
     isAvailable: (state) => !isInsideTable(state) && !isInsideListItem(state),
@@ -208,9 +209,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'code-block',
-    label: '代码块',
+    labelKey: 'editor.slash.items.codeBlock',
     group: 'basic',
-    keywords: ['code', 'codeblock', 'pre', '```', 'daima', 'dmk', '程序'],
+    keywords: ['code', 'codeblock', 'pre', '```', 'daima', 'dmk', '程序', '代码块'], // i18n-ignore
     icon: 'code-block',
     iconTone: 'emerald',
     isAvailable: (state) => !isInsideTable(state),
@@ -218,9 +219,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'blockquote',
-    label: '引用',
+    labelKey: 'editor.slash.items.blockquote',
     group: 'basic',
-    keywords: ['quote', 'blockquote', '>', 'yinyong', 'yy'],
+    keywords: ['quote', 'blockquote', '>', 'yinyong', 'yy', '引用'], // i18n-ignore
     icon: 'quote',
     iconTone: 'blue',
     isAvailable: (state) => !isInsideTable(state),
@@ -233,9 +234,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'hr',
-    label: '分隔线',
+    labelKey: 'editor.slash.items.hr',
     group: 'basic',
-    keywords: ['hr', 'divider', 'line', '---', '***', 'fengexian', 'fgx', '分割线', '水平线'],
+    keywords: ['hr', 'divider', 'line', '---', '***', 'fengexian', 'fgx', '分割线', '分隔线', '水平线'], // i18n-ignore
     icon: 'hr',
     iconTone: 'orange',
     isAvailable: (state) => !isInsideTable(state),
@@ -250,9 +251,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'link',
-    label: '链接',
+    labelKey: 'editor.slash.items.link',
     group: 'basic',
-    keywords: ['link', 'url', 'href', 'a', 'lianjie', 'lj', '超链接'],
+    keywords: ['link', 'url', 'href', 'a', 'lianjie', 'lj', '超链接', '链接'], // i18n-ignore
     icon: 'link',
     iconTone: 'blue',
     execute: (view, range) => {
@@ -282,9 +283,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   // ── 常用 ──────────────────────────────────────────────────────────
   {
     id: 'task-list',
-    label: '任务列表',
+    labelKey: 'editor.slash.items.taskList',
     group: 'common',
-    keywords: ['task', 'todo', 'checkbox', 'check', '[]', 'renwu', 'rw', '待办'],
+    keywords: ['task', 'todo', 'checkbox', 'check', '[]', 'renwu', 'rw', '待办', '任务列表'], // i18n-ignore
     icon: 'task-list',
     iconTone: 'indigo',
     isAvailable: (state) => !isInsideTable(state) && !isInsideListItem(state),
@@ -302,9 +303,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'image',
-    label: '图片',
+    labelKey: 'editor.slash.items.image',
     group: 'common',
-    keywords: ['image', 'img', 'pic', 'photo', 'tupian', 'tp'],
+    keywords: ['image', 'img', 'pic', 'photo', 'tupian', 'tp', '图片'], // i18n-ignore
     icon: 'image',
     iconTone: 'amber',
     execute: (view, range) => {
@@ -332,9 +333,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'table',
-    label: '表格',
+    labelKey: 'editor.slash.items.table',
     group: 'common',
-    keywords: ['table', 'grid', 'biaoge', 'bg'],
+    keywords: ['table', 'grid', 'biaoge', 'bg', '表格'], // i18n-ignore
     icon: 'table',
     iconTone: 'cyan',
     isAvailable: (state) => !isInsideTable(state),
@@ -348,9 +349,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'math-block',
-    label: '数学公式',
+    labelKey: 'editor.slash.items.mathBlock',
     group: 'common',
-    keywords: ['math', 'latex', 'katex', 'formula', '$$', 'gongshi', 'shuxue', 'gs'],
+    keywords: ['math', 'latex', 'katex', 'formula', '$$', 'gongshi', 'shuxue', 'gs', '数学公式'], // i18n-ignore
     icon: 'math',
     iconTone: 'violet',
     isAvailable: (state) => !isInsideTable(state),
@@ -366,9 +367,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'mermaid',
-    label: 'Mermaid 图表',
+    labelKey: 'editor.slash.items.mermaid',
     group: 'common',
-    keywords: ['mermaid', 'diagram', 'chart', 'flow', 'tubiao', 'liuchengtu', 'tb', '流程图'],
+    keywords: ['mermaid', 'diagram', 'chart', 'flow', 'tubiao', 'liuchengtu', 'tb', '流程图', '图表'], // i18n-ignore
     icon: 'mermaid',
     iconTone: 'emerald',
     isAvailable: (state) => !isInsideTable(state),
@@ -382,9 +383,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'alert',
-    label: '警告框',
+    labelKey: 'editor.slash.items.alert',
     group: 'common',
-    keywords: ['alert', 'callout', 'note', 'tip', 'warning', 'admonition', 'jinggao', 'tishi', 'jg', '提示'],
+    keywords: ['alert', 'callout', 'note', 'tip', 'warning', 'admonition', 'jinggao', 'tishi', 'jg', '提示', '警告框'], // i18n-ignore
     icon: 'alert',
     iconTone: 'amber',
     isAvailable: (state) => !isInsideTable(state),
@@ -400,9 +401,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'toc',
-    label: '目录',
+    labelKey: 'editor.slash.items.toc',
     group: 'common',
-    keywords: ['toc', 'outline', 'contents', '[toc]', 'mulu', 'ml'],
+    keywords: ['toc', 'outline', 'contents', '[toc]', 'mulu', 'ml', '目录'], // i18n-ignore
     icon: 'toc',
     iconTone: 'blue',
     isAvailable: (state) => isTopLevelParagraph(state),
@@ -417,9 +418,9 @@ export const SLASH_COMMANDS: readonly SlashCommandItem[] = [
   },
   {
     id: 'footnote',
-    label: '脚注',
+    labelKey: 'editor.slash.items.footnote',
     group: 'common',
-    keywords: ['footnote', 'fn', '[^', 'jiaozhu', 'jz'],
+    keywords: ['footnote', 'fn', '[^', 'jiaozhu', 'jz', '脚注'], // i18n-ignore
     icon: 'footnote',
     iconTone: 'rose',
     isAvailable: (state) => isTopLevelParagraph(state),
@@ -451,7 +452,7 @@ export function filterSlashCommands(query: string, state?: EditorState): SlashCo
       continue
     }
     if (
-      item.label.toLowerCase().includes(q)
+      t(item.labelKey).toLowerCase().includes(q)
       || item.id.toLowerCase().includes(q)
       || item.keywords.some((kw) => kw.toLowerCase().includes(q))
     ) {

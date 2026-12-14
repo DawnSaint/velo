@@ -25,6 +25,7 @@ import {
   toggleMermaidSourceAt,
 } from './MermaidDecoration'
 import type { MermaidContextTarget } from '../plugins/mermaidContextMenu'
+import { t } from '@/i18n'
 
 export type MermaidMenuAction =
   | 'toggle-source'
@@ -104,11 +105,11 @@ function svgAreaOf(view: EditorView, ctx: MermaidContextTarget): HTMLElement {
       sib = sib.nextElementSibling
     }
   }
-  throw new Error('图表节点已失效,请重新右键')
+  throw new Error(t('editor.mermaidMenu.nodeInvalid'))
 }
 
 async function copyText(text: string, successMessage: string): Promise<void> {
-  if (!(await writeClipboardText(text))) throw new Error('无法写入剪贴板')
+  if (!(await writeClipboardText(text))) throw new Error(t('editor.contextMenu.clipboardWriteFailed'))
   useNotifyStore().success(successMessage)
 }
 
@@ -141,8 +142,8 @@ async function saveMermaidFile(
     } else {
       await writeFile(path, new Uint8Array(await payload.blob.arrayBuffer()))
     }
-    notify.success(`已保存:${path}`, undefined, {
-      label: '在文件夹中显示',
+    notify.success(t('editor.contextMenu.savedTo', { path }), undefined, {
+      label: t('editor.contextMenu.revealInFolder'),
       onClick: () => { void revealItemInDir(path).catch(() => {}) },
     })
     return
@@ -161,7 +162,7 @@ async function saveMermaidFile(
     document.body.appendChild(link)
     link.click()
     link.remove()
-    notify.success(`已下载:${defaultName}`)
+    notify.success(t('editor.contextMenu.downloaded', { name: defaultName }))
   } finally {
     // 立刻 revoke 会让部分内核的下载还没开始就拿到失效 URL
     window.setTimeout(() => URL.revokeObjectURL(url), 0)
@@ -176,7 +177,7 @@ export async function runMermaidMenuAction(
 ): Promise<void> {
   const notify = useNotifyStore()
   if (!view || view.isDestroyed) {
-    notify.error('编辑器已关闭')
+    notify.error(t('editor.contextMenu.editorClosed'))
     return
   }
 
@@ -185,67 +186,67 @@ export async function runMermaidMenuAction(
       // ── 编辑 ──────────────────────────────────────────────
       case 'toggle-source': {
         if (!view.editable) {
-          notify.info('只读模式下不可修改')
+          notify.info(t('editor.contextMenu.readOnlyBlocked'))
           return
         }
         const live = liveBlock(view, ctx)
-        if (!live) throw new Error('图表节点已变化,请重新右键')
+        if (!live) throw new Error(t('editor.mermaidMenu.nodeChanged'))
         toggleMermaidSourceAt(view, live.blockStart + 1)
         return
       }
       case 'copy': {
-        await copyText(fencedBlock(currentSource(view, ctx)), '已复制图表节点')
+        await copyText(fencedBlock(currentSource(view, ctx)), t('editor.mermaidMenu.copiedBlock'))
         return
       }
       case 'cut': {
         if (!view.editable) {
-          notify.info('只读模式下不可修改')
+          notify.info(t('editor.contextMenu.readOnlyBlocked'))
           return
         }
         const live = liveBlock(view, ctx)
-        if (!live) throw new Error('图表节点已变化,请重新右键')
+        if (!live) throw new Error(t('editor.mermaidMenu.nodeChanged'))
         // 先成功写入剪贴板再删节点 —— 复制失败绝不丢内容
         if (!(await writeClipboardText(fencedBlock(live.node.textContent)))) {
-          throw new Error('无法写入剪贴板')
+          throw new Error(t('editor.contextMenu.clipboardWriteFailed'))
         }
         deleteMermaidBlockAt(view, live.blockStart + 1)
-        notify.success('已剪切图表节点')
+        notify.success(t('editor.mermaidMenu.cutBlock'))
         return
       }
       case 'copy-source': {
-        await copyText(plainSource(currentSource(view, ctx)), '已复制 Mermaid 代码')
+        await copyText(plainSource(currentSource(view, ctx)), t('editor.mermaidMenu.copiedSource'))
         return
       }
       case 'delete': {
         if (!view.editable) {
-          notify.info('只读模式下不可修改')
+          notify.info(t('editor.contextMenu.readOnlyBlocked'))
           return
         }
         const live = liveBlock(view, ctx)
-        if (!live) throw new Error('图表节点已变化,请重新右键')
+        if (!live) throw new Error(t('editor.mermaidMenu.nodeChanged'))
         deleteMermaidBlockAt(view, live.blockStart + 1)
-        notify.success('已删除图表节点')
+        notify.success(t('editor.mermaidMenu.deletedBlock'))
         return
       }
 
       // ── 图片 / 导出 ────────────────────────────────────────
       case 'copy-image': {
         await copyMermaidAsImage(svgAreaOf(view, ctx))
-        notify.success('已复制为图片')
+        notify.success(t('editor.mermaidMenu.copiedImage'))
         return
       }
       case 'copy-svg': {
-        await copyText(mermaidStandaloneSvg(svgAreaOf(view, ctx)), '已复制 SVG 代码')
+        await copyText(mermaidStandaloneSvg(svgAreaOf(view, ctx)), t('editor.mermaidMenu.copiedSvg'))
         return
       }
       case 'save-png': {
         const blob = await mermaidPngBlob(svgAreaOf(view, ctx))
-        await saveMermaidFile('png', 'PNG 图片', 'mermaid-diagram.png', { kind: 'binary', blob })
+        await saveMermaidFile('png', t('editor.mermaidMenu.filterPng'), 'mermaid-diagram.png', { kind: 'binary', blob })
         return
       }
       case 'save-svg': {
         const svg = mermaidStandaloneSvg(svgAreaOf(view, ctx))
-        await saveMermaidFile('svg', 'SVG 矢量图', 'mermaid-diagram.svg', {
+        await saveMermaidFile('svg', t('editor.mermaidMenu.filterSvg'), 'mermaid-diagram.svg', {
           kind: 'text',
           text: svg,
           mime: 'image/svg+xml',
@@ -253,7 +254,7 @@ export async function runMermaidMenuAction(
         return
       }
       case 'save-source': {
-        await saveMermaidFile('mmd', 'Mermaid 源码', 'mermaid-diagram.mmd', {
+        await saveMermaidFile('mmd', t('editor.mermaidMenu.filterSource'), 'mermaid-diagram.mmd', {
           kind: 'text',
           text: plainSource(currentSource(view, ctx)),
           mime: 'text/plain',
@@ -262,6 +263,6 @@ export async function runMermaidMenuAction(
       }
     }
   } catch (e) {
-    notify.error(`操作失败:${formatError(e)}`)
+    notify.error(t('editor.contextMenu.operationFailed', { error: formatError(e) }))
   }
 }

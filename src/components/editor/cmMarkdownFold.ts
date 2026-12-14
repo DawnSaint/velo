@@ -23,6 +23,7 @@ import {
   type Text,
 } from '@codemirror/state'
 import { chevronDownSvg } from '@/components/icons/widgetIcons'
+import { currentLocale, t } from '@/i18n'
 
 export interface FoldInfo {
   /** 折叠起点(首行行尾 pos) */
@@ -159,25 +160,32 @@ export function getMarkdownFoldMap(doc: Text): Map<number, FoldInfo> {
 
 export const foldRangeEffect = StateEffect.define<FoldInfo>()
 export const unfoldRangeEffect = StateEffect.define<{ from: number, to: number }>()
+export const cmFoldLocaleEffect = StateEffect.define<string>()
 
 class FoldPlaceholderWidget extends WidgetType {
   constructor(
     readonly lineCount: number,
     readonly from: number,
     readonly to: number,
+    readonly locale: string,
   ) {
     super()
   }
 
   eq(other: FoldPlaceholderWidget): boolean {
-    return this.lineCount === other.lineCount && this.from === other.from && this.to === other.to
+    return (
+      this.lineCount === other.lineCount
+      && this.from === other.from
+      && this.to === other.to
+      && this.locale === other.locale
+    )
   }
 
   toDOM(view: EditorView): HTMLElement {
     const span = document.createElement('span')
     span.className = 'velo-cm-fold-placeholder'
-    span.textContent = `··· ${this.lineCount} 行`
-    span.title = '点击展开'
+    span.textContent = `··· ${t('editor.code.lineCount', { count: this.lineCount })}`
+    span.title = t('editor.fold.clickToExpand')
     span.addEventListener('mousedown', (e) => {
       e.preventDefault()
       e.stopPropagation()
@@ -224,7 +232,7 @@ const cmFoldField = StateField.define<DecorationSet>({
             filter: (f) => f !== from,
             add: [
               Decoration.replace({
-                widget: new FoldPlaceholderWidget(lineCount, from, to),
+                widget: new FoldPlaceholderWidget(lineCount, from, to, currentLocale.value),
               }).range(from, to),
             ],
           })
@@ -235,6 +243,23 @@ const cmFoldField = StateField.define<DecorationSet>({
         next = next.update({
           filter: (f, t) => !(f === from && t === to),
         })
+      }
+      else if (e.is(cmFoldLocaleEffect)) {
+        const locale = e.value
+        const rebuilt: ReturnType<Decoration['range']>[] = []
+        const iter = next.iter()
+        while (iter.value) {
+          const w = iter.value.spec.widget
+          if (w instanceof FoldPlaceholderWidget) {
+            rebuilt.push(
+              Decoration.replace({
+                widget: new FoldPlaceholderWidget(w.lineCount, iter.from, iter.to, locale),
+              }).range(iter.from, iter.to),
+            )
+          }
+          iter.next()
+        }
+        next = Decoration.set(rebuilt, true)
       }
     }
     return next
@@ -250,12 +275,15 @@ const cmFoldField = StateField.define<DecorationSet>({
 // ============================================================
 
 class FoldGutterMarker extends GutterMarker {
-  constructor(readonly collapsed: boolean) {
+  constructor(
+    readonly collapsed: boolean,
+    readonly locale: string,
+  ) {
     super()
   }
 
   eq(other: FoldGutterMarker): boolean {
-    return this.collapsed === other.collapsed
+    return this.collapsed === other.collapsed && this.locale === other.locale
   }
 
   toDOM(): HTMLElement {
@@ -263,29 +291,43 @@ class FoldGutterMarker extends GutterMarker {
     el.className = this.collapsed
       ? 'velo-cm-fold-marker is-collapsed'
       : 'velo-cm-fold-marker'
-    el.title = this.collapsed ? '展开' : '折叠'
+    el.title = this.collapsed ? t('editor.fold.expand') : t('editor.fold.collapse')
     el.innerHTML = chevronDownSvg(12)
     return el
   }
 }
 
-const expandedMarker = new FoldGutterMarker(false)
-const collapsedMarker = new FoldGutterMarker(true)
+const markerCache = new Map<string, { expanded: FoldGutterMarker, collapsed: FoldGutterMarker }>()
+
+function getMarkersForLocale(locale: string) {
+  let pair = markerCache.get(locale)
+  if (!pair) {
+    pair = {
+      expanded: new FoldGutterMarker(false, locale),
+      collapsed: new FoldGutterMarker(true, locale),
+    }
+    markerCache.set(locale, pair)
+  }
+  return pair
+}
 
 const cmFoldGutter = gutter({
   class: 'velo-cm-fold-gutter',
   lineMarker(view, line) {
+    const { expanded, collapsed } = getMarkersForLocale(currentLocale.value)
     const folded = getFoldedRangeAtLine(view, line.to)
-    if (folded) return collapsedMarker
+    if (folded) return collapsed
     const info = getMarkdownFoldMap(view.state.doc).get(line.from)
-    return info ? expandedMarker : null
+    return info ? expanded : null
   },
   lineMarkerChange(update) {
     return update.docChanged || update.transactions.some(
-      t => t.effects.some(e => e.is(foldRangeEffect) || e.is(unfoldRangeEffect)),
+      tr => tr.effects.some(
+        e => e.is(foldRangeEffect) || e.is(unfoldRangeEffect) || e.is(cmFoldLocaleEffect),
+      ),
     )
   },
-  initialSpacer: () => expandedMarker,
+  initialSpacer: () => getMarkersForLocale(currentLocale.value).expanded,
   domEventHandlers: {
     mousedown(view, line, event) {
       const target = event.target as HTMLElement | null

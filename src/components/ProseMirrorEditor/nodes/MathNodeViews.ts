@@ -1,6 +1,7 @@
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state'
 import type Katex from 'katex'
 import { observeLazy, unobserveLazy } from './lazyRender'
+import { onLocaleChange, t } from '@/i18n'
 
 // ========== katex 懒加载 ==========
 //
@@ -43,8 +44,8 @@ async function renderKatex(source: string, el: HTMLElement, displayMode: boolean
   catch (e: any) {
     const errSpan = document.createElement('span')
     errSpan.className = 'math-error'
-    errSpan.textContent = source || '(空)'
-    errSpan.title = e?.message || 'LaTeX 语法错误'
+    errSpan.textContent = source || t('editor.math.empty')
+    errSpan.title = e?.message || t('editor.math.syntaxError')
     el.appendChild(errSpan)
   }
 }
@@ -194,9 +195,15 @@ function createMathInlineView(node: any, view: any, getPos: () => number) {
     target.innerHTML = ''
     const ph = document.createElement('span')
     ph.className = 'math-empty-placeholder'
-    ph.textContent = '公式'
+    ph.textContent = t('editor.math.placeholder')
     target.appendChild(ph)
   }
+
+  const unsubLocale = onLocaleChange(() => {
+    const emptyPh = display.querySelector('.math-empty-placeholder')
+    if (emptyPh) emptyPh.textContent = t('editor.math.placeholder')
+    else if (display.querySelector('.math-error')) showDisplay()
+  })
 
   // selectionchange 监听:文档级事件(浏览器在 selection 变化时触发),触发时
   // view.state.selection 已被 PM 同步更新,可直接读。
@@ -257,6 +264,7 @@ function createMathInlineView(node: any, view: any, getPos: () => number) {
       return true
     },
     destroy() {
+      unsubLocale()
       unobserveLazy(dom)
       view.dom.ownerDocument.removeEventListener('selectionchange', onSelectionChange)
     },
@@ -388,9 +396,23 @@ function createMathBlockView(node: any, view: any, getPos: () => number) {
     target.innerHTML = ''
     const ph = document.createElement('div')
     ph.className = 'math-empty-placeholder'
-    ph.textContent = '公式'
+    ph.textContent = t('editor.math.placeholder')
     target.appendChild(ph)
   }
+
+  const unsubLocale = onLocaleChange(() => {
+    const emptyPh = display.querySelector('.math-empty-placeholder')
+    if (emptyPh) {
+      emptyPh.textContent = t('editor.math.placeholder')
+      return
+    }
+    const lazyPh = display.querySelector('.math-lazy-placeholder')
+    if (lazyPh) {
+      lazyPh.textContent = t('editor.math.placeholder')
+      return
+    }
+    if (display.querySelector('.math-error')) showDisplay()
+  })
 
   const onSelectionChange = () => { syncMode() }
   view.dom.ownerDocument.addEventListener('selectionchange', onSelectionChange)
@@ -452,6 +474,7 @@ function createMathBlockView(node: any, view: any, getPos: () => number) {
       return true
     },
     destroy() {
+      unsubLocale()
       unobserveLazy(dom)
       view.dom.ownerDocument.removeEventListener('selectionchange', onSelectionChange)
     },
@@ -470,7 +493,7 @@ function renderLazyPlaceholder(target: HTMLElement, block: boolean): void {
   target.innerHTML = ''
   const ph = document.createElement(block ? 'div' : 'span')
   ph.className = 'math-lazy-placeholder'
-  ph.textContent = block ? '公式' : 'ƒ'
+  ph.textContent = block ? t('editor.math.placeholder') : 'ƒ'
   target.appendChild(ph)
 }
 

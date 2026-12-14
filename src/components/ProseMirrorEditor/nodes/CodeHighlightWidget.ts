@@ -63,6 +63,8 @@ import { codeWrapKey, isCodeBlockWrapped } from './CodeWrapPlugin'
 import { mermaidDecoKey } from './MermaidDecoration'
 import { scanDoc } from './docScanCache'
 import { getViewport, isInViewport, viewportKey } from './viewportPlugin'
+import { currentLocale, t } from '@/i18n'
+import { LOCALE_CHANGED_META } from '../editor/transactionMeta'
 
 // ============================================================
 //  Plugin state
@@ -168,7 +170,7 @@ function makeHeaderDom(
     const foldBtn = document.createElement('button')
     foldBtn.type = 'button'
     foldBtn.className = 'velo-icon-btn velo-code-fold-btn'
-    foldBtn.title = isFolded ? '展开' : '折叠'
+    foldBtn.title = isFolded ? t('editor.code.expand') : t('editor.code.fold')
     foldBtn.contentEditable = 'false'
     foldBtn.innerHTML = chevronDownSvg(14)
     foldBtn.addEventListener('mousedown', (e) => {
@@ -189,7 +191,7 @@ function makeHeaderDom(
         ? 'expanded'
         : 'collapsed'
       wrap.setAttribute('data-fold-state', next)
-      foldBtn.title = next === 'collapsed' ? '展开' : '折叠'
+      foldBtn.title = next === 'collapsed' ? t('editor.code.expand') : t('editor.code.fold')
       foldBtn.setAttribute('aria-label', foldBtn.title)
       toggleFold()
     })
@@ -212,7 +214,7 @@ function makeHeaderDom(
   langInput.value = lang
   langInput.placeholder = 'plain text'
   langInput.spellcheck = false
-  langInput.setAttribute('aria-label', '代码块语言')
+  langInput.setAttribute('aria-label', t('editor.code.languageAria'))
   langInput.contentEditable = 'false'
 
   let dropdown: HTMLDivElement | null = null
@@ -425,7 +427,7 @@ function makeHeaderDom(
   const lineCount = getCode().split('\n').length
   const infoSpan = document.createElement('span')
   infoSpan.className = 'velo-code-fold-info'
-  infoSpan.textContent = `${lineCount} 行`
+  infoSpan.textContent = t('editor.code.lineCount', { count: lineCount })
   wrap.appendChild(infoSpan)
 
   // 自动换行 toggle 按钮(wrap):点击切换 pre 的 white-space 模式。
@@ -434,7 +436,7 @@ function makeHeaderDom(
   const wrapBtn = document.createElement('button')
   wrapBtn.type = 'button'
   wrapBtn.className = 'velo-icon-btn velo-code-wrap-btn'
-  wrapBtn.title = isWrapped ? '取消自动换行' : '自动换行'
+  wrapBtn.title = isWrapped ? t('editor.code.unwrap') : t('editor.code.wrap')
   wrapBtn.contentEditable = 'false'
   wrapBtn.innerHTML = isWrapped ? wrapTextSvg(14) : nowrapSvg(14)
   wrapBtn.addEventListener('mousedown', (e) => {
@@ -453,7 +455,7 @@ function makeHeaderDom(
   const lineBtn = document.createElement('button')
   lineBtn.type = 'button'
   lineBtn.className = 'velo-icon-btn velo-code-line-btn'
-  lineBtn.title = hasLineNumbers ? '隐藏行号' : '显示行号'
+  lineBtn.title = hasLineNumbers ? t('editor.code.hideLineNumbers') : t('editor.code.showLineNumbers')
   lineBtn.contentEditable = 'false'
   lineBtn.innerHTML = hasLineNumbers ? listOrderedSvg(14) : alignJustifySvg(14)
   lineBtn.addEventListener('mousedown', (e) => {
@@ -472,7 +474,7 @@ function makeHeaderDom(
   copyBtn.type = 'button'
   copyBtn.className = 'velo-icon-btn'
   copyBtn.setAttribute('data-testid', 'code-copy-btn')
-  copyBtn.title = '复制代码'
+  copyBtn.title = t('editor.code.copy')
   copyBtn.contentEditable = 'false'
   copyBtn.innerHTML = copySvg(12)
   copyBtn.addEventListener('mousedown', (e) => {
@@ -669,7 +671,7 @@ function buildDecosForCodeBlock(
     // 同一门控(同视口/同 seen),PM 会把多个 node decoration 的 class 合并
     // (velo-folded / data-velo-wrap / 此处共存的既有路径)。
     decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'velo-code-has-header' }))
-    const key = `${CODE_HEADER_KEY_PREFIX}${pos}:${lang}:${hashCode(code)}:${isWrapped}:${hasLineNumbers}`
+    const key = `${CODE_HEADER_KEY_PREFIX}${pos}:${lang}:${hashCode(code)}:${isWrapped}:${hasLineNumbers}:${currentLocale.value}`
     decos.push(
       Decoration.widget(pos, (view, getPos) => {
         const resolvePos = () => {
@@ -918,8 +920,14 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
           decoSet: null,
         }
       }
-      // fold / mermaid / codeWrap / lineNumbers 状态变化 → header 渲染变化 → 全量重建
-      if (tr.getMeta(foldKey) || tr.getMeta(mermaidDecoKey) || tr.getMeta(codeWrapKey) || tr.getMeta(lineNumbersKey)) {
+      // fold / mermaid / codeWrap / lineNumbers / locale 状态变化 → header 渲染变化 → 全量重建
+      if (
+        tr.getMeta(foldKey)
+        || tr.getMeta(mermaidDecoKey)
+        || tr.getMeta(codeWrapKey)
+        || tr.getMeta(lineNumbersKey)
+        || tr.getMeta(LOCALE_CHANGED_META)
+      ) {
         return { ...prev, seenSet, decoSet: null }
       }
       // viewport 变化(滚动)→ 粘性增量:只**追加**新进视口块的 decoration,

@@ -18,8 +18,15 @@
 //     真实 DOM 在下次 renderDescs / destroy 时对不上。
 
 import { imageOffSvg } from '@/components/icons/widgetIcons'
+import { onLocaleChange, t } from '@/i18n'
 
-const ERROR_TEXT = '图片加载异常'
+onLocaleChange(() => {
+  if (typeof document === 'undefined') return
+  const text = t('editor.image.loadError')
+  document.querySelectorAll('.velo-image-error-text').forEach((el) => {
+    el.textContent = text
+  })
+})
 
 // 容器 / 失败态 class 只在本模块内使用,不对外导出;PENDING 由 imageEditPlugin
 // 在 widget 重建时切换,是唯一需要跨模块共享的一个。
@@ -40,7 +47,7 @@ export function createImageErrorPlaceholder(source?: string): HTMLSpanElement {
 
   const text = document.createElement('span')
   text.className = 'velo-image-error-text'
-  text.textContent = ERROR_TEXT
+  text.textContent = t('editor.image.loadError')
 
   box.append(icon, text)
   return box

@@ -32,10 +32,10 @@
 
 ### Phase 2：ProseMirror 与 CodeMirror 编辑器内核
 
-- [ ] 在 `transactionMeta.ts` 引入 `LOCALE_CHANGED_META`，在 `EditorInner.vue` 监听 `currentLocale` 派发刷新事务。
-- [ ] 改造 `CodeHighlightWidget`、`MermaidDecoration`、`FoldDecoration`、`TocDecoration`、`FrontmatterNodeView`、`MathNodeViews`、`HtmlNodeView`、`imageNodeView`、`imageErrorPlaceholder` 支持语言热更新。
-- [ ] 改造 `slashCommands.ts`、`shortcuts/bindings.ts`、`blockDiff.ts`、`imageContextActions.ts`、`mermaidContextActions.ts` 及 5 个编辑器右键菜单组件。
-- [ ] 改造共享编辑器组件：`FindReplace.vue`、`TableSizePicker.vue`、`cmMarkdownFold.ts`、`treeDrop.ts`、`SourceModeEditor.vue`。
+- [x] 在 `transactionMeta.ts` 引入 `LOCALE_CHANGED_META`，在 `EditorInner.vue` 监听 `currentLocale` 派发刷新事务。
+- [x] 改造 `CodeHighlightWidget`、`MermaidDecoration`、`FoldDecoration`、`TocDecoration`、`FrontmatterNodeView`、`MathNodeViews`、`HtmlNodeView`、`imageNodeView`、`imageErrorPlaceholder` 支持语言热更新。
+- [x] 改造 `slashCommands.ts`、`shortcuts/bindings.ts`、`blockDiff.ts`、`imageContextActions.ts`、`mermaidContextActions.ts` 及 5 个编辑器右键菜单组件。
+- [x] 改造共享编辑器组件：`FindReplace.vue`、`TableSizePicker.vue`、`cmMarkdownFold.ts`、`treeDrop.ts`、`SourceModeEditor.vue`。
 
 ### Phase 3：导出引擎、跨端（Rust / 壳集成 / NSIS）与示例文档
 

@@ -27,7 +27,8 @@ import {
   shikiExtensions,
   setShikiTheme,
 } from '@/components/editor/shikiCmPlugin'
-import { cmMarkdownFoldExtensions } from '@/components/editor/cmMarkdownFold'
+import { cmMarkdownFoldExtensions, cmFoldLocaleEffect } from '@/components/editor/cmMarkdownFold'
+import { currentLocale } from '@/i18n'
 import { buildCmMarkdownKeymap } from '@/components/editor/cmMarkdownCommands'
 import FindReplace from '@/components/editor/findreplace/FindReplace.vue'
 import ScrollEdgeFade from '@/components/editor/ScrollEdgeFade.vue'
@@ -718,6 +719,13 @@ watch(
     if (enabled) scheduleCenterCm(view)
   },
 )
+
+// 语言热切换:通知 CM6 折叠扩展重建占位符文案与 gutter tooltip(不丢失折叠态与撤销栈)。
+watch(currentLocale, (loc) => {
+  const view = viewRef.value
+  if (!view) return
+  view.dispatch({ effects: cmFoldLocaleEffect.of(loc) })
+})
 
 // ============================================================
 //  挂载 / 销毁

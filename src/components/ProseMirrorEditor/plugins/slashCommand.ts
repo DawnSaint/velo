@@ -21,6 +21,7 @@ import {
   filterSlashCommands,
   type SlashCommandItem,
 } from './slashCommands'
+import { currentLocale, t } from '@/i18n'
 
 const SLASH_PATTERN = /^\/([^\s]*)$/
 
@@ -200,11 +201,11 @@ export function createSlashCommandPlugin(
           () => {
             const span = document.createElement('span')
             span.className = 'velo-slash-placeholder'
-            span.textContent = '输入关键词'
+            span.textContent = t('editor.slash.placeholder')
             span.setAttribute('contenteditable', 'false')
             return span
           },
-          { side: 1, key: 'velo-slash-placeholder' },
+          { side: 1, key: `velo-slash-placeholder:${currentLocale.value}` },
         )
         return DecorationSet.create(state.doc, [widget])
       },

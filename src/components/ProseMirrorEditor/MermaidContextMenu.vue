@@ -10,6 +10,7 @@
 import { computed, ref } from 'vue'
 import ContextMenuShell from '../ContextMenuShell.vue'
 import type { MermaidMenuAction } from './nodes/mermaidContextActions'
+import { t } from '@/i18n'
 
 defineProps<{
   /** 视口坐标(mouseEvent.clientX/Y,ContextMenuShell 内部再翻转 / clamp) */
@@ -45,46 +46,46 @@ function fire(action: MermaidMenuAction) {
       data-testid="mermaid-toggle-source"
       @click="fire('toggle-source')"
     >
-      {{ isEditing ? '收起源代码' : '展开源代码' }}
+      {{ isEditing ? t('editor.mermaidMenu.collapseSource') : t('editor.mermaidMenu.expandSource') }}
     </button>
     <button
       class="ctx-menu-item"
       data-testid="mermaid-copy"
-      title="复制整个图表节点(含 ```mermaid 围栏),可直接粘贴回文档"
+      :title="t('editor.mermaidMenu.copyTitle')"
       @click="fire('copy')"
     >
-      复制
+      {{ t('editor.contextMenu.copy') }}
     </button>
     <button
       v-if="editable"
       class="ctx-menu-item"
       data-testid="mermaid-cut"
-      title="复制整个图表节点并删除"
+      :title="t('editor.mermaidMenu.cutTitle')"
       @click="fire('cut')"
     >
-      剪切
+      {{ t('editor.contextMenu.cut') }}
     </button>
     <button class="ctx-menu-item" data-testid="mermaid-copy-source" @click="fire('copy-source')">
-      复制 Mermaid 代码
+      {{ t('editor.mermaidMenu.copySource') }}
     </button>
 
     <div class="ctx-menu-separator" />
 
     <!-- 图片 / 导出组 -->
     <button class="ctx-menu-item" data-testid="mermaid-copy-image" @click="fire('copy-image')">
-      复制为图片
+      {{ t('editor.mermaidMenu.copyImage') }}
     </button>
     <button class="ctx-menu-item" data-testid="mermaid-copy-svg" @click="fire('copy-svg')">
-      复制 SVG 代码
+      {{ t('editor.mermaidMenu.copySvg') }}
     </button>
     <button class="ctx-menu-item" data-testid="mermaid-save-png" @click="fire('save-png')">
-      另存为图片…
+      {{ t('editor.mermaidMenu.savePng') }}
     </button>
     <button class="ctx-menu-item" data-testid="mermaid-save-svg" @click="fire('save-svg')">
-      另存为 SVG…
+      {{ t('editor.mermaidMenu.saveSvg') }}
     </button>
     <button class="ctx-menu-item" data-testid="mermaid-save-source" @click="fire('save-source')">
-      另存为 Mermaid 源码…
+      {{ t('editor.mermaidMenu.saveSource') }}
     </button>
 
     <template v-if="editable">
@@ -94,7 +95,7 @@ function fire(action: MermaidMenuAction) {
         data-testid="mermaid-delete"
         @click="fire('delete')"
       >
-        删除节点
+        {{ t('editor.mermaidMenu.deleteNode') }}
       </button>
     </template>
   </ContextMenuShell>

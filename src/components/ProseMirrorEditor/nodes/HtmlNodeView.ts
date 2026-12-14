@@ -32,6 +32,7 @@ import { Plugin, PluginKey, TextSelection } from 'prosemirror-state'
 import type { EditorView, NodeView } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
 import { codeXmlSvg } from '@/components/icons/widgetIcons'
+import { onLocaleChange, t } from '@/i18n'
 import { attachImageErrorFallback } from '../editor/imageErrorPlaceholder'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { htmlSourceEditKey } from '../plugins/htmlSourceEdit'
@@ -92,7 +93,7 @@ function createHtmlBlockView(
   const toggleBtn = document.createElement('button')
   toggleBtn.type = 'button'
   toggleBtn.className = 'velo-icon-btn velo-icon-btn--hidden html-source-toggle-btn'
-  toggleBtn.title = '编辑 HTML 源码'
+  toggleBtn.title = t('editor.html.editSource')
   toggleBtn.innerHTML = codeXmlSvg(12)
   toggleBtn.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return
@@ -148,6 +149,10 @@ function createHtmlBlockView(
 
   showDisplay()
 
+  const unsubLocale = onLocaleChange(() => {
+    toggleBtn.title = t('editor.html.editSource')
+  })
+
   return {
     dom,
     update: (newNode) => {
@@ -163,7 +168,9 @@ function createHtmlBlockView(
     ignoreMutation: () => true,
     // 内部事件不让 ProseMirror 抢(用户点 summary 时正常折叠)
     stopEvent: () => true,
-    destroy() {},
+    destroy() {
+      unsubLocale()
+    },
   }
 }
 

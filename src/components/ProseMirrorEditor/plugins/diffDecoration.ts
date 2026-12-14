@@ -58,6 +58,7 @@ import {
 } from './diffCommon'
 import { buildTablePairDecorations } from './tableDiff'
 import { getViewport, isInViewport, viewportKey } from '../nodes/viewportPlugin'
+import { t } from '@/i18n'
 import { attachImageErrorFallback } from '../editor/imageErrorPlaceholder'
 import {
   extractWysiwygAnchors,
@@ -373,7 +374,7 @@ export function buildDiffPlan(
       const decos: Decoration[] = []
       // 第 2..N 个新 block 前加边界提示(首 block 是拆分前内容的延续,不标)
       for (let k = 1; k < op.newIndices.length; k++) {
-        decos.push(boundaryHintWidget(newBlocks[op.newIndices[k]].pos, '段落在此拆分'))
+        decos.push(boundaryHintWidget(newBlocks[op.newIndices[k]].pos, t('editor.diff.paragraphSplit')))
       }
       const first = newBlocks[op.newIndices[0]]
       const last = newBlocks[op.newIndices[op.newIndices.length - 1]]
@@ -386,7 +387,7 @@ export function buildDiffPlan(
         kind: 'modified',
         from: b.pos,
         to: b.pos + b.size,
-        decos: [boundaryHintWidget(b.pos, `${op.oldIndices.length} 个段落已合并`)],
+        decos: [boundaryHintWidget(b.pos, t('editor.diff.paragraphsMerged', { count: op.oldIndices.length }))],
       })
     }
     else if (op.kind === 'pair') {

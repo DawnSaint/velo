@@ -89,6 +89,8 @@ import { useFoldStore } from '@/stores/folding'
 import { useDocumentStore } from '@/stores/document'
 import { scanDoc } from './docScanCache'
 import { viewportKey } from './viewportPlugin'
+import { t } from '@/i18n'
+import { LOCALE_CHANGED_META } from '../editor/transactionMeta'
 // useFoldStore / useDocumentStore 在 view factory 内 lazy 调用 —— 模块顶层
 // 调 pinia 还没就绪,view factory 跑时已经在 component context 内。
 
@@ -443,7 +445,7 @@ function makeToggleWidget(
   // data-fold-cs:contentStart,syncToggleState 据此查 collapsedSet 同步属性
   btn.dataset.foldCs = String(contentStart)
   btn.setAttribute('data-fold-state', isCollapsed ? 'collapsed' : 'expanded')
-  const title = isCollapsed ? '展开' : '折叠'
+  const title = isCollapsed ? t('editor.fold.expand') : t('editor.fold.collapse')
   btn.title = title
   btn.setAttribute('aria-label', title)
   // 始终用 chevron-down(▼),旋转靠 CSS `transform: rotate(-90deg)` 实现
@@ -471,7 +473,7 @@ function makeToggleWidget(
     const currentlyCollapsed = s ? s.collapsedSet.has(contentStart) : isCollapsed
     const nextCollapsed = !currentlyCollapsed
     btn.setAttribute('data-fold-state', nextCollapsed ? 'collapsed' : 'expanded')
-    btn.title = nextCollapsed ? '展开' : '折叠'
+    btn.title = nextCollapsed ? t('editor.fold.expand') : t('editor.fold.collapse')
     btn.setAttribute('aria-label', btn.title)
     view.dispatch(view.state.tr.setMeta(foldKey, { toggle: contentStart }))
   })
@@ -488,7 +490,7 @@ function syncToggleState(view: EditorView, s: FoldState) {
     if (!cs) return
     const isCollapsed = s.collapsedSet.has(cs)
     el.setAttribute('data-fold-state', isCollapsed ? 'collapsed' : 'expanded')
-    el.title = isCollapsed ? '展开' : '折叠'
+    el.title = isCollapsed ? t('editor.fold.expand') : t('editor.fold.collapse')
     el.setAttribute('aria-label', el.title)
   })
 }
@@ -763,6 +765,7 @@ const foldDecoPlugin = new Plugin<FoldState>({
       // selection-only:如果文档中有 fold_placeholder,is-selected 高亮依赖选区,需重建;
       // 没有 fold_placeholder 时可以安全跳过(返回同一引用)。
       if (!meta && !tr.docChanged) {
+        if (tr.getMeta(LOCALE_CHANGED_META)) return { ...prev, decoSet: null }
         // viewport 变化:fold 始终全量(velo-folded 不能因滚出视口而丢失),跳过重建
         if (tr.getMeta(viewportKey)) return prev
         if (scanDoc(tr.doc).foldPlaceholders.length === 0) return prev

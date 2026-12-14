@@ -115,6 +115,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **`toMarkdown` 转义污染**：session 活跃期间 `toMarkdown` 会把源码里的 `![` / `[` / `(` / `<` 转义，与渲染态序列化不同 → 误判 dirty。`getSourceEditRanges` 在 onChange 用占位符绕开；`SKIP_CONTENT_EMIT` 只用于瞬时视图切换事务，commit / Escape 必须回写。
 - **折叠是纯视觉、不改 doc**：折叠点（contentStart）写入 plugin state 的 `Set<number>`，`tr.mapping.map(pos, -1)` 跟住 doc 变化；区段挂 `velo-folded` → `display:none`，round-trip 不受污染。持久化走 stable key（`makeStableKey`），恢复用 `initCollapsedKeys` meta。`fold_placeholder`（`...`）的点击展开交由 PM 原生 `MouseDown` → `handleClickOn` 链路处理，不得在 `handleDOMEvents.mousedown` 中对其调用 `event.preventDefault()`（PM `runCustomHandler` 会因 `defaultPrevented` 跳过 `handlers.mousedown`，导致点击 `...` 右半侧时 `MouseDown` 未创建、`handleClickOn` 不触发）；选区覆盖 `fold_placeholder` 时的复制 / 剪切在 `handleDOMEvents.{copy,cut}` 复用与 `foldDeleteCommand` 一致的扩展区间，并通过 `transformCopied` 递归剥除切片中的 `fold_placeholder`。
 - **多 session 并存必须全退避**：`getActiveEditRanges` 返回所有活跃 session 范围，`tryInlineSyntaxes` 用 `rangesIntersect` 任一相交即跳过；表格整表 `replaceWith` 会把 session 区间压翻，是必须一并守住的防线。
+- **界面语言热更新不重建编辑器实例**：`EditorInner.vue` 与 `WysiwygDiffView.vue` 监听 `currentLocale` 派发 `LOCALE_CHANGED_META` 空事务，各 Decoration 插件（CodeHighlight / Mermaid / Fold / Toc）据此清 `decoSet` 并将 `currentLocale.value` 纳入 widget `key` 原地重建文案；常驻 NodeView（Frontmatter / Math / Html / Image）订阅 `onLocaleChange` 并在 `destroy()` 取消订阅；源码模式（`SourceModeEditor.vue`）派发 CM6 `cmFoldLocaleEffect` 刷新折叠占位与 gutter tooltip。全程保留光标、折叠态与撤销历史。
 
 ### 渲染层
 

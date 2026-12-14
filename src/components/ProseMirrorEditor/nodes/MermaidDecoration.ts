@@ -43,6 +43,8 @@ import {
 import { isMermaidFolded, foldKey } from './FoldDecoration'
 import { scanDoc } from './docScanCache'
 import { getViewport, isInViewport, viewportKey } from './viewportPlugin'
+import { currentLocale, t } from '@/i18n'
+import { LOCALE_CHANGED_META } from '../editor/transactionMeta'
 
 // ========== pele 懒加载 ==========
 //
@@ -255,7 +257,7 @@ function buildDecosForMermaidBlock(
     {
       block: true,
       side: -2,
-      key: `mermaid-widget:${isEditing ? 'edit' : 'view'}:${source}`,
+      key: `mermaid-widget:${isEditing ? 'edit' : 'view'}:${currentLocale.value}:${source}`,
       ignoreSelection: true,
     },
   ))
@@ -424,7 +426,7 @@ function makeToggleBtn(getPos: () => number | undefined, isEditing: boolean): HT
   // 折叠态(SVG 显示 / pre 隐藏)→ chevron-up(向上,点击展开 code block)
   // 展开态(pre 显示)→ chevron-down(向下,点击收起 code block)
   // (避免叉号歧义;后续要做可缩放/拖动,这是唯一切换入口)
-  const title = isEditing ? '收起源码' : '展开源码'
+  const title = isEditing ? t('editor.mermaid.collapseSource') : t('editor.mermaid.expandSource')
   btn.title = title
   btn.setAttribute('aria-label', title)
   btn.innerHTML = isEditing
@@ -453,7 +455,7 @@ function openMermaidPreview(svgArea: HTMLElement): boolean {
     const markup = serializeStandaloneSvg(svg, computed)
     const { width, height } = getSvgDimensions(svg)
     const background = computed.getPropertyValue('--pele-bg').trim() || undefined
-    useImagePreviewStore().openSvg({ markup, width, height, background }, 'Mermaid 图表')
+    useImagePreviewStore().openSvg({ markup, width, height, background }, t('editor.mermaid.diagramLabel'))
     return true
   }
   catch {
@@ -465,8 +467,8 @@ function makeZoomBtn(svgArea: HTMLElement): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.className = 'velo-icon-btn mermaid-btn mermaid-btn-zoom'
-  btn.title = '放大预览'
-  btn.setAttribute('aria-label', '放大预览')
+  btn.title = t('editor.mermaid.zoomPreview')
+  btn.setAttribute('aria-label', t('editor.mermaid.zoomPreview'))
   btn.innerHTML = maximizeSvg(14)
   btn.addEventListener('mousedown', (e) => {
     e.preventDefault()
@@ -476,7 +478,7 @@ function makeZoomBtn(svgArea: HTMLElement): HTMLElement {
     e.preventDefault()
     e.stopPropagation()
     if (!openMermaidPreview(svgArea)) {
-      useNotifyStore().warning('图表尚未渲染完成')
+      useNotifyStore().warning(t('editor.mermaid.notRendered'))
     }
   })
   return btn
@@ -486,8 +488,8 @@ function makeCopyBtn(svgArea: HTMLElement): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.className = 'velo-icon-btn mermaid-btn mermaid-btn-copy'
-  btn.title = '复制为图片'
-  btn.setAttribute('aria-label', '复制为图片')
+  btn.title = t('editor.mermaid.copyAsImage')
+  btn.setAttribute('aria-label', t('editor.mermaid.copyAsImage'))
   btn.innerHTML = copySvg(14)
   btn.addEventListener('mousedown', (e) => {
     e.preventDefault()
@@ -498,20 +500,20 @@ function makeCopyBtn(svgArea: HTMLElement): HTMLElement {
     e.stopPropagation()
     void copyMermaidAsImage(svgArea)
       .then(() => {
-        btn.title = '已复制图片'
-        btn.setAttribute('aria-label', '已复制图片')
+        btn.title = t('editor.mermaid.copiedImage')
+        btn.setAttribute('aria-label', t('editor.mermaid.copiedImage'))
         btn.innerHTML = checkSvg(14)
         btn.classList.add('velo-copy-flash-ok')
         window.setTimeout(() => {
-          btn.title = '复制为图片'
-          btn.setAttribute('aria-label', '复制为图片')
+          btn.title = t('editor.mermaid.copyAsImage')
+          btn.setAttribute('aria-label', t('editor.mermaid.copyAsImage'))
           btn.innerHTML = copySvg(14)
           btn.classList.remove('velo-copy-flash-ok')
         }, 1500)
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
-        useNotifyStore().error(`复制 Mermaid 图片失败：${message}`)
+        useNotifyStore().error(t('editor.mermaid.copyImageFailed', { error: message }))
       })
   })
   return btn
@@ -522,7 +524,7 @@ function makeCopyBtn(svgArea: HTMLElement): HTMLElement {
 export function mermaidStandaloneSvg(svgArea: HTMLElement): string {
   const svg = svgArea.querySelector('svg')
   if (!(svg instanceof SVGElement)) {
-    throw new Error('图表尚未渲染完成')
+    throw new Error(t('editor.mermaid.notRendered'))
   }
   return serializeStandaloneSvg(svg, getComputedStyle(svg))
 }
@@ -531,7 +533,7 @@ export function mermaidStandaloneSvg(svgArea: HTMLElement): string {
 export async function mermaidPngBlob(svgArea: HTMLElement, scale = 2): Promise<Blob> {
   const svg = svgArea.querySelector('svg')
   if (!(svg instanceof SVGElement)) {
-    throw new Error('图表尚未渲染完成')
+    throw new Error(t('editor.mermaid.notRendered'))
   }
   const computed = getComputedStyle(svg)
   const standaloneSvg = serializeStandaloneSvg(svg, computed)
@@ -540,7 +542,7 @@ export async function mermaidPngBlob(svgArea: HTMLElement, scale = 2): Promise<B
   canvas.width = Math.ceil(dimensions.width * scale)
   canvas.height = Math.ceil(dimensions.height * scale)
   const context = canvas.getContext('2d')
-  if (!context) throw new Error('无法创建图片画布')
+  if (!context) throw new Error(t('editor.mermaid.canvasError'))
 
   const background = computed.getPropertyValue('--pele-bg').trim()
   if (background) {
@@ -557,14 +559,14 @@ export async function mermaidPngBlob(svgArea: HTMLElement, scale = 2): Promise<B
     const image = new Image()
     await new Promise<void>((resolve, reject) => {
       image.onload = () => resolve()
-      image.onerror = () => reject(new Error('无法读取图表图片'))
+      image.onerror = () => reject(new Error(t('editor.mermaid.readImageError')))
       image.src = objectUrl
     })
     context.drawImage(image, 0, 0, canvas.width, canvas.height)
     return await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((result) => {
         if (result) resolve(result)
-        else reject(new Error('无法生成 PNG 图片'))
+        else reject(new Error(t('editor.mermaid.pngError')))
       }, 'image/png')
     })
   } finally {
@@ -575,7 +577,7 @@ export async function mermaidPngBlob(svgArea: HTMLElement, scale = 2): Promise<B
 /** 复制为图片(toolbar 按钮 + 右键菜单共用)。 */
 export async function copyMermaidAsImage(svgArea: HTMLElement): Promise<void> {
   if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') {
-    throw new Error('当前环境不支持图片剪贴板')
+    throw new Error(t('editor.mermaid.clipboardImageUnsupported'))
   }
   const blob = await mermaidPngBlob(svgArea)
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
@@ -610,15 +612,15 @@ function getSvgDimensions(svg: SVGElement): { width: number; height: number } {
   if (width > 0 && height > 0) return { width, height }
   const rect = svg.getBoundingClientRect()
   if (rect.width > 0 && rect.height > 0) return { width: rect.width, height: rect.height }
-  throw new Error('无法确定图表尺寸')
+  throw new Error(t('editor.mermaid.dimensionError'))
 }
 
 function makeDeleteBtn(getPos: () => number | undefined): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.className = 'velo-icon-btn velo-icon-btn--danger mermaid-btn mermaid-btn-delete'
-  btn.title = '删除 mermaid 块'
-  btn.setAttribute('aria-label', '删除 mermaid 块')
+  btn.title = t('editor.mermaid.deleteBlock')
+  btn.setAttribute('aria-label', t('editor.mermaid.deleteBlock'))
   btn.innerHTML = trashSvg(14)
   btn.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
   btn.addEventListener('click', (e) => {
@@ -708,7 +710,7 @@ function renderPlaceholder(dom: HTMLElement): void {
   dom.innerHTML = ''
   const el = document.createElement('div')
   el.className = 'mermaid-placeholder'
-  el.textContent = '暂无内容'
+  el.textContent = t('editor.mermaid.emptyContent')
   dom.appendChild(el)
 }
 
@@ -716,7 +718,7 @@ function renderLoader(dom: HTMLElement): void {
   dom.innerHTML = ''
   const el = document.createElement('div')
   el.className = 'mermaid-loading'
-  el.textContent = '渲染中...'
+  el.textContent = t('editor.mermaid.rendering')
   dom.appendChild(el)
 }
 
@@ -750,6 +752,7 @@ const mermaidDecoPlugin = new Plugin<MermaidDecoState>({
       const meta = tr.getMeta(mermaidDecoKey)
       // selection-only:返回同一引用,PM 跳过 decoration diff
       if (!meta && !tr.docChanged) {
+        if (tr.getMeta(LOCALE_CHANGED_META)) return { ...prev, decoSet: null }
         // viewport 变化(滚动)→ 粘性增量:只追加新进视口块的 decoration,
         // 已装饰块(含滚出视口的)原样保留(同 CodeHighlightWidget 范式)
         if (tr.getMeta(viewportKey)) return applyViewportSticky(prev, newState)

@@ -97,6 +97,8 @@ import {
 import { runImageMenuAction, type ImageMenuAction } from './nodes/imageContextActions'
 import { createEditorContextMenuPlugin, type EditorContextTarget } from './plugins/editorContextMenu'
 import { readClipboardText, writeClipboardText } from '@/utils/clipboard'
+import { currentLocale } from '@/i18n'
+import { LOCALE_CHANGED_META } from './editor/transactionMeta'
 import { createTableResizeCursorPlugin } from './plugins/tableResizeCursor'
 import { createTableInsertHandlePlugin } from './plugins/tableInsertHandle'
 import { createTableCellInputGuardPlugin } from './plugins/tableCellInputGuard'
@@ -1530,6 +1532,13 @@ watch(() => props.typewriterMode, (enabled) => {
   const view = getView()
   if (!view || view.isDestroyed) return
   view.dispatch(view.state.tr.setMeta(typewriterModeKey, { enabled }))
+})
+
+// 语言热切换:派发空事务通知所有 Decoration 插件原地重建本地化文案(不销毁 view、不丢撤销栈)。
+watch(currentLocale, () => {
+  const view = getView()
+  if (!view || view.isDestroyed) return
+  view.dispatch(view.state.tr.setMeta(LOCALE_CHANGED_META, true))
 })
 
 function focusEditor() {

@@ -17,6 +17,8 @@ import { trashSvg } from '@/components/icons/widgetIcons'
 import { isTocFolded } from './FoldDecoration'
 import { scanDoc } from './docScanCache'
 import { refreshViewport } from './viewportPlugin'
+import { currentLocale, t } from '@/i18n'
+import { LOCALE_CHANGED_META } from '../editor/transactionMeta'
 
 // ============================================================
 //  Plugin state
@@ -85,7 +87,7 @@ function makeTocWidget(
   if (tree.length === 0) {
     const empty = document.createElement('p')
     empty.className = 'velo-toc-empty'
-    empty.textContent = 'No headings in this document'
+    empty.textContent = t('editor.toc.empty')
     dom.appendChild(empty)
     return dom
   }
@@ -102,7 +104,7 @@ function makeTocWidget(
     const deleteBtn = document.createElement('button')
     deleteBtn.type = 'button'
     deleteBtn.className = 'velo-icon-btn velo-icon-btn--danger velo-icon-btn--hidden velo-toc-delete-btn'
-    deleteBtn.title = '删除目录'
+    deleteBtn.title = t('editor.toc.delete')
     deleteBtn.contentEditable = 'false'
     deleteBtn.innerHTML = trashSvg(16)
     deleteBtn.addEventListener('mousedown', (e) => {
@@ -196,7 +198,7 @@ function buildDecorations(state: EditorState): DecorationSet {
     decos.push(Decoration.widget(pos, (view, getPos) => {
       return makeTocWidget(tree, state.doc, view, getPos)
     }, {
-      key: `toc-widget:${pos}:${hash}`,
+      key: `toc-widget:${pos}:${hash}:${currentLocale.value}`,
       block: true,
     }))
   }
@@ -216,6 +218,9 @@ const tocDecoPlugin = new Plugin<TocDecoState>({
       const meta = tr.getMeta(tocDecoKey)
       if (meta && typeof meta.headingsHash === 'string') {
         return { headingsHash: meta.headingsHash }
+      }
+      if (tr.getMeta(LOCALE_CHANGED_META)) {
+        return { headingsHash: prev.headingsHash }
       }
       // doc 变了 → 重新算 hash
       if (tr.docChanged) {

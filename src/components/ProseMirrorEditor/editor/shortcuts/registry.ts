@@ -31,8 +31,8 @@ export interface ShortcutSpec {
   extraKeys?: readonly string[]
   /** 命令实现。接收 state,可选 dispatch / view;返回是否消费此快捷键 */
   command: ShortcutCommand
-  /** 给人看的简短描述(后续命令面板 / tooltip 用) */
-  label: string
+  /** 给人看的简短描述(后续命令面板 / tooltip 用)，支持函数以响应语言切换 */
+  label: string | (() => string)
   /** 分组(text / block / table / system),仅作 UI 展示 */
   group: 'text' | 'block' | 'table' | 'system'
   /**

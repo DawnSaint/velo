@@ -12,6 +12,7 @@
 import { computed, ref } from 'vue'
 import ContextMenuShell from '../ContextMenuShell.vue'
 import type { ImageMenuAction } from './nodes/imageContextActions'
+import { t } from '@/i18n'
 
 const props = defineProps<{
   /** 视口坐标(mouseEvent.clientX/Y,ContextMenuShell 内部再翻转 / clamp) */
@@ -50,13 +51,13 @@ const canDeleteFile = computed(() => props.editable && props.isTauri && props.ha
       v-if="isTauri && hasAbsPath"
       class="ctx-menu-item"
       data-testid="image-copy-image"
-      title="把图片二进制写入系统剪贴板(可直接粘贴到聊天 / 画图工具)"
+      :title="t('editor.imageMenu.copyImageTitle')"
       @click="fire('copy-image')"
     >
-      复制图片
+      {{ t('editor.imageMenu.copyImage') }}
     </button>
     <button class="ctx-menu-item" data-testid="image-copy-markdown" @click="fire('copy-markdown')">
-      复制 Markdown
+      {{ t('editor.imageMenu.copyMarkdown') }}
     </button>
     <button
       v-if="hasAbsPath"
@@ -64,7 +65,7 @@ const canDeleteFile = computed(() => props.editable && props.isTauri && props.ha
       data-testid="image-copy-path"
       @click="fire('copy-path')"
     >
-      复制路径
+      {{ t('editor.imageMenu.copyPath') }}
     </button>
     <button
       v-if="hasAbsPath"
@@ -72,7 +73,7 @@ const canDeleteFile = computed(() => props.editable && props.isTauri && props.ha
       data-testid="image-copy-relative-path"
       @click="fire('copy-relative-path')"
     >
-      复制相对路径
+      {{ t('editor.imageMenu.copyRelativePath') }}
     </button>
 
     <!-- 编辑组 -->
@@ -81,31 +82,31 @@ const canDeleteFile = computed(() => props.editable && props.isTauri && props.ha
       <button
         class="ctx-menu-item"
         data-testid="image-cut"
-        title="复制整个图片标记并删除节点"
+        :title="t('editor.imageMenu.cutTitle')"
         @click="fire('cut')"
       >
-        剪切
+        {{ t('editor.contextMenu.cut') }}
       </button>
       <button
         class="ctx-menu-item"
         data-testid="image-edit-source"
-        title="就地展开成 markdown / html 源码编辑"
+        :title="t('editor.imageMenu.editSourceTitle')"
         @click="fire('edit-source')"
       >
-        编辑图片源码
+        {{ t('editor.imageMenu.editSource') }}
       </button>
       <button class="ctx-menu-item" data-testid="image-save-as" @click="fire('save-as')">
-        另存为…
+        {{ t('editor.imageMenu.saveAs') }}
       </button>
 
       <div class="ctx-menu-separator" />
       <button
         class="ctx-menu-item ctx-menu-item--danger"
         data-testid="image-delete-node"
-        title="仅移除文档中的图片节点,不动磁盘文件;可 Ctrl+Z 撤销"
+        :title="t('editor.imageMenu.deleteNodeTitle')"
         @click="fire('delete-node')"
       >
-        删除图片
+        {{ t('editor.imageMenu.deleteNode') }}
       </button>
     </template>
 
@@ -115,10 +116,10 @@ const canDeleteFile = computed(() => props.editable && props.isTauri && props.ha
       <button
         class="ctx-menu-item ctx-menu-item--danger"
         data-testid="image-delete-file"
-        title="删除磁盘上的图片文件,并移除文档中所有引用它的位置"
+        :title="t('editor.imageMenu.deleteFileTitle')"
         @click="fire('delete-file')"
       >
-        删除图片文件…
+        {{ t('editor.imageMenu.deleteFile') }}
       </button>
     </template>
   </ContextMenuShell>

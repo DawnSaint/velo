@@ -26,6 +26,7 @@ import { dirnameSync, extFromFileName, resolveImageAssetAbsPath } from '@/utils/
 import { triggerImageEdit } from '../image/imageEditPlugin'
 import { serializeHtmlImageSource, serializeImageSource } from '../image/imageSource'
 import type { ImageContextTarget } from '../plugins/imageContextMenu'
+import { t } from '@/i18n'
 
 export type ImageMenuAction =
   | 'copy-image'
@@ -103,7 +104,7 @@ function imageMarkdown(attrs: {
 }
 
 async function copyText(text: string, successMessage: string): Promise<void> {
-  if (!(await writeClipboardText(text))) throw new Error('无法写入剪贴板')
+  if (!(await writeClipboardText(text))) throw new Error(t('editor.contextMenu.clipboardWriteFailed'))
   useNotifyStore().success(successMessage)
 }
 
@@ -127,15 +128,15 @@ async function saveImageAs(ctx: ImageContextTarget): Promise<void> {
   const ext = extFromFileName(fileName)
 
   if (isTauri()) {
-    if (!ctx.absPath) throw new Error('该图片来源不可另存')
+    if (!ctx.absPath) throw new Error(t('editor.imageMenu.cannotSaveSource'))
     const target = await saveDialog({
-      filters: [{ name: '图片', extensions: [ext === 'bin' ? 'png' : ext] }],
+      filters: [{ name: t('editor.image.filterName'), extensions: [ext === 'bin' ? 'png' : ext] }],
       defaultPath: fileName,
     })
     if (!target) return
     await copyFile(ctx.absPath, target)
-    notify.success(`已保存:${target}`, undefined, {
-      label: '在文件夹中显示',
+    notify.success(t('editor.contextMenu.savedTo', { path: target }), undefined, {
+      label: t('editor.contextMenu.revealInFolder'),
       onClick: () => { void revealItemInDir(target).catch(() => {}) },
     })
     return
@@ -144,7 +145,7 @@ async function saveImageAs(ctx: ImageContextTarget): Promise<void> {
   // web dev:absPath 不是真实磁盘路径,直接对展示 URL 取 blob。
   const url = ctx.wrapper.querySelector('img')?.getAttribute('src') ?? ctx.src
   const blob = await fetch(url).then((r) => {
-    if (!r.ok) throw new Error(`下载失败(${r.status})`)
+    if (!r.ok) throw new Error(t('editor.contextMenu.downloadFailed', { status: r.status }))
     return r.blob()
   })
   const objectUrl = URL.createObjectURL(blob)
@@ -156,7 +157,7 @@ async function saveImageAs(ctx: ImageContextTarget): Promise<void> {
     document.body.appendChild(link)
     link.click()
     link.remove()
-    notify.success(`已下载:${fileName}`)
+    notify.success(t('editor.contextMenu.downloaded', { name: fileName }))
   } finally {
     // 立刻 revoke 会让部分内核的下载还没开始就拿到失效 URL
     window.setTimeout(() => URL.revokeObjectURL(objectUrl), 0)
@@ -195,7 +196,7 @@ export async function runImageMenuAction(
 ): Promise<void> {
   const notify = useNotifyStore()
   if (!view || view.isDestroyed) {
-    notify.error('编辑器已关闭')
+    notify.error(t('editor.contextMenu.editorClosed'))
     return
   }
 
@@ -203,32 +204,32 @@ export async function runImageMenuAction(
     switch (action) {
       // ── 剪贴板 ────────────────────────────────────────────
       case 'copy-image': {
-        if (!ctx.absPath) throw new Error('外链 / data URI 图片不支持复制为图片')
+        if (!ctx.absPath) throw new Error(t('editor.imageMenu.unsupportedCopyImage'))
         await writeClipboardImage(ctx.absPath)
-        notify.success('已复制图片')
+        notify.success(t('editor.imageMenu.copiedImage'))
         return
       }
       case 'copy-markdown': {
-        await copyText(imageMarkdown(currentAttrs(view, ctx)), '已复制图片标记')
+        await copyText(imageMarkdown(currentAttrs(view, ctx)), t('editor.imageMenu.copiedMarkdown'))
         return
       }
       case 'copy-path': {
-        if (!ctx.absPath) throw new Error('外链 / data URI 图片没有本地路径')
-        await copyText(ctx.absPath, '已复制路径')
+        if (!ctx.absPath) throw new Error(t('editor.imageMenu.noLocalPath'))
+        await copyText(ctx.absPath, t('editor.imageMenu.copiedPath'))
         return
       }
       case 'copy-relative-path': {
-        if (!ctx.absPath) throw new Error('外链 / data URI 图片没有本地路径')
-        await copyText(relativeToDoc(ctx.absPath, currentFilePath), '已复制相对路径')
+        if (!ctx.absPath) throw new Error(t('editor.imageMenu.noLocalPath'))
+        await copyText(relativeToDoc(ctx.absPath, currentFilePath), t('editor.imageMenu.copiedRelativePath'))
         return
       }
       case 'cut': {
         if (!view.editable) {
-          notify.info('只读模式下不可修改')
+          notify.info(t('editor.contextMenu.readOnlyBlocked'))
           return
         }
         const live = liveImage(view, ctx)
-        if (!live) throw new Error('图片节点已变化,请重新右键')
+        if (!live) throw new Error(t('editor.imageMenu.nodeChanged'))
         // 先成功写入剪贴板再删节点 —— 复制失败绝不丢内容
         const attrs = {
           src: live.node.attrs.src as string,
@@ -237,33 +238,33 @@ export async function runImageMenuAction(
           htmlSource: live.node.attrs.htmlSource === true,
         }
         if (!(await writeClipboardText(imageMarkdown(attrs)))) {
-          throw new Error('无法写入剪贴板')
+          throw new Error(t('editor.contextMenu.clipboardWriteFailed'))
         }
         view.dispatch(view.state.tr.delete(live.pos, live.pos + live.node.nodeSize))
-        notify.success('已剪切图片')
+        notify.success(t('editor.imageMenu.cutSuccess'))
         return
       }
 
       // ── 编辑 ──────────────────────────────────────────────
       case 'edit-source': {
         if (!view.editable) {
-          notify.info('只读模式下不可修改')
+          notify.info(t('editor.contextMenu.readOnlyBlocked'))
           return
         }
         const live = liveImage(view, ctx)
-        if (!live) throw new Error('图片节点已变化,请重新右键')
+        if (!live) throw new Error(t('editor.imageMenu.nodeChanged'))
         triggerImageEdit(view, live.pos)
         return
       }
       case 'delete-node': {
         if (!view.editable) {
-          notify.info('只读模式下不可修改')
+          notify.info(t('editor.contextMenu.readOnlyBlocked'))
           return
         }
         const live = liveImage(view, ctx)
-        if (!live) throw new Error('图片节点已变化,请重新右键')
+        if (!live) throw new Error(t('editor.imageMenu.nodeChanged'))
         view.dispatch(view.state.tr.delete(live.pos, live.pos + live.node.nodeSize))
-        notify.success('已删除图片')
+        notify.success(t('editor.imageMenu.deletedNode'))
         return
       }
 
@@ -276,27 +277,27 @@ export async function runImageMenuAction(
       // ── 破坏性文件操作 ────────────────────────────────────
       case 'delete-file': {
         if (!view.editable) {
-          notify.info('只读模式下不可修改')
+          notify.info(t('editor.contextMenu.readOnlyBlocked'))
           return
         }
-        if (!ctx.absPath) throw new Error('外链 / data URI 图片没有可删除的文件')
+        if (!ctx.absPath) throw new Error(t('editor.imageMenu.noDeletableFile'))
         const fileName = basename(ctx.absPath)
         const ok = await useConfirmStore().ask({
-          title: '确认删除',
-          message: `确定要删除「${fileName}」吗？文档中引用该图片的位置也会一并移除。`,
+          title: t('editor.imageMenu.confirmDeleteTitle'),
+          message: t('editor.imageMenu.confirmDeleteMessage', { name: fileName }),
           detail: ctx.absPath,
-          confirmText: '删除',
-          cancelText: '取消',
+          confirmText: t('editor.imageMenu.confirmDeleteBtn'),
+          cancelText: t('common.cancel'),
           kind: 'danger',
         })
         if (!ok) return
         await remove(ctx.absPath)
         deleteNodesByAbsPath(view, ctx.absPath, currentFilePath)
-        notify.success('已删除图片文件')
+        notify.success(t('editor.imageMenu.deletedFile'))
         return
       }
     }
   } catch (e) {
-    notify.error(`操作失败:${formatError(e)}`)
+    notify.error(t('editor.contextMenu.operationFailed', { error: formatError(e) }))
   }
 }

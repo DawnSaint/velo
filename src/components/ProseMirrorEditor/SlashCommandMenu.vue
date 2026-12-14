@@ -23,12 +23,13 @@ import {
   Table,
 } from '@lucide/vue'
 import {
-  SLASH_GROUP_LABELS,
+  SLASH_GROUP_LABEL_KEYS,
   type SlashCommandGroup,
   type SlashCommandItem,
   type SlashIconName,
   type SlashIconTone,
 } from './plugins/slashCommands'
+import { t } from '@/i18n'
 
 const MENU_WIDTH = 224
 const MENU_MAX_HEIGHT = 320
@@ -90,7 +91,7 @@ const renderEntries = computed<RenderEntry[]>(() => {
   let lastGroup: SlashCommandGroup | null = null
   for (let i = 0; i < props.items.length; i++) {
     const item = props.items[i]
-    const groupHeader = item.group !== lastGroup ? SLASH_GROUP_LABELS[item.group] : null
+    const groupHeader = item.group !== lastGroup ? t(SLASH_GROUP_LABEL_KEYS[item.group]) : null
     lastGroup = item.group
     entries.push({ item, flatIndex: i, groupHeader })
   }
@@ -248,7 +249,7 @@ function headingDigit(icon: SlashIconName): string | null {
               </svg>
             </span>
 
-            <span class="truncate">{{ entry.item.label }}</span>
+            <span class="truncate">{{ t(entry.item.labelKey) }}</span>
           </button>
         </template>
       </template>
@@ -258,7 +259,7 @@ function headingDigit(icon: SlashIconName): string | null {
         class="px-3 py-3 text-center text-xs text-[var(--chrome-text-secondary)]"
         data-testid="slash-command-empty"
       >
-        无匹配命令
+        {{ t('editor.slash.empty') }}
       </div>
     </div>
   </Teleport>

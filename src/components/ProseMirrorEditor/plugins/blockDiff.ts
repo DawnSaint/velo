@@ -17,6 +17,7 @@
 
 import type { Node as PMNode } from 'prosemirror-model'
 import { myersDiff } from '@/utils/lineDiff'
+import { t } from '@/i18n'
 
 // ========== 类型定义 ==========
 
@@ -352,25 +353,28 @@ export function diffBlocks(
  */
 export function nodeTypeLabel(node: PMNode): string {
   switch (node.type.name) {
-    case 'paragraph': return '段落'
-    case 'heading': return `标题 ${node.attrs.level ?? ''}`.trim()
-    case 'blockquote': return '引用'
-    case 'alert': return '提示块'
-    case 'toc': return '目录'
-    case 'bullet_list': return '无序列表'
-    case 'ordered_list': return '有序列表'
-    case 'list_item': return '列表项'
+    case 'paragraph': return t('editor.diff.nodeTypes.paragraph')
+    case 'heading': {
+      const level = node.attrs.level as number | undefined
+      return level ? t('editor.diff.nodeTypes.heading', { level }) : t('editor.diff.nodeTypes.headingPlain')
+    }
+    case 'blockquote': return t('editor.diff.nodeTypes.blockquote')
+    case 'alert': return t('editor.diff.nodeTypes.alert')
+    case 'toc': return t('editor.diff.nodeTypes.toc')
+    case 'bullet_list': return t('editor.diff.nodeTypes.bulletList')
+    case 'ordered_list': return t('editor.diff.nodeTypes.orderedList')
+    case 'list_item': return t('editor.diff.nodeTypes.listItem')
     case 'code_block': {
       const lang = node.attrs.language as string
-      return lang ? `代码块(${lang})` : '代码块'
+      return lang ? t('editor.diff.nodeTypes.codeBlockLang', { lang }) : t('editor.diff.nodeTypes.codeBlock')
     }
-    case 'hr': return '分割线'
-    case 'image': return '图片'
-    case 'math_block': return '公式块'
+    case 'hr': return t('editor.diff.nodeTypes.hr')
+    case 'image': return t('editor.diff.nodeTypes.image')
+    case 'math_block': return t('editor.diff.nodeTypes.mathBlock')
     case 'frontmatter': return 'Frontmatter'
-    case 'html_block': return 'HTML 块'
-    case 'footnote_definition': return '脚注'
-    case 'table': return '表格'
+    case 'html_block': return t('editor.diff.nodeTypes.htmlBlock')
+    case 'footnote_definition': return t('editor.diff.nodeTypes.footnote')
+    case 'table': return t('editor.diff.nodeTypes.table')
     default: return node.type.name
   }
 }
