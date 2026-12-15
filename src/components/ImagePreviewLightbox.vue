@@ -573,7 +573,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 12px 40px color-mix(in srgb, var(--color-slate-900) 14%, transparent);
   will-change: transform;
 }
-:global(.dark) .lp-img {
+:global(.dark .lp-img) {
   --lp-checker-a: var(--color-gray-800);
   --lp-checker-b: color-mix(in srgb, var(--color-gray-700) 65%, var(--color-gray-800));
   box-shadow: 0 8px 40px color-mix(in srgb, var(--color-black) 55%, transparent);
@@ -590,7 +590,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--surface-border);
   box-shadow: 0 12px 40px color-mix(in srgb, var(--color-slate-900) 12%, transparent);
 }
-:global(.dark) .lp-svg-card {
+:global(.dark .lp-svg-card) {
   box-shadow: 0 8px 40px color-mix(in srgb, var(--color-black) 55%, transparent);
 }
 .lp-svg-card :deep(svg) {

@@ -254,8 +254,7 @@ fn open_default_apps_settings() {
 
 /// 前端设置面板:读取文件夹 / .md 右键菜单的当前启用状态。
 /// 两个 bool 分别对应 FolderMenu / MdMenu 偏好("1" = 启用,"0" = 禁用,
-/// 未设置 → true 向后兼容)。
-/// 跨平台:Windows 读注册表偏好;Linux 读 ~/.config 偏好文件。
+/// 未设置 → true 向后兼容)。仅 Windows 启用，macOS / Linux 返回 false。
 #[tauri::command]
 fn shell_integration_state() -> ShellIntegrationState {
     #[cfg(target_os = "windows")]
@@ -265,14 +264,7 @@ fn shell_integration_state() -> ShellIntegrationState {
             md_menu: folder_menu::md_menu_enabled(),
         };
     }
-    #[cfg(target_os = "linux")]
-    {
-        return ShellIntegrationState {
-            folder_menu: linux_menu::folder_menu_enabled(),
-            md_menu: false, // Linux 暂不注册 md 文件菜单
-        };
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(target_os = "windows"))]
     {
         ShellIntegrationState {
             folder_menu: false,
@@ -283,7 +275,7 @@ fn shell_integration_state() -> ShellIntegrationState {
 
 /// 前端设置面板:运行时切换文件夹或 .md 右键菜单。
 /// `kind` = "folder" | "md";`enabled` = 启用/禁用;`locale` = 可选当前界面语言。
-/// Linux 只认 "folder" kind。
+/// 仅 Windows 生效，macOS / Linux 为 no-op。
 #[tauri::command]
 fn set_shell_integration(kind: String, enabled: bool, locale: Option<String>) {
     #[cfg(target_os = "windows")]
@@ -294,15 +286,7 @@ fn set_shell_integration(kind: String, enabled: bool, locale: Option<String>) {
             other => log::warn!("[shell_integration] 未知的菜单种类: {other}"),
         }
     }
-    #[cfg(target_os = "linux")]
-    {
-        match kind.as_str() {
-            "folder" => linux_menu::set_folder_menu(enabled, locale.as_deref()),
-            "md" => log::warn!("[shell_integration] Linux 暂不支持 md 文件菜单"),
-            other => log::warn!("[shell_integration] 未知的菜单种类: {other}"),
-        }
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = (kind, enabled, locale);
     }
@@ -315,11 +299,7 @@ fn sync_shell_menu_locale(locale: String) {
     {
         folder_menu::sync_locale(&locale);
     }
-    #[cfg(target_os = "linux")]
-    {
-        linux_menu::sync_locale(&locale);
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(target_os = "windows"))]
     {
         let _ = locale;
     }
@@ -343,12 +323,16 @@ mod file_assoc;
 #[cfg(target_os = "windows")]
 mod gpu_accel;
 
-/// Linux 文件夹右键菜单:按桌面环境检测 + 写 action 文件(v0.7.x)。
-#[cfg(target_os = "linux")]
-mod linux_menu;
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Linux WebKitGTK 2.42+ 默认的 DMA-BUF 渲染器在虚拟机（vmwgfx / virtio-gpu / llvmpipe）
+    // 及部分 NVIDIA / Wayland 环境下会导致 hover 局部重绘残留灰色矩形块或黑屏。
+    // 必须在 GTK / WebKit 初始化之前设置；外部已显式指定时尊重用户配置。
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+
     tauri::Builder::default()
         .manage(PendingWindowCliArgs(Mutex::new(HashMap::new())))
         .manage(ShownWindows::default())
@@ -413,16 +397,13 @@ pub fn run() {
                 return Err(e.into());
             }
 
-            // 注册/刷新"在 Velo 中打开"文件夹右键菜单。
+            // 注册/刷新"在 Velo 中打开"文件夹右键菜单（仅 Windows）。
             // 安装器会写入偏好标志;ensure_registered 读取标志决定
             // 是否注册:"1"→刷新,"0"→跳过(用户安装时选了不注册),未设置→照常
             // 注册(便携模式/旧版升级)。best-effort,不阻塞应用启动。
-            // 跨平台:Windows→注册表;Linux→action 文件。
-            // macOS Finder 服务已移除,待购入 Mac 设备后重新实现。
+            // macOS Finder 服务与 Linux 文件夹右键菜单均已移除/隐藏，见 docs/architecture/tauri.md。
             #[cfg(target_os = "windows")]
             folder_menu::ensure_registered();
-            #[cfg(target_os = "linux")]
-            linux_menu::ensure_registered();
 
             Ok(())
         })

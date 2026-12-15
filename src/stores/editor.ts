@@ -4,8 +4,8 @@ import { DEFAULT_LIGHT_THEME, DEFAULT_DARK_THEME } from '@/lib/codeHighlight/cod
 import type { PersistedSettings } from './persistence'
 import type { CJKFormattingSettings, RuleScopes } from '@/lib/cjkFormatter'
 import { createDefaultFormatting, RULE_DEFS } from '@/lib/cjkFormatter'
-import { buildFontStack } from '@/utils/fontStacks'
-import { isMacOS } from '@/utils/platform'
+import { buildFontStack, getDefaultFontKeys, isFontAvailableOnPlatform } from '@/utils/fontStacks'
+import { isLinux } from '@/utils/platform'
 import {
   readThemeModeMirror,
   readSystemDark,
@@ -89,12 +89,13 @@ export const useEditorStore = defineStore('editor', () => {
   const primaryColor = ref('#1F71D9')
   // 字体选配：三类独立选择，持久化存 key（非 CSS stack 字符串）。
   // fontFamily / fontMono 为 computed，由 buildFontStack 从 key 派生出完整 CSS font-family stack。
-  // 默认值按平台：macOS → charter/pingfang/sfmono，Windows → cambria/yahei/cascadiacode。
+  // 默认值按平台：macOS → charter/pingfang/sfmono，Windows → cambria/yahei/cascadiacode，Linux → googlesans/sourcehans/jetbrains。
   // 旧设置文件的废弃字段(darkMode / fontFamily / 'system' 字体值)已在启动时被
   // migrateSettingsIfNeeded 迁移清洗,hydrate 只处理当前格式。
-  const latinFont = ref(isMacOS ? 'charter' : 'cambria')
-  const cjkFont = ref(isMacOS ? 'pingfang' : 'yahei')
-  const monoFont = ref(isMacOS ? 'sfmono' : 'cascadiacode')
+  const defaultFonts = getDefaultFontKeys()
+  const latinFont = ref(defaultFonts.latin)
+  const cjkFont = ref(defaultFonts.cjk)
+  const monoFont = ref(defaultFonts.mono)
   /** 正文字体族（latin + cjk 拼接），注入编辑器 --md-font-family。 */
   const fontFamily = computed(() => buildFontStack(latinFont.value, cjkFont.value, monoFont.value).sans)
   /** 等宽字体族，注入 --font-mono。 */
@@ -219,9 +220,21 @@ export const useEditorStore = defineStore('editor', () => {
     if (!e) return
     if (typeof e.fontSize === 'string') fontSize.value = e.fontSize
     if (typeof e.primaryColor === 'string') primaryColor.value = e.primaryColor
-    if (typeof e.latinFont === 'string') latinFont.value = e.latinFont
-    if (typeof e.cjkFont === 'string') cjkFont.value = e.cjkFont
-    if (typeof e.monoFont === 'string') monoFont.value = e.monoFont
+    if (typeof e.latinFont === 'string') {
+      latinFont.value = isLinux && !isFontAvailableOnPlatform('latin', e.latinFont, 'linux')
+        ? defaultFonts.latin
+        : e.latinFont
+    }
+    if (typeof e.cjkFont === 'string') {
+      cjkFont.value = isLinux && !isFontAvailableOnPlatform('cjk', e.cjkFont, 'linux')
+        ? defaultFonts.cjk
+        : e.cjkFont
+    }
+    if (typeof e.monoFont === 'string') {
+      monoFont.value = isLinux && !isFontAvailableOnPlatform('mono', e.monoFont, 'linux')
+        ? defaultFonts.mono
+        : e.monoFont
+    }
     if (e.locale === 'system' || e.locale === 'zh-CN' || e.locale === 'en-US') {
       setLocalePreference(e.locale)
       if (isTauri()) {

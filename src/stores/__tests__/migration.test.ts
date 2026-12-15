@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { getDefaultFontKeys } from '@/utils/fontStacks'
 import { exists, readTextFile, writeTextFile } from '@tauri-apps/plugin-fs'
 import {
   migrateSettingsIfNeeded,
@@ -97,10 +98,10 @@ describe('migrateSettingsIfNeeded', () => {
 
     const [, body] = vi.mocked(writeTextFile).mock.calls.at(-1)!
     const saved = JSON.parse(String(body))
-    const isMac = /Mac/.test(navigator.userAgent)
-    expect(saved.editor.latinFont).toBe(isMac ? 'charter' : 'cambria')
-    expect(saved.editor.cjkFont).toBe(isMac ? 'pingfang' : 'yahei')
-    expect(saved.editor.monoFont).toBe(isMac ? 'sfmono' : 'cascadiacode')
+    const defaults = getDefaultFontKeys()
+    expect(saved.editor.latinFont).toBe(defaults.latin)
+    expect(saved.editor.cjkFont).toBe(defaults.cjk)
+    expect(saved.editor.monoFont).toBe(defaults.mono)
   })
 
   it('JSON 损坏 → 静默跳过,不抛', async () => {

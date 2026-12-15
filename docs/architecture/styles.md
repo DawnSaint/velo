@@ -15,7 +15,7 @@
 - **UI chrome 背景一律走海拔变量** `bg-[var(--surface-N)]`，不写 `bg-white dark:bg-[#xxx]` 硬编码；文字走 `--chrome-text-*`。
 - **不要定义"看起来可自定义但从未被注入"的变量**；不需要运行时切换的颜色直接写硬编码。
 - **海拔灰阶里不混强调色**：`--surface-*` 保持中性微冷，主题色只点交互 / 选中 / 标题。
-- **Vue 组件暗色优先 Tailwind `dark:` variant**；scoped style 里无法用 Tailwind 表达时才 `:global(.dark ...)`。
+- **Vue 组件暗色优先 Tailwind `dark:` variant**；scoped style 里无法用 Tailwind 表达时才 `:global(.dark ...)`，且必须把完整选择器包进 `:global(.dark .foo)`，严禁写 `:global(.dark) .foo`（Vue SFC scoped 编译器会丢弃 `:global()` 后半段，退化为全局 `.dark { ... }` 污染所有带 `.dark` 的容器，如主编辑器 `.velo-editor.dark`）。
 - **编辑器内容的暗色保持三路写法**（`html.dark` / `.dark` / `.velo-editor.dark`），用 `:is()` 折叠；不要集中到 `editor-dark.css`（那里只放跨模块通用规则）。
 - **不写"有 class 名但无 CSS 规则"的幽灵 class**；需要 JS 选择器 / 语义标记一律用 `data-` 属性（或 `data-testid`）。
 - **scoped style 里不硬编码与 Tailwind 调色板重复的 RGB 值**，改用 `var(--color-gray-100)`（Tailwind v4 暴露）或在注释标明对应色阶。

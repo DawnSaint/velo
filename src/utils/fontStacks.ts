@@ -26,15 +26,17 @@
 // 字体栈映射表
 // ---------------------------------------------------------------------------
 
+import { currentPlatform, type Platform } from './platform'
+
 /**
  * 每个字体条目的元信息。
  * - stack: CSS font-family 字符串
- * - platforms: 该字体原生可用的平台集合。'all' 表示跨平台可用（含开源字体）。
+ * - platforms: 该字体原生可用的平台集合。'all' 表示跨平台可用（含内嵌/开源字体）。
  *   设置面板按当前运行平台过滤,只显示可用选项。
  */
 interface FontEntry {
   stack: string
-  platforms: 'all' | readonly ('macos' | 'windows')[]
+  platforms: 'all' | readonly Platform[]
 }
 
 /** satisfies 校验每个条目符合 FontEntry 形状(stack + platforms),
@@ -45,22 +47,25 @@ type FontStackMap = Record<'latin' | 'cjk' | 'mono', Record<string, FontEntry>>
 export const fontStacks = {
   latin: {
     system: { stack: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', platforms: 'all' },
-    googlesans: { stack: '"Google Sans", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', platforms: 'all' },
-    georgia: { stack: 'Georgia, "Times New Roman", serif', platforms: 'all' },
-    palatino: { stack: '"Palatino Linotype", Palatino, Georgia, serif', platforms: 'all' },
+    googlesans: { stack: '"Google Sans", "Segoe UI", Roboto, sans-serif', platforms: 'all' },
+    georgia: { stack: 'Georgia, "Times New Roman", serif', platforms: ['macos', 'windows'] },
+    palatino: { stack: '"Palatino Linotype", Palatino, Georgia, serif', platforms: ['macos', 'windows'] },
     charter: { stack: 'Charter, Georgia, serif', platforms: ['macos'] },
-    sfpro: { stack: '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif', platforms: ['macos'] },
+    sfpro: { stack: '"SF Pro Text", "Helvetica Neue", -apple-system, BlinkMacSystemFont, sans-serif', platforms: ['macos'] },
     cambria: { stack: 'Cambria, Georgia, serif', platforms: ['windows'] },
     constantia: { stack: 'Constantia, Georgia, serif', platforms: ['windows'] },
     segoe: { stack: '"Segoe UI", "Segoe UI Variable", Arial, sans-serif', platforms: ['windows'] },
+    ubuntu: { stack: 'Ubuntu, "DejaVu Sans", "Liberation Sans", sans-serif', platforms: ['linux'] },
+    notoserif: { stack: '"Noto Serif", "Liberation Serif", "DejaVu Serif", serif', platforms: ['linux'] },
+    dejavuserif: { stack: '"DejaVu Serif", "Liberation Serif", serif', platforms: ['linux'] },
   },
   cjk: {
-    system: { stack: '"PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif', platforms: 'all' },
+    system: { stack: '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Hiragino Sans GB", sans-serif', platforms: 'all' },
     pingfang: { stack: '"PingFang SC", "PingFang TC", sans-serif', platforms: ['macos'] },
-    songti: { stack: '"Songti SC", "STSong", "SimSun", "NSimSun", serif', platforms: ['windows'] },
-    kaiti: { stack: '"Kaiti SC", "STKaiti", "KaiTi", serif', platforms: ['windows'] },
+    songti: { stack: '"Songti SC", "STSong", "SimSun", "NSimSun", "Noto Serif CJK SC", "Source Han Serif SC", "Noto Serif SC", "AR PL UMing CN", serif', platforms: ['windows', 'linux'] },
+    kaiti: { stack: '"Kaiti SC", "STKaiti", "KaiTi", "LXGW WenKai", "AR PL UKai CN", "FZKai-Z03", cursive, serif', platforms: ['windows'] },
     yahei: { stack: '"Microsoft YaHei", "PingFang SC", sans-serif', platforms: ['windows'] },
-    sourcehans: { stack: '"Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif', platforms: 'all' },
+    sourcehans: { stack: '"Noto Sans SC", "Source Han Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif', platforms: 'all' },
   },
   mono: {
     system: { stack: '"SF Mono", "Cascadia Code", Consolas, Menlo, Monaco, ui-monospace, monospace', platforms: 'all' },
@@ -84,15 +89,38 @@ export const fontStacks = {
 // 工具函数
 // ---------------------------------------------------------------------------
 
+export const DEFAULT_FONT_KEYS_BY_PLATFORM: Record<Platform, { latin: string; cjk: string; mono: string }> = {
+  macos: { latin: 'charter', cjk: 'pingfang', mono: 'sfmono' },
+  windows: { latin: 'cambria', cjk: 'yahei', mono: 'cascadiacode' },
+  linux: { latin: 'googlesans', cjk: 'sourcehans', mono: 'jetbrains' },
+}
+
+export function getDefaultFontKeys(platform: Platform = currentPlatform) {
+  return DEFAULT_FONT_KEYS_BY_PLATFORM[platform]
+}
+
+export function isFontAvailableOnPlatform(
+  category: keyof typeof fontStacks,
+  key: string,
+  platform: Platform = currentPlatform,
+): boolean {
+  const entry = (fontStacks[category] as Record<string, FontEntry>)[key]
+  if (!entry) return false
+  return entry.platforms === 'all' || entry.platforms.includes(platform)
+}
+
 /**
- * CSS generic font families。当 font-family stack 以这些结尾时，
- * 浏览器在该处终止回退——不会继续尝试后面的列出的字体。
+ * 会在回退链中截胡 CJK 字形的 generic / 系统 UI 字体族。
+ * 不仅包括尾部 serif / sans-serif，还包括栈中间的 system-ui / -apple-system / BlinkMacSystemFont：
+ * 它们在各 OS 上都自带 CJK 映射，留在 latin 栈里会直接吞掉中文字符，导致切换英文字体时中文跟着变。
  */
-const GENERIC_FONT_FAMILIES = new Set([
+const NON_FALLBACK_FAMILIES = new Set([
   'serif',
   'sans-serif',
   'monospace',
   'system-ui',
+  '-apple-system',
+  'blinkmacsystemfont',
   'cursive',
   'fantasy',
   'ui-serif',
@@ -105,22 +133,16 @@ const GENERIC_FONT_FAMILIES = new Set([
 ])
 
 /**
- * 去掉 font-family stack 尾部的 generic family（如 serif / sans-serif）。
+ * 去掉 font-family stack 中所有会截胡后续回退的 generic / 系统 UI 字体族。
  *
- * latin 栈拼接 cjk 栈时，latin 栈尾部的 generic 会阻断 CJK 字形回退——
- * 浏览器遇到 CJK 字符在 generic 处停止（generic 终止回退链），永远到不了 CJK 字体。
- * 去掉 latin 栈尾部的 generic 后，CJK 字符才能回退到用户选择的 CJK 字体栈。
- * CJK 栈保留自己的尾部 generic 作为最终兜底。始终保留至少一个 named family。
+ * latin / mono 栈拼接 cjk 栈时，若保留 serif / sans-serif / system-ui / -apple-system 等，
+ * 浏览器遇到 CJK 字符会直接命中系统默认字体，永远到不了用户选定的 CJK 字体栈。
+ * CJK 栈保留自己的尾部 generic 作为最终兜底。始终保留至少一个家族名。
  */
-function stripTrailingGenerics(stack: string): string {
-  const parts = stack.split(',').map(p => p.trim())
-  while (
-    parts.length > 1 &&
-    GENERIC_FONT_FAMILIES.has(parts[parts.length - 1].toLowerCase())
-  ) {
-    parts.pop()
-  }
-  return parts.join(', ')
+function stripNonFallbackFamilies(stack: string): string {
+  const parts = stack.split(',').map(p => p.trim()).filter(Boolean)
+  const filtered = parts.filter(p => !NON_FALLBACK_FAMILIES.has(p.toLowerCase()))
+  return (filtered.length > 0 ? filtered : parts.slice(0, 1)).join(', ')
 }
 
 // ---------------------------------------------------------------------------
@@ -157,11 +179,11 @@ export function buildFontStack(
     fontStacks.mono[monoKey as keyof typeof fontStacks.mono] ??
     fontStacks.mono.system
 
-  const cjkNamed = stripTrailingGenerics(cjkEntry.stack)
+  const cjkNamed = stripNonFallbackFamilies(cjkEntry.stack)
 
   return {
-    sans: `${stripTrailingGenerics(latinEntry.stack)}, ${cjkEntry.stack}`,
-    mono: `${stripTrailingGenerics(monoEntry.stack)}, ${cjkNamed}, ui-monospace, monospace`,
+    sans: `${stripNonFallbackFamilies(latinEntry.stack)}, ${cjkEntry.stack}`,
+    mono: `${stripNonFallbackFamilies(monoEntry.stack)}, ${cjkNamed}, ui-monospace, monospace`,
   }
 }
 

@@ -11,6 +11,7 @@ import {
 } from '@/tauri/fs'
 import type { ActivityBarItem } from './editor'
 import type { LocalePreference } from '@/i18n/types'
+import { getDefaultFontKeys } from '@/utils/fontStacks'
 
 // `tauriOnly()` 来自 `@/tauri/fs` —— dev web 端 load 返回 null / save 是
 // noop,store 走默认值继续渲染,不阻塞 dev 体验。
@@ -25,11 +26,11 @@ export interface PersistedSettings {
   editor: {
     fontSize: string
     primaryColor: string
-    /** 西文字体 key（fontStacks.latin 的键），默认按平台：macOS 'charter' / Windows 'cambria'。 */
+    /** 西文字体 key（fontStacks.latin 的键），默认按平台：macOS 'charter' / Windows 'cambria' / Linux 'googlesans'。 */
     latinFont?: string
-    /** 中日韩字体 key（fontStacks.cjk 的键），默认按平台：macOS 'pingfang' / Windows 'yahei'。 */
+    /** 中日韩字体 key（fontStacks.cjk 的键），默认按平台：macOS 'pingfang' / Windows 'yahei' / Linux 'sourcehans'。 */
     cjkFont?: string
-    /** 等宽字体 key（fontStacks.mono 的键），默认按平台：macOS 'sfmono' / Windows 'cascadiacode'。 */
+    /** 等宽字体 key（fontStacks.mono 的键），默认按平台：macOS 'sfmono' / Windows 'cascadiacode' / Linux 'jetbrains'。 */
     monoFont?: string
     /** 界面语言偏好：跟随系统 / 简体中文 / English。默认 'system'。 */
     locale?: LocalePreference
@@ -128,10 +129,7 @@ export async function migrateSettingsIfNeeded(): Promise<void> {
     }
 
     // 'system' 字体值 → 平台默认 key
-    const isMac = /Mac/.test(navigator.userAgent)
-    const defaultLatin = isMac ? 'charter' : 'cambria'
-    const defaultCjk = isMac ? 'pingfang' : 'yahei'
-    const defaultMono = isMac ? 'sfmono' : 'cascadiacode'
+    const { latin: defaultLatin, cjk: defaultCjk, mono: defaultMono } = getDefaultFontKeys()
     if (e.latinFont === 'system') { e.latinFont = defaultLatin; changed = true }
     if (e.cjkFont === 'system') { e.cjkFont = defaultCjk; changed = true }
     if (e.monoFont === 'system') { e.monoFont = defaultMono; changed = true }

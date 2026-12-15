@@ -25,13 +25,13 @@ const platform = computed<'windows' | 'macos' | 'linux' | 'none'>(() => {
   return 'none'
 })
 
-const hasSystemIntegration = computed(() => platform.value === 'windows' || platform.value === 'linux')
+const hasSystemIntegration = computed(() => platform.value === 'windows')
 
 const folderMenuOn = ref(true)
 const mdMenuOn = ref(true)
 
 async function refreshShellState() {
-  if (platform.value === 'none') return
+  if (platform.value !== 'windows') return
   try {
     const state = await invoke<{ folder_menu: boolean, md_menu: boolean }>('shell_integration_state')
     folderMenuOn.value = state.folder_menu
@@ -251,7 +251,7 @@ onMounted(async () => {
       </div>
     </div>
 
-    <!-- 系统集成（Windows / Linux） -->
+    <!-- 系统集成（仅 Windows） -->
     <SettingsSection v-if="hasSystemIntegration" :title="t('settings.system.integrationSection')">
       <SettingsItem
         v-if="platform === 'windows'"
@@ -269,7 +269,7 @@ onMounted(async () => {
       </SettingsItem>
 
       <SettingsItem
-        v-if="platform !== 'macos'"
+        v-if="platform === 'windows'"
         :label="t('settings.system.folderContextMenu')"
         :hint="t('settings.system.folderContextMenuHint')"
         :keywords="['folder', 'context', 'menu', '右键', '文件夹']"

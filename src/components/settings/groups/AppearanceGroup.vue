@@ -9,8 +9,8 @@ import {
   findCodeThemePair,
 } from '@/lib/codeHighlight/codeBlockLangs'
 import { THEME_PALETTES } from '@/lib/codeHighlight/themePalettes'
-import { fontStacks } from '@/utils/fontStacks'
-import { isMacOS } from '@/utils/platform'
+import { fontStacks, getDefaultFontKeys, isFontAvailableOnPlatform } from '@/utils/fontStacks'
+import { currentPlatform } from '@/utils/platform'
 import SettingsItem from '../SettingsItem.vue'
 import SettingsSection from '../SettingsSection.vue'
 import VeloSelect, { type VeloSelectOption } from '../VeloSelect.vue'
@@ -40,19 +40,8 @@ const shellLayoutOptions: {
 
 /* ---------- 字体选配 ---------- */
 // 三类字体独立选择：拉丁（西文正文）/ 中日韩 / 等宽（代码）。
-// 按平台过滤:只显示当前平台原生可用的字体,开源字体跨平台可见。
-const currentPlatform = isMacOS ? 'macos' : 'windows'
-
-const DEFAULT_FONT_KEYS = {
-  latin: isMacOS ? 'charter' : 'cambria',
-  cjk: isMacOS ? 'pingfang' : 'yahei',
-  mono: isMacOS ? 'sfmono' : 'cascadiacode',
-} as const
-
-function isFontAvailable(platforms: 'all' | readonly string[]): boolean {
-  if (platforms === 'all') return true
-  return platforms.includes(currentPlatform)
-}
+// 按平台过滤:只显示当前平台原生可用的字体,开源/内嵌字体跨平台可见。
+const DEFAULT_FONT_KEYS = getDefaultFontKeys(currentPlatform)
 
 function buildFontOptions(
   category: 'latin' | 'cjk' | 'mono',
@@ -61,7 +50,7 @@ function buildFontOptions(
   const stacks = fontStacks[category]
   const defaultKey = DEFAULT_FONT_KEYS[category]
   return Object.entries(stacks)
-    .filter(([key, entry]) => key !== 'system' && isFontAvailable(entry.platforms))
+    .filter(([key]) => key !== 'system' && isFontAvailableOnPlatform(category, key, currentPlatform))
     .map(([key, entry]) => ({
       value: key,
       label: labels[key] ?? key,
@@ -79,6 +68,9 @@ const latinFontOptions = buildFontOptions('latin', {
   cambria: 'Cambria',
   constantia: 'Constantia',
   segoe: 'Segoe UI',
+  ubuntu: 'Ubuntu',
+  notoserif: 'Noto Serif',
+  dejavuserif: 'DejaVu Serif',
 })
 
 const cjkFontOptions = computed(() => buildFontOptions('cjk', {

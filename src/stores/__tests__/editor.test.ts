@@ -1,6 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import {
+  buildFontStack,
+  getDefaultFontKeys,
+  isFontAvailableOnPlatform,
+} from '@/utils/fontStacks'
+import {
   useEditorStore,
   normalizeActivityBarOrder,
   clampZoomLevel,
@@ -38,12 +43,39 @@ describe('editor store 默认值', () => {
 
   it('latinFont / cjkFont / monoFont 默认按平台', () => {
     const store = useEditorStore()
-    const expectedLatin = /Mac/.test(navigator.userAgent) ? 'charter' : 'cambria'
-    const expectedCjk = /Mac/.test(navigator.userAgent) ? 'pingfang' : 'yahei'
-    const expectedMono = /Mac/.test(navigator.userAgent) ? 'sfmono' : 'cascadiacode'
-    expect(store.latinFont).toBe(expectedLatin)
-    expect(store.cjkFont).toBe(expectedCjk)
-    expect(store.monoFont).toBe(expectedMono)
+    const defaults = getDefaultFontKeys()
+    expect(store.latinFont).toBe(defaults.latin)
+    expect(store.cjkFont).toBe(defaults.cjk)
+    expect(store.monoFont).toBe(defaults.mono)
+  })
+
+  it('Linux 平台默认使用内嵌字体并过滤 Windows 专属中文字体', () => {
+    expect(getDefaultFontKeys('linux')).toEqual({
+      latin: 'googlesans',
+      cjk: 'sourcehans',
+      mono: 'jetbrains',
+    })
+    expect(isFontAvailableOnPlatform('cjk', 'sourcehans', 'linux')).toBe(true)
+    expect(isFontAvailableOnPlatform('cjk', 'songti', 'linux')).toBe(true)
+    expect(isFontAvailableOnPlatform('cjk', 'yahei', 'linux')).toBe(false)
+    expect(isFontAvailableOnPlatform('cjk', 'kaiti', 'linux')).toBe(false)
+    expect(isFontAvailableOnPlatform('latin', 'googlesans', 'linux')).toBe(true)
+    expect(isFontAvailableOnPlatform('latin', 'ubuntu', 'linux')).toBe(true)
+    expect(isFontAvailableOnPlatform('latin', 'cambria', 'linux')).toBe(false)
+  })
+
+  it('buildFontStack 剥离西文栈中的 system-ui / -apple-system / generic，防止切换英文字体截胡中文', () => {
+    for (const latin of ['googlesans', 'sfpro', 'system', 'ubuntu', 'notoserif', 'georgia']) {
+      const { sans } = buildFontStack(latin, 'songti', 'jetbrains')
+      const cjkIdx = sans.indexOf('"Songti SC"')
+      expect(cjkIdx).toBeGreaterThan(0)
+      const latinFamilies = sans.slice(0, cjkIdx).split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+      for (const banned of ['system-ui', '-apple-system', 'blinkmacsystemfont', 'sans-serif', 'serif']) {
+        expect(latinFamilies).not.toContain(banned)
+      }
+      // 宋体栈包含 Linux 常见衬线中文字体
+      expect(sans).toContain('Noto Serif CJK SC')
+    }
   })
 
   it('fontMono 默认是等宽字体栈且拼接了 CJK 字体 fallback', () => {
