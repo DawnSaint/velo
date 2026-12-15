@@ -51,6 +51,7 @@ src/components/icons/
 | `wrapTextSvg` / `nowrapSvg` | 代码块软换行切换 | `CodeHighlightWidget`(14) |
 | `listOrderedSvg` / `alignJustifySvg` | 代码块行号切换 | `CodeHighlightWidget`(14) |
 | `imageOffSvg`（描边 1.5） | 图片加载失败占位 | `editor/imageErrorPlaceholder.ts`(20) |
+| `maximizeSvg` | mermaid / 图片放大预览 | `MermaidDecoration`(14)、`editor/imageNodeView.ts`(12) |
 
 ## 关键取舍
 

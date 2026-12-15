@@ -104,5 +104,5 @@ export const alignJustifySvg = (size: number): string => makeSvg(ALIGN_JUSTIFY_I
 /** image-off 图标(图片加载失败占位符)。描边收细到 1.5,与提示文案同重量级。 */
 export const imageOffSvg = (size: number): string => makeSvg(IMAGE_OFF_INNER, size, 1.5)
 
-/** maximize-2 图标(mermaid 放大预览按钮)。 */
+/** maximize-2 图标(mermaid / 图片放大预览按钮)。 */
 export const maximizeSvg = (size: number): string => makeSvg(MAXIMIZE_2_INNER, size)

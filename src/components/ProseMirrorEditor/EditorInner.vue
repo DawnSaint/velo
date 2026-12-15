@@ -751,7 +751,10 @@ function splitInListItemNestedBlock(state: any, dispatch?: any): boolean {
 // 一份「同逻辑」,diff view 少了文档目录解析,本地图片全部裂图。
 const imageSrcProxy = (url: string) => resolveImageSrc(url, useDocumentStore().currentFilePath)
 
-const imageNodeView = createImageNodeView({ proxyDomURL: imageSrcProxy })
+const imageNodeView = createImageNodeView({
+  proxyDomURL: imageSrcProxy,
+  resolveAbsPath: resolveImageAbsPath,
+})
 const imageEditPlugin = createImageEditPlugin({ proxyDomURL: imageSrcProxy })
 const htmlNodeViewPlugin = createHtmlNodeViewPlugin({ proxyDomURL: imageSrcProxy })
 

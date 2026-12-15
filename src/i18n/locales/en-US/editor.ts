@@ -34,6 +34,7 @@ export default {
   image: {
     loadError: 'Failed to load image',
     editSource: 'Edit image source',
+    zoomPreview: 'Zoom preview',
     dropPlaceholder: 'Paste or drop image',
     filterName: 'Image',
   },

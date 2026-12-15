@@ -27,6 +27,8 @@ import { keymap } from 'prosemirror-keymap'
 import { baseKeymap } from 'prosemirror-commands'
 import { useDocumentStore } from '@/stores/document'
 import { resolveImageSrc } from '@/utils/imageSrc'
+import { resolveImageAssetAbsPath } from '@/utils/imagePath'
+import { isLocalImageSrc } from './plugins/imageContextMenu'
 import { schema as veloSchema, type VeloSchema } from './editor/schema'
 import { fromMarkdown } from './editor/markdownIO'
 import { setDiffOldDoc, diffDecorationPlugin, getDiffAnchors } from './plugins/diffDecoration'
@@ -92,8 +94,17 @@ const INNER_DIFF_SELECTOR = [
 // 与主编辑器共用同一份 src 解析:必须基于当前文档目录把相对路径转绝对路径,
 // 否则 asset:// 指向不存在的位置,预览模式里本地图片会全部裂图。
 const imageSrcProxy = (url: string) => resolveImageSrc(url, useDocumentStore().currentFilePath)
+const resolveImageAbsPath = (src: string): string | null => {
+  if (!isLocalImageSrc(src)) return null
+  const docPath = useDocumentStore().currentFilePath
+  if (!docPath) return src
+  return resolveImageAssetAbsPath(src, docPath)
+}
 
-const imageNodeView = createImageNodeView({ proxyDomURL: imageSrcProxy })
+const imageNodeView = createImageNodeView({
+  proxyDomURL: imageSrcProxy,
+  resolveAbsPath: resolveImageAbsPath,
+})
 const htmlNodeViewPlugin = createHtmlNodeViewPlugin({ proxyDomURL: imageSrcProxy })
 
 // 最小化插件集:只保留视觉渲染需要的插件,不含编辑类(keymap/inputrules/history/paste 等)

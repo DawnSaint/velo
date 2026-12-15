@@ -34,6 +34,7 @@ export default {
   image: {
     loadError: '图片加载异常',
     editSource: '编辑图片源码',
+    zoomPreview: '放大预览',
     dropPlaceholder: '粘贴或拖入图片',
     filterName: '图片',
   },

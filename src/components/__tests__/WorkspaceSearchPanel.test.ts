@@ -570,4 +570,57 @@ describe('WorkspaceSearchPanel', () => {
     expect(emitted![0][0]).toMatchObject({ replacement: 'knife', scope: 'all' })
     expect(emitted![0][0].hits).toHaveLength(2)
   })
+
+  it('文件名与父目录路径分离展示，根目录文件不渲染目录节点', async () => {
+    const nestedGroups: WorkspaceSearchGroup[] = [
+      {
+        file: { fullPath: '/ws/LLM/notes.md', name: 'notes.md', relPath: 'LLM/notes.md' },
+        hits: [{ ...groups[0].hits[0], fullPath: '/ws/LLM/notes.md', relPath: 'LLM/notes.md', fileName: 'notes.md' }],
+      },
+      groups[0],
+    ]
+    vi.mocked(searchWorkspaceMarkdown).mockImplementation(async (_root, _query, _options, _controller, callbacks) => {
+      callbacks?.onGroups?.(nestedGroups)
+      callbacks?.onProgress?.({ ...baseProgress, hits: 2 })
+      return { groups: nestedGroups, progress: { ...baseProgress, hits: 2 } }
+    })
+    wrapper = mountPanel({ root: '/ws' })
+    await wrapper.find('[data-testid="workspace-search-input"]').setValue('needle')
+    await flushTimers()
+
+    const nestedHeader = wrapper.find('[data-testid="workspace-search-group-0"]')
+    expect(nestedHeader.text()).toContain('notes.md')
+    expect(nestedHeader.find('[data-testid="workspace-search-group-dir"]').text()).toBe('LLM')
+
+    const rootHeader = wrapper.find('[data-testid="workspace-search-group-1"]')
+    expect(rootHeader.text()).toContain('a.md')
+    expect(rootHeader.find('[data-testid="workspace-search-group-dir"]').exists()).toBe(false)
+  })
+
+  it('长行命中靠后时裁剪前导并补省略号，同时保留完整行 title', async () => {
+    const longLine = '    - **任务列表**：在普通列表项前加上复选框语法即可表示 needle 待办事项'
+    const matchStart = longLine.indexOf('needle')
+    const longGroups: WorkspaceSearchGroup[] = [{
+      ...groups[0],
+      hits: [{
+        ...groups[0].hits[0],
+        lineText: longLine,
+        matchStartInLine: matchStart,
+        matchEndInLine: matchStart + 'needle'.length,
+      }],
+    }]
+    vi.mocked(searchWorkspaceMarkdown).mockImplementation(async (_root, _query, _options, _controller, callbacks) => {
+      callbacks?.onGroups?.(longGroups)
+      callbacks?.onProgress?.(baseProgress)
+      return { groups: longGroups, progress: baseProgress }
+    })
+    wrapper = mountPanel({ root: '/ws' })
+    await wrapper.find('[data-testid="workspace-search-input"]').setValue('needle')
+    await flushTimers()
+
+    const hitEl = wrapper.find('[data-testid="workspace-search-hit-0-0"]')
+    expect(hitEl.text().startsWith('…')).toBe(true)
+    expect(hitEl.find('.velo-find-match').text()).toBe('needle')
+    expect(hitEl.attributes('title')).toBe(longLine)
+  })
 })

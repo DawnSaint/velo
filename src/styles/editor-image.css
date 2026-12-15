@@ -23,7 +23,9 @@
 /*     <span class="image-frame">          ← inline-block 收缩到图片宽,按钮 containing block */
 /*       空态: <span class="image-edit">... */
 /*       有图态: <img class="image-inline"> */
-/*       <button class="image-edit-btn">   ← absolute 相对 frame → 跟随图片而非行边 */
+/*       <span class="image-actions">      ← absolute 右上角,相对 frame 跟随图片 */
+/*         <button class="image-edit-btn"> */
+/*         <button class="image-preview-btn"> */
 /* 选中时 wrapper 加 .selected(由 NodeView.selectNode 加)。 */
 
 /* wrapper block 撑满行宽,text-align:center 居中内层 frame; */
@@ -42,6 +44,7 @@
   > .image-frame {
     display: inline-block;
     position: relative;
+    max-width: 100%;
     vertical-align: middle;
     border-radius: 4px;
     outline: 1px solid transparent;
@@ -70,16 +73,21 @@
     outline-width: 0.1em;
   }
 
-  /* 悬浮编辑按钮:.velo-icon-btn + --hidden + --on-media 提供基础 */
-  /* (含隐藏态 / 不透明底板),这里只写差异——绝对定位、选中态显现。 */
-  > .image-frame > .image-edit-btn {
+  /* 悬浮操作按钮组:.velo-icon-btn + --hidden + --on-media 提供基础 */
+  /* (含隐藏态 / 不透明底板),这里只写差异——绝对定位与各按钮显现条件。 */
+  > .image-frame > .image-actions {
     position: absolute;
     top: 4px;
     right: 4px;
     z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    pointer-events: none;
   }
 
-  &.selected > .image-frame > .image-edit-btn {
+  > .image-frame:hover > .image-actions > .velo-icon-btn,
+  &.selected > .image-frame > .image-actions > .velo-icon-btn {
     /* 底板已与图片内容解耦,不再压低不透明度(深色图片上会看不见按钮) */
     opacity: 1;
     visibility: visible;

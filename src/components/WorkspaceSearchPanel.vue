@@ -175,13 +175,62 @@ const statusText = computed(() => {
 // 不该被定时器抢走;清空由"用户继续编辑"或"再次替换"自然触发。
 const showReplaceStatus = computed(() => Boolean(props.replaceStatus))
 
+const MAX_PREFIX_DISPLAY_WIDTH = 14
+const WIDE_CHAR_RE = /[\u1100-\u115F\u2E80-\u9FFF\uAC00-\uD7A3\uF900-\uFAFF\uFE10-\uFE6F\uFF00-\uFF60\uFFE0-\uFFE6]/
+
+function charDisplayWidth(ch: string): number {
+  return WIDE_CHAR_RE.test(ch) ? 2 : 1
+}
+
+function splitFilePath(relPath: string, fallbackName: string): { name: string, dir: string } {
+  const normalized = relPath.replace(/\\/g, '/')
+  const idx = normalized.lastIndexOf('/')
+  if (idx === -1) return { name: normalized || fallbackName, dir: '' }
+  return {
+    name: normalized.slice(idx + 1) || fallbackName,
+    dir: normalized.slice(0, idx),
+  }
+}
+
 function buildSegments(text: string, from: number, to: number): HighlightSegment[] {
-  if (from < 0 || to <= from || from >= text.length) return [{ text, match: false }]
-  const end = Math.min(to, text.length)
+  const leadingWs = text.length - text.trimStart().length
+  const trimLen = Math.min(leadingWs, Math.max(0, from))
+  let display = trimLen > 0 ? text.slice(trimLen) : text
+  let start = from - trimLen
+  let end = to - trimLen
+
+  if (start < 0 || end <= start || start >= display.length) {
+    return [{ text: display, match: false }]
+  }
+
+  // 命中前导过长时按视觉宽度裁剪并补省略号，避免窄侧栏把高亮截出视野
+  let prefixWidth = 0
+  let cutIdx = start
+  while (cutIdx > 0) {
+    const w = charDisplayWidth(display[cutIdx - 1])
+    if (prefixWidth + w > MAX_PREFIX_DISPLAY_WIDTH) break
+    prefixWidth += w
+    cutIdx--
+  }
+
+  if (cutIdx > 0) {
+    if (/\w/.test(display[cutIdx - 1]) && /\w/.test(display[cutIdx])) {
+      let next = cutIdx
+      const limit = Math.min(start, cutIdx + 6)
+      while (next < limit && /\w/.test(display[next])) next++
+      if (next < start && !/\w/.test(display[next])) cutIdx = next
+    }
+    while (cutIdx < start && /\s/.test(display[cutIdx])) cutIdx++
+    display = `…${display.slice(cutIdx)}`
+    start = start - cutIdx + 1
+    end = end - cutIdx + 1
+  }
+
+  const clampedEnd = Math.min(end, display.length)
   const out: HighlightSegment[] = []
-  if (from > 0) out.push({ text: text.slice(0, from), match: false })
-  out.push({ text: text.slice(from, end), match: true })
-  if (end < text.length) out.push({ text: text.slice(end), match: false })
+  if (start > 0) out.push({ text: display.slice(0, start), match: false })
+  out.push({ text: display.slice(start, clampedEnd), match: true })
+  if (clampedEnd < display.length) out.push({ text: display.slice(clampedEnd), match: false })
   return out.filter(s => s.text.length > 0)
 }
 
@@ -600,24 +649,43 @@ function isCollapsed(fullPath: string): boolean {
       </div>
       <template v-else>
         <template v-for="(group, groupIdx) in groups" :key="group.file.fullPath">
-          <button
-            type="button"
-            class="sticky top-0 z-10 flex w-full items-center gap-2 rounded-lg bg-[var(--surface-0)] layout-zen:bg-[var(--surface-1)] px-2 py-1 text-left text-xs transition-colors hover:bg-[var(--surface-hover)]"
-            :data-testid="`workspace-search-group-${groupIdx}`"
-            :aria-expanded="!isCollapsed(group.file.fullPath)"
-            :title="group.file.relPath"
-            @click="toggleCollapsed(group.file.fullPath)"
+          <div
+            class="sticky top-0 z-10 bg-[var(--surface-0)] layout-zen:bg-[var(--surface-1)]"
+            :class="{ 'mt-2': groupIdx > 0 }"
           >
-            <ChevronRight
-              class="size-3 shrink-0 text-gray-400 transition-transform"
-              :class="{ 'rotate-90': !isCollapsed(group.file.fullPath) }"
-              :stroke-width="2.5"
-            />
-            <span class="min-w-0 flex-1 truncate font-medium text-gray-600 dark:text-gray-300">
-              {{ group.file.relPath }}
-            </span>
-            <span class="shrink-0 text-gray-400">{{ t('commands.workspaceSearch.hitCount', { count: group.hits.length }) }}</span>
-          </button>
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-xs transition-colors hover:bg-[var(--surface-hover)]"
+              :data-testid="`workspace-search-group-${groupIdx}`"
+              :aria-expanded="!isCollapsed(group.file.fullPath)"
+              :title="group.file.relPath"
+              @click="toggleCollapsed(group.file.fullPath)"
+            >
+              <ChevronRight
+                class="size-3 shrink-0 text-gray-400 transition-transform"
+                :class="{ 'rotate-90': !isCollapsed(group.file.fullPath) }"
+                :stroke-width="2.5"
+              />
+              <span class="flex min-w-0 flex-1 items-baseline gap-1.5 overflow-hidden">
+                <span class="min-w-0 shrink truncate font-semibold text-gray-800 dark:text-gray-100">
+                  {{ splitFilePath(group.file.relPath, group.file.name).name }}
+                </span>
+                <span
+                  v-if="splitFilePath(group.file.relPath, group.file.name).dir"
+                  class="min-w-0 shrink-[999] truncate text-[11px] text-gray-400 dark:text-gray-500"
+                  data-testid="workspace-search-group-dir"
+                >
+                  {{ splitFilePath(group.file.relPath, group.file.name).dir }}
+                </span>
+              </span>
+              <span
+                class="min-w-5 shrink-0 rounded-full bg-[var(--surface-pressed)] px-1.5 py-0.5 text-center text-[10px] font-medium leading-none tabular-nums text-gray-500 dark:text-gray-400"
+                :aria-label="t('commands.workspaceSearch.hitCount', { count: group.hits.length })"
+              >
+                {{ group.hits.length }}
+              </span>
+            </button>
+          </div>
           <!--
             命中行也要根据折叠态决定是否渲染 —— 模板里走 `group.hits` 直接迭代
             而不是 flatRows,所以 flatRows 过滤对 DOM 不生效,必须用 v-if 显式
@@ -651,11 +719,12 @@ function isCollapsed(fullPath: string): boolean {
               :style="selectedFlatIndex === flatRows.findIndex(r => r.groupIndex === groupIdx && r.hitIndex === hitIdx) ? {
                 backgroundColor: 'color-mix(in srgb, var(--md-primary-color, #1F71D9) 12%, transparent)',
               } : undefined"
+              :title="hit.lineText"
               @mouseenter="onHitEnter(flatRows.findIndex(r => r.groupIndex === groupIdx && r.hitIndex === hitIdx))"
               @mouseleave="onHitLeave"
               @click="onHitClick(flatRows.findIndex(r => r.groupIndex === groupIdx && r.hitIndex === hitIdx), hit)"
             >
-              <span class="min-w-0 flex-1 truncate font-mono text-gray-700 dark:text-gray-200">
+              <span class="min-w-0 flex-1 truncate text-gray-600 dark:text-gray-300">
                 <template v-for="(seg, segIdx) in buildSegments(hit.lineText, hit.matchStartInLine, hit.matchEndInLine)" :key="segIdx">
                   <!--
                     命中段高亮复用 .velo-find-match 样式 —— 与编辑器内 FindReplace
@@ -666,7 +735,7 @@ function isCollapsed(fullPath: string): boolean {
                   -->
                   <span
                     v-if="seg.match"
-                    class="velo-find-match rounded px-0.5 font-semibold text-gray-900 dark:text-gray-50"
+                    class="velo-find-match rounded px-0.5"
                   >{{ seg.text }}</span>
                   <span v-else>{{ seg.text }}</span>
                 </template>

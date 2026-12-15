@@ -11,6 +11,7 @@
 // editFrom/editTo 算反。单字符插入/删除时 mapping 正确,贴近真实用户输入。
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
 import type { Node as PMNode } from 'prosemirror-model'
 import { EditorState, NodeSelection, Plugin, PluginKey, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
@@ -20,6 +21,7 @@ import { schema } from '../editor/schema'
 import { imageEditKey, createImageEditPlugin, imageEditEscapeKeymap, triggerImageEdit, IMAGE_PREVIEW_DEBOUNCE_MS } from '../image/imageEditPlugin'
 import { parseImageSource, serializeImageSource } from '../image/imageSource'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
+import { useImagePreviewStore } from '@/stores/imagePreview'
 
 const identityProxy = (u: string): string => u
 
@@ -620,6 +622,63 @@ describe('html 格式图片源码编辑(htmlSource=true)', () => {
   })
 })
 
+describe('imageNodeView intrinsic size locking', () => {
+  function mockNaturalSize(img: HTMLImageElement, width: number, height: number): void {
+    Object.defineProperty(img, 'naturalWidth', { value: width, configurable: true })
+    Object.defineProperty(img, 'naturalHeight', { value: height, configurable: true })
+  }
+
+  it('naturalHeight 超过 400px 时按 max-height 等比预钳制 width/height,避免被横向拉宽', () => {
+    const view = makeView(imageNode({ src: 'wide.png' }))
+    const img = view.dom.querySelector('img.image-inline') as HTMLImageElement
+    mockNaturalSize(img, 1200, 800)
+    img.dispatchEvent(new Event('load'))
+
+    expect(img.getAttribute('width')).toBe('600')
+    expect(img.getAttribute('height')).toBe('400')
+    view.destroy()
+  })
+
+  it('naturalHeight 不超过 400px 时保持原始固有宽高', () => {
+    const view = makeView(imageNode({ src: 'small.png' }))
+    const img = view.dom.querySelector('img.image-inline') as HTMLImageElement
+    mockNaturalSize(img, 300, 200)
+    img.dispatchEvent(new Event('load'))
+
+    expect(img.getAttribute('width')).toBe('300')
+    expect(img.getAttribute('height')).toBe('200')
+    view.destroy()
+  })
+
+  it('htmlSource image 已有 width 或 style 属性时不覆盖', () => {
+    const viewWithWidth = makeView(schema.nodes.image.create({
+      src: 'a.png',
+      alt: 'alt',
+      htmlSource: true,
+      htmlAttrs: { width: '250' },
+    }))
+    const imgWithWidth = viewWithWidth.dom.querySelector('img.image-inline') as HTMLImageElement
+    mockNaturalSize(imgWithWidth, 1200, 800)
+    imgWithWidth.dispatchEvent(new Event('load'))
+    expect(imgWithWidth.getAttribute('width')).toBe('250')
+    expect(imgWithWidth.hasAttribute('height')).toBe(false)
+    viewWithWidth.destroy()
+
+    const viewWithStyle = makeView(schema.nodes.image.create({
+      src: 'a.png',
+      alt: 'alt',
+      htmlSource: true,
+      htmlAttrs: { style: 'zoom: 50%' },
+    }))
+    const imgWithStyle = viewWithStyle.dom.querySelector('img.image-inline') as HTMLImageElement
+    mockNaturalSize(imgWithStyle, 1200, 800)
+    imgWithStyle.dispatchEvent(new Event('load'))
+    expect(imgWithStyle.hasAttribute('width')).toBe(false)
+    expect(imgWithStyle.hasAttribute('height')).toBe(false)
+    viewWithStyle.destroy()
+  })
+})
+
 // html 格式编辑态的 enterEdit helper(同 enterEdit 但用 htmlSource image)
 async function enterEditHtml(view: EditorView): Promise<void> {
   const pos = getImagePos(view.state.doc)
@@ -629,4 +688,111 @@ async function enterEditHtml(view: EditorView): Promise<void> {
   btn.click()
   await new Promise((r) => setTimeout(r, 10))
 }
+
+describe('imageNodeView 全屏预览按钮', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  function makeMultiImageView(
+    nodes: PMNode[],
+    options: { editable?: boolean; resolveAbsPath?: (src: string) => string | null } = {},
+  ): EditorView {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const plugin = new Plugin({
+      key: new PluginKey('test-image-preview-nodeview'),
+      props: {
+        nodeViews: {
+          image: createImageNodeView({
+            proxyDomURL: (u) => (u.startsWith('http') ? u : `asset://${u}`),
+            resolveAbsPath: options.resolveAbsPath ?? ((s) => (s.startsWith('http') ? null : `/doc/${s}`)),
+          }),
+        },
+      },
+    })
+    const state = EditorState.create({
+      schema,
+      doc: schema.node(
+        'doc',
+        null,
+        nodes.map((n) => schema.node('paragraph', null, [n])),
+      ),
+      plugins: [plugin],
+    })
+    return new EditorView(container, {
+      state,
+      editable: () => options.editable ?? true,
+    })
+  }
+
+  it('点击右上角展开按钮打开 lightbox，并汇总文档内去重后的全部有效图片', () => {
+    const view = makeMultiImageView([
+      imageNode({ src: 'assets/first.png', alt: 'first' }),
+      imageNode({ src: 'https://example.com/pic/second.jpg', alt: 'second' }),
+      imageNode({ src: 'assets/first.png', alt: 'dup' }),
+    ])
+
+    const buttons = view.dom.querySelectorAll('.image-preview-btn')
+    expect(buttons).toHaveLength(3)
+
+    ;(buttons[1] as HTMLButtonElement).click()
+
+    const preview = useImagePreviewStore()
+    expect(preview.isOpen).toBe(true)
+    expect(preview.index).toBe(1)
+    expect(preview.images).toEqual([
+      { url: 'asset://assets/first.png', name: 'first.png', absPath: '/doc/assets/first.png' },
+      { url: 'https://example.com/pic/second.jpg', name: 'example.com/pic/second.jpg', absPath: null },
+    ])
+    view.destroy()
+  })
+
+  it('空态占位不渲染展开按钮；加载失败后移除展开按钮并从预览列表剔除', () => {
+    const view = makeMultiImageView([
+      imageNode({ src: '' }),
+      imageNode({ src: 'broken.png' }),
+      imageNode({ src: 'ok.png' }),
+    ])
+
+    const wrappers = view.dom.querySelectorAll('.velo-image-inline')
+    expect(wrappers[0].querySelector('.image-preview-btn')).toBeNull()
+    expect(wrappers[1].querySelector('.image-preview-btn')).not.toBeNull()
+    expect(wrappers[2].querySelector('.image-preview-btn')).not.toBeNull()
+
+    // 触发第二张图加载失败
+    const brokenImg = wrappers[1].querySelector('img.image-inline') as HTMLImageElement
+    brokenImg.dispatchEvent(new Event('error'))
+    expect(wrappers[1].querySelector('.image-preview-btn')).toBeNull()
+
+    // 点击第三张图预览时应跳过已失败的图
+    ;(wrappers[2].querySelector('.image-preview-btn') as HTMLButtonElement).click()
+    const preview = useImagePreviewStore()
+    expect(preview.isOpen).toBe(true)
+    expect(preview.index).toBe(0)
+    expect(preview.images).toEqual([
+      { url: 'asset://ok.png', name: 'ok.png', absPath: '/doc/ok.png' },
+    ])
+    view.destroy()
+  })
+
+  it('只读模式不渲染编辑按钮，但保留展开预览按钮且可正常打开', () => {
+    const view = makeMultiImageView([imageNode({ src: 'readonly.png' })], { editable: false })
+
+    expect(view.dom.querySelector('.image-edit-btn')).toBeNull()
+    const previewBtn = view.dom.querySelector('.image-preview-btn') as HTMLButtonElement | null
+    expect(previewBtn).not.toBeNull()
+
+    previewBtn!.click()
+    const preview = useImagePreviewStore()
+    expect(preview.isOpen).toBe(true)
+    expect(preview.images).toHaveLength(1)
+    expect(preview.images[0].url).toBe('asset://readonly.png')
+    view.destroy()
+  })
+})
 
