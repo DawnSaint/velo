@@ -1,16 +1,16 @@
 // 导出 store —— 把当前 markdown 文档导出为 PDF / Word / HTML / 图片。
 //
 // 设计要点:
-// 1) **内置导出面板优先**:`openExportPanel()` 打开 ExportPanel,让用户先选类型
-//    (PDF / Word / HTML / 图片,打开时不默认选中任何项),确认后才进入对应路径:
-//    - PDF:关闭导出面板、打开 PdfPreviewPanel(纯前端 Display List 分页预览 +
-//      实时调页边距 / 字号 / 行距 / 页码,确认后由前端直接序列化并 writeFile,
-//      三平台一致,不依赖 WebView2 PrintToPdf)。
-//    - Word / HTML / 图片:走系统 saveDialog 选路径与文件名;确认导出时面板保持
-//      打开,成功才自动关;导出中按钮禁用 + loading。
-//    面板关闭语义:**只有「取消」能关**(点空白 / Esc 不关,防误触)。
-// 2) **saveDialog 按类型锁死 filter**:图片是唯一例外,给 PNG / JPEG 两个 filter,
-//    用户可在系统保存框里切换格式,最终按扩展名 dispatch。
+// 1) **统一导出预览面板**:`openExportPanel()` 直接打开 ExportPreviewPanel
+//    (默认选中 PDF),面板内可切换 PDF / Word / HTML / 图片并按格式显示各自
+//    可配置项与实时预览:
+//    - PDF:纯前端 Display List 分页预览 + 实时调纸张大小 / 页边距 / 字号 / 行距 /
+//      页码,确认后由前端直接序列化并 writeFile(三平台一致,不依赖 WebView2 PrintToPdf)。
+//    - Word / HTML / 图片:基于 buildExportHtml 实时预览(无分页概念,仅展示各自
+//      生效的参数),确认后走系统 saveDialog 选路径与文件名;导出中按钮禁用 + loading,
+//      成功自动关闭预览、失败保持打开可重试。
+// 2) **saveDialog 按类型锁死 filter**:图片是唯一例外,给 PNG / JPEG 两个 filter
+//    (将面板所选格式排第一),用户可在系统保存框里切换格式,最终按扩展名 dispatch。
 // 3) **HTML / Word / 图片路径**:均复用 `buildExportHtml`(懒加载 chunk),分别走
 //    `writeTextFile` / `docxRenderer`(docx.js) / `imageRenderer`(隐藏 iframe +
 //    foreignObject + canvas)。
@@ -37,6 +37,21 @@ import type { buildExportDocx } from '@/lib/export/docxRenderer'
 // ========== 导出类型 ==========
 
 export type ExportType = 'pdf' | 'docx' | 'html' | 'image'
+export type ImageExportFormat = 'png' | 'jpeg'
+export type ImageColorScheme = 'auto' | 'light' | 'dark'
+
+export interface ExportDocumentOverrides {
+  /** 覆盖正文字号（px string，如 '16px'） */
+  fontSize?: string
+  /** 覆盖行距（如 1.75） */
+  lineHeight?: number
+  /** 图片导出首选格式 */
+  imageFormat?: ImageExportFormat
+  /** 图片导出画布宽度（px，默认 880） */
+  imageWidth?: number
+  /** 图片导出配色方案（默认 auto 跟随应用主题） */
+  imageColorScheme?: ImageColorScheme
+}
 
 export interface ExportTypeSpec {
   type: ExportType
@@ -49,11 +64,11 @@ export interface ExportTypeSpec {
 }
 
 /**
- * 支持的导出类型。顺序即面板展示顺序,PDF 排第一(打开面板时不默认选中)。
+ * 支持的导出类型。顺序即面板展示顺序,PDF 排第一(打开预览面板默认选中)。
  *
- * - `pdf`:选中确认后打开 PdfPreviewPanel 分页预览与调参,再由前端 Display List
- *   直接写出 PDF(三平台一致)。实现见 docs/architecture/export.md。
- * - `image`:默认后缀 png,saveDialog 给 PNG / JPEG 两个 filter,按最终扩展名 dispatch。
+ * - `pdf`:Display List 分页预览与调参,再由前端直接写出 PDF(三平台一致)。
+ * - `image`:默认后缀 png(面板可切 jpeg),saveDialog 给 PNG / JPEG 两个 filter,
+ *   按最终扩展名 dispatch。
  */
 export const EXPORT_TYPES: ExportTypeSpec[] = [
   { type: 'pdf', label: 'PDF', ext: 'pdf', exts: ['pdf'] },
@@ -66,13 +81,10 @@ function specOf(type: ExportType): ExportTypeSpec {
   return EXPORT_TYPES.find(t => t.type === type) ?? EXPORT_TYPES[0]
 }
 
-// 懒加载导出渲染:htmlRenderer 顶层静态 import 了 katexCss + fontFaceCss,二者
-// 各自 import.meta.glob(?inline, eager) 把 base64 字体(20 katex woff2 + 24 内嵌等宽字体 woff2)
-// 烘进模块。若 eager 走静态 import,这 ~845KB 常驻主 bundle —— 即使用户从不导出。
-// 推迟到首次导出才加载(用户点导出时多一次 chunk fetch,可接受,与 katex 懒加载同范式)。
-// type 只用 `Parameters<typeof buildExportHtml>[0]`,import type 在运行时擦除不拉模块。
+// 懒加载导出渲染:htmlRenderer 顶层静态 import 了 katexCss + fontFaceCss,
+// 推迟到首次导出/预览才加载,不让导出 chunk 常驻主 bundle。
 let exportHtmlMod: Promise<typeof import('@/lib/export/htmlRenderer')> | null = null
-function loadExportHtml() {
+export function loadExportHtml() {
   if (!exportHtmlMod) exportHtmlMod = import('@/lib/export/htmlRenderer')
   return exportHtmlMod
 }
@@ -96,57 +108,66 @@ function loadExportImage() {
  * 计算默认 save 路径:有 fileName 用它(去掉原扩展名后补目标类型后缀),
  * 无则用 `untitled.<ext>`。补后缀是为了让 saveDialog 默认走对应类型 filter。
  */
-function defaultExportPath(fileName: string | null, type: ExportType): string {
+function defaultExportPath(fileName: string | null, type: ExportType, imageFormat?: ImageExportFormat): string {
   const base = !fileName
     ? 'untitled'
     : fileName.replace(/\.[^.]+$/, '')
-  return `${base}.${specOf(type).ext}`
+  const ext = type === 'image' && imageFormat === 'jpeg' ? 'jpg' : specOf(type).ext
+  return `${base}.${ext}`
 }
 
 export const useExportStore = defineStore('export', () => {
   /** 标记导出进行中,UI 可据此 disable 按钮 / 显示 spinner。 */
   const exporting = ref(false)
 
-  // ========== 内置导出面板状态 ==========
-  const panelOpen = ref(false)
-  /** 当前选中的导出类型(打开面板时为 null,不默认选中)。 */
-  const selectedType = ref<ExportType | null>(null)
-  /** PDF 预览面板开关 + 默认导出文件名。 */
+  // ========== 统一导出预览面板状态 ==========
   const previewOpen = ref(false)
+  const selectedType = ref<ExportType>('pdf')
   const previewFileName = ref('')
 
   /**
-   * 主入口。面板确认后调用;也可直接程序化调用。
+   * 主入口。预览面板确认后调用;也可直接程序化调用。
    * @param type 导出类型
    * @param name 覆盖默认文件名(不含扩展名);null 用当前文档名
+   * @param overrides 来自预览面板的可选排版/格式覆盖参数
    */
-  async function exportDocument(type: ExportType = 'pdf', name: string | null = null): Promise<boolean> {
+  async function exportDocument(
+    type: ExportType = 'pdf',
+    name: string | null = null,
+    overrides?: ExportDocumentOverrides,
+  ): Promise<boolean> {
     const notify = useNotifyStore()
     if (exporting.value) return false
     if (!isTauri()) {
       notify.info(t('export.desktopOnly'))
       return false
     }
-    // PDF 走分页预览面板,调参后由 PdfPreviewPanel 自行序列化并 writeFile。
+    // PDF 走分页预览面板,调参后由 ExportPreviewPanel 自行序列化并 writeFile。
     if (type === 'pdf') {
-      openPdfPreview(name)
+      openExportPreview('pdf', name)
       return true
     }
     const docStore = useDocumentStore()
     const editorStore = useEditorStore()
     const spec = specOf(type)
-    // 图片类型给两个 filter,用户可在系统保存框切换 PNG / JPEG(需求:最后一步
-    // 可改文件类型);其余类型锁死单 filter,面板选什么就存什么。
+    const preferredImageFormat = overrides?.imageFormat ?? 'png'
+    // 图片类型给两个 filter,把首选格式排在第一项,用户仍可在系统保存框切换 PNG / JPEG;
+    // 其余类型锁死单 filter,面板选什么就存什么。
     const filters = type === 'image'
-      ? [
-          { name: t('export.types.pngFilter'), extensions: ['png'] },
-          { name: t('export.types.jpegFilter'), extensions: ['jpg', 'jpeg'] },
-        ]
+      ? (preferredImageFormat === 'jpeg'
+          ? [
+              { name: t('export.types.jpegFilter'), extensions: ['jpg', 'jpeg'] },
+              { name: t('export.types.pngFilter'), extensions: ['png'] },
+            ]
+          : [
+              { name: t('export.types.pngFilter'), extensions: ['png'] },
+              { name: t('export.types.jpegFilter'), extensions: ['jpg', 'jpeg'] },
+            ])
       : [{ name: spec.label, extensions: spec.exts }]
     const effectiveName = name ?? (docStore.isUntitled ? null : docStore.fileName)
     const target = await saveDialog({
       filters,
-      defaultPath: defaultExportPath(effectiveName, type),
+      defaultPath: defaultExportPath(effectiveName, type, preferredImageFormat),
     })
     if (!target) return false
     const lower = target.toLowerCase()
@@ -161,16 +182,23 @@ export const useExportStore = defineStore('export', () => {
       applyThemeColorToContent: editorStore.themeColorAffectsDoc,
       fontFamily: editorStore.fontFamily,
       fontMono: editorStore.fontMono,
-      fontSize: editorStore.fontSize,
+      fontSize: overrides?.fontSize ?? editorStore.fontSize,
+      lineHeight: overrides?.lineHeight,
       currentFilePath: docStore.currentFilePath,
       lang: currentLocale.value,
       lightTheme: editorStore.codeLightTheme,
       darkTheme: editorStore.codeDarkTheme,
     }
     try {
-      if (type === 'image') await exportToImage(target, opts)
-      else if (isDocx) await exportToDocx(target, opts)
-      else await exportToHtml(target, opts)
+      if (type === 'image') {
+        await exportToImage(target, opts, overrides)
+      }
+      else if (isDocx) {
+        await exportToDocx(target, opts)
+      }
+      else {
+        await exportToHtml(target, opts)
+      }
       succeeded = true
     }
     catch (e) {
@@ -196,56 +224,37 @@ export const useExportStore = defineStore('export', () => {
     return false
   }
 
-  /** 打开内置导出面板(文件菜单 / 命令面板 / 快捷键共用)。 */
+  /**
+   * 打开统一导出预览面板(文件菜单 / 命令面板 / 快捷键共用)。
+   * 点击导出直接进入预览界面,默认选中 PDF。
+   */
   function openExportPanel(): void {
+    openExportPreview('pdf', null)
+  }
+
+  /** 打开导出预览面板并定位到指定格式。 */
+  function openExportPreview(type: ExportType = 'pdf', name: string | null = null): void {
     if (exporting.value) return
     if (!isTauri()) {
       useNotifyStore().info(t('export.desktopOnly'))
       return
     }
-    selectedType.value = null
-    panelOpen.value = true
-  }
-
-  function closeExportPanel(): void {
-    // 导出中不允许关(避免绕过 loading 态 / 状态竞争)。
-    if (exporting.value) return
-    panelOpen.value = false
-  }
-
-  function selectExportType(type: ExportType): void {
-    selectedType.value = type
-  }
-
-  /** 打开 PDF 预览面板(导出面板确认 / 程序化调用共用)。 */
-  function openPdfPreview(name: string | null = null): void {
     const docStore = useDocumentStore()
     const raw = name ?? (docStore.isUntitled ? '' : docStore.fileName)
     previewFileName.value = !raw ? '' : raw.replace(/\.[^.]+$/, '')
+    selectedType.value = type
     previewOpen.value = true
   }
 
-  function closePdfPreview(): void {
-    previewOpen.value = false
+  function selectExportType(type: ExportType): void {
+    if (exporting.value) return
+    selectedType.value = type
   }
 
-  /**
-   * 面板确认:按所选类型导出 / 打开预览。
-   *
-   * **面板此时不关**:系统保存框与导出过程都在面板背后进行,失败还能改选项
-   * 重试;导出成功(exportDocument 返回 true)才关。PDF 预览是「换面板」而非
-   * 导出,保持原有交接语义(关导出面板、开预览面板)。
-   */
-  async function confirmExportPanel(): Promise<void> {
-    const type = selectedType.value
-    if (!type) return
-    if (type === 'pdf') {
-      panelOpen.value = false
-      openPdfPreview()
-      return
-    }
-    const ok = await exportDocument(type)
-    if (ok) panelOpen.value = false
+  function closeExportPreview(): void {
+    // 导出中不允许关(避免绕过 loading 态 / 状态竞争)。
+    if (exporting.value) return
+    previewOpen.value = false
   }
 
   /**
@@ -272,23 +281,37 @@ export const useExportStore = defineStore('export', () => {
   /**
    * 图片导出:buildExportHtml(inlineAssets 自包含)+ 前端 renderExportImage
    * (隐藏 iframe 原生渲染 + foreignObject + canvas)→ writeFile 写二进制。
-   * 跨平台、异步、不卡 UI;样式与编辑器同源。配色按 app darkMode 强制
-   * (forceColorScheme)。格式按 saveDialog 选中路径扩展名 dispatch(jpg/jpeg →
-   * jpeg,其余 png);路径没带图片扩展名时补 .png。见 imageRenderer.ts。
-   * 失败抛错由 exportDocument 外层 catch + Toast 兜底。
+   * 跨平台、异步、不卡 UI;样式与编辑器同源。配色按 imageColorScheme(默认跟随
+   * app darkMode)强制(forceColorScheme)。格式按 saveDialog 选中路径扩展名
+   * dispatch(jpg/jpeg → jpeg,其余 png);路径没带图片扩展名时补首选扩展名。
    */
-  async function exportToImage(target: string, opts: Parameters<typeof buildExportHtml>[0]): Promise<void> {
+  async function exportToImage(
+    target: string,
+    opts: Parameters<typeof buildExportHtml>[0],
+    overrides?: ExportDocumentOverrides,
+  ): Promise<void> {
+    const scheme = overrides?.imageColorScheme ?? 'auto'
+    const forceColorScheme: 'light' | 'dark' = scheme === 'auto'
+      ? (opts.darkMode ? 'dark' : 'light')
+      : scheme
+    const imageWidth = overrides?.imageWidth
     const { buildExportHtml } = await loadExportHtml()
     const { html } = await buildExportHtml({
       ...opts,
       inlineAssets: true,
-      forceColorScheme: opts.darkMode ? 'dark' : 'light',
+      forceColorScheme,
+      maxWidth: imageWidth,
+      wrapCodeBlocks: true,
     })
     const lower = target.toLowerCase()
-    const format = lower.endsWith('.jpg') || lower.endsWith('.jpeg') ? 'jpeg' : 'png'
-    const outputPath = /\.(png|jpe?g)$/.test(lower) ? target : `${target}.png`
+    const preferredFormat = overrides?.imageFormat ?? 'png'
+    const format: ImageExportFormat = lower.endsWith('.jpg') || lower.endsWith('.jpeg')
+      ? 'jpeg'
+      : (lower.endsWith('.png') ? 'png' : preferredFormat)
+    const fallbackExt = format === 'jpeg' ? '.jpg' : '.png'
+    const outputPath = /\.(png|jpe?g)$/.test(lower) ? target : `${target}${fallbackExt}`
     const { renderExportImage } = await loadExportImage()
-    const bytes = await renderExportImage({ html, format })
+    const bytes = await renderExportImage({ html, format, width: imageWidth })
     await writeFile(outputPath, bytes)
   }
 
@@ -302,16 +325,13 @@ export const useExportStore = defineStore('export', () => {
 
   return {
     exporting,
-    panelOpen,
     selectedType,
     previewOpen,
     previewFileName,
-    openPdfPreview,
-    closePdfPreview,
     openExportPanel,
-    closeExportPanel,
+    openExportPreview,
+    closeExportPreview,
     selectExportType,
-    confirmExportPanel,
     exportDocument,
   }
 })

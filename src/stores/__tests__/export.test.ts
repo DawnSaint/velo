@@ -175,96 +175,85 @@ describe('useExportStore.exportDocument', () => {
   })
 })
 
-describe('useExportStore 内置导出面板', () => {
+describe('useExportStore 统一导出预览面板', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.resetAllMocks()
     vi.mocked(isTauri).mockReturnValue(true)
   })
 
-  it('openExportPanel opens panel with no default selection', () => {
+  it('openExportPanel opens preview panel directly with pdf selected', () => {
     const docStore = useDocumentStore()
     docStore.content = '# hi'
     docStore.currentFilePath = '/tmp/foo.md'
     const store = useExportStore()
     store.openExportPanel()
-    expect(store.panelOpen).toBe(true)
-    expect(store.selectedType).toBeNull()
-  })
-
-  it('confirmExportPanel is a no-op when nothing is selected', async () => {
-    const store = useExportStore()
-    store.openExportPanel()
-    await store.confirmExportPanel()
-    expect(store.panelOpen).toBe(true)
-    expect(store.previewOpen).toBe(false)
-    expect(saveDialog).not.toHaveBeenCalled()
+    expect(store.previewOpen).toBe(true)
+    expect(store.selectedType).toBe('pdf')
+    expect(store.previewFileName).toBe('foo')
   })
 
   it('openExportPanel refuses outside Tauri (browser dev web)', () => {
     vi.mocked(isTauri).mockReturnValue(false)
     const store = useExportStore()
     store.openExportPanel()
-    expect(store.panelOpen).toBe(false)
+    expect(store.previewOpen).toBe(false)
   })
 
-  it('confirmExportPanel locks saveDialog filter to selected type and closes on success', async () => {
-    vi.mocked(saveDialog).mockResolvedValueOnce('/tmp/out.docx')
-    vi.mocked(writeFile).mockResolvedValueOnce()
-    const docStore = useDocumentStore()
-    docStore.content = '# hi'
-    docStore.currentFilePath = '/tmp/foo.md'
-    const editorStore = useEditorStore()
-    editorStore.themeMode = 'light'
-    editorStore.primaryColor = '#000'
-    editorStore.latinFont = 'georgia'
-    editorStore.cjkFont = 'sourcehans'
-    editorStore.fontSize = '14px'
-    editorStore.codeLightTheme = 'github-light'
-    editorStore.codeDarkTheme = 'github-dark'
+  it('selectExportType switches format and closeExportPreview closes panel', () => {
     const store = useExportStore()
     store.openExportPanel()
-    store.selectExportType('docx')
-    await store.confirmExportPanel()
-    // 成功后才关(失败时保持打开,便于改选项重试)
-    expect(store.panelOpen).toBe(false)
-    expect(saveDialog).toHaveBeenCalledWith(expect.objectContaining({
-      filters: [{ name: 'Word', extensions: ['docx'] }],
-      defaultPath: 'foo.docx',
-    }))
-    expect(writeFile).toHaveBeenCalledTimes(1)
+    store.selectExportType('html')
+    expect(store.selectedType).toBe('html')
+    store.closeExportPreview()
+    expect(store.previewOpen).toBe(false)
   })
 
-  it('confirmExportPanel keeps panel open while saveDialog / export is pending', async () => {
-    let resolveSave: (v: string | null) => void = () => {}
-    vi.mocked(saveDialog).mockImplementationOnce(() => new Promise((r) => { resolveSave = r }) as any)
+  it('exportDocument applies typography overrides for html export', async () => {
+    vi.mocked(saveDialog).mockResolvedValueOnce('/tmp/out.html')
     vi.mocked(writeTextFile).mockResolvedValueOnce()
     const docStore = useDocumentStore()
     docStore.content = '# hi'
     docStore.currentFilePath = '/tmp/foo.md'
     const store = useExportStore()
-    store.openExportPanel()
-    store.selectExportType('html')
-    // 系统保存框还开着时:面板不关、exporting 不启(loading 只在真正导出时出现)
-    const pending = store.confirmExportPanel()
-    expect(store.panelOpen).toBe(true)
-    expect(store.exporting).toBe(false)
-    resolveSave(null) // 用户在系统框取消 → 面板仍开
-    await pending
-    expect(store.panelOpen).toBe(true)
-    expect(store.exporting).toBe(false)
+    const ok = await store.exportDocument('html', null, { fontSize: '18px', lineHeight: 2 })
+    expect(ok).toBe(true)
+    const [, html] = vi.mocked(writeTextFile).mock.calls[0]
+    expect(html).toContain('--md-font-size: 18px;')
+    expect(html).toContain('--md-line-height: 2;')
   })
 
-  it('confirmExportPanel with pdf opens the preview panel instead of saveDialog', async () => {
+  it('exportDocument applies image overrides (format, width, colorScheme)', async () => {
+    vi.mocked(saveDialog).mockResolvedValueOnce('/tmp/out.jpg')
+    vi.mocked(writeFile).mockResolvedValueOnce()
+    const docStore = useDocumentStore()
+    docStore.content = '# pic'
+    docStore.currentFilePath = '/tmp/foo.md'
     const store = useExportStore()
-    store.openExportPanel()
-    store.selectExportType('pdf')
-    await store.confirmExportPanel()
-    expect(store.panelOpen).toBe(false)
-    expect(store.previewOpen).toBe(true)
-    expect(saveDialog).not.toHaveBeenCalled()
-    store.closePdfPreview()
-    expect(store.previewOpen).toBe(false)
+    const ok = await store.exportDocument('image', null, {
+      imageFormat: 'jpeg',
+      imageWidth: 1000,
+      imageColorScheme: 'dark',
+      fontSize: '18px',
+      lineHeight: 2,
+    })
+    expect(ok).toBe(true)
+    expect(saveDialog).toHaveBeenCalledWith(expect.objectContaining({
+      filters: [
+        { name: 'JPEG 图片', extensions: ['jpg', 'jpeg'] },
+        { name: 'PNG 图片', extensions: ['png'] },
+      ],
+      defaultPath: 'foo.jpg',
+    }))
+    expect(renderExportImage).toHaveBeenCalledWith(expect.objectContaining({
+      format: 'jpeg',
+      width: 1000,
+    }))
+    const callArg = vi.mocked(renderExportImage).mock.calls[0][0]
+    expect(callArg.html).toContain('--md-max-width: 1000px;')
+    expect(callArg.html).toContain('--md-line-height: 2;')
+    expect(callArg.html).toContain('white-space: pre-wrap;')
+    expect(callArg.html).toContain('@media all')
   })
 
   it('EXPORT_TYPES exposes exactly 4 options with pdf first', () => {
@@ -286,7 +275,7 @@ describe('useExportStore 内置导出面板', () => {
       defaultPath: 'untitled.html',
     }))
 
-    store.openPdfPreview()
+    store.openExportPreview('pdf')
     expect(store.previewFileName).toBe('')
   })
 })

@@ -39,7 +39,7 @@ export async function renderExportImage(opts: RenderImageOptions): Promise<Uint8
   const width = opts.width ?? 880
   const iframe = document.createElement('iframe')
   iframe.setAttribute('aria-hidden', 'true')
-  iframe.style.cssText = `position:fixed;left:-99999px;top:0;width:${width}px;height:1000px;border:0;`
+  iframe.style.cssText = `position:fixed;left:-99999px;top:0;width:${width}px;height:1px;border:0;`
   iframe.srcdoc = opts.html
   document.body.appendChild(iframe)
   try {
@@ -49,6 +49,7 @@ export async function renderExportImage(opts: RenderImageOptions): Promise<Uint8
     })
     const doc = iframe.contentDocument
     if (!doc || !doc.body) throw new Error('export iframe has no document')
+    doc.documentElement.style.overflow = 'hidden'
     await doc.fonts.ready
     await inlineRemoteImages(doc)
     await waitImages(doc)

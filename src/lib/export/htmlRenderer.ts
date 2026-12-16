@@ -87,6 +87,12 @@ export interface ExportOptions {
   fontMono: string
   /** 编辑器的 fontSize(导出 HTML 用 px string)。 */
   fontSize: string
+  /** 可选行距覆盖（默认走 CSS 1.75）。 */
+  lineHeight?: number
+  /** 可选正文最大宽度覆盖（px，默认走 CSS 880px，图片导出调宽时使用）。 */
+  maxWidth?: number
+  /** 代码块是否自动换行以隐藏横向滚动条（图片导出 / 预览开启，避免静态图截断代码）。 */
+  wrapCodeBlocks?: boolean
   /** 当前文件路径,用于解析相对图片路径;untitled 时为 null。 */
   currentFilePath: string | null
   /** 导出 HTML 的 lang 属性，默认 zh-CN。 */
@@ -237,11 +243,22 @@ export async function buildExportHtml(opts: ExportOptions): Promise<ExportResult
   --md-font-family: ${escapeHtml(fontFamily)};
   --font-mono: ${escapeHtml(fontMono)};
   --md-font-size: ${escapeHtml(fontSize)};
+  ${opts.lineHeight !== undefined ? `--md-line-height: ${opts.lineHeight};` : ''}
+  ${opts.maxWidth !== undefined ? `--md-max-width: ${opts.maxWidth}px;` : ''}
   ${applyThemeColorToContent ? `--md-doc-primary-color: ${escapeHtml(primaryColor)};` : ''}
 }
 ${editorCss}
 ${fontFaceCss}
 ${katexCss}
+${opts.wrapCodeBlocks
+  ? `.velo-editor pre,
+.velo-editor pre code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  overflow-x: hidden;
+}`
+  : ''}
 /* Adaptive dark mode for exported HTML via prefers-color-scheme */
 @media (prefers-color-scheme: dark) {
   .velo-editor {

@@ -46,8 +46,7 @@ import StatusCapsule from '@/components/StatusCapsule.vue'
 import ToastContainer from '@/components/ToastContainer.vue'
 import VeloConfirmDialog from '@/components/VeloConfirmDialog.vue'
 import ImagePreviewLightbox from '@/components/ImagePreviewLightbox.vue'
-import ExportPanel from '@/components/ExportPanel.vue'
-import PdfPreviewPanel from '@/components/PdfPreviewPanel.vue'
+import ExportPreviewPanel from '@/components/ExportPreviewPanel.vue'
 import ZoomIndicator from '@/components/ZoomIndicator.vue'
 import type { HeadingBreadcrumb } from '@/utils/breadcrumbs'
 import { useResizeSplitter } from '@/composables/useResizeSplitter'
@@ -1869,11 +1868,8 @@ watch(editorRef, (v) => {
     <!-- 图片预览 lightbox：文件树点击图片 / 资产面板右键预览共用 -->
     <ImagePreviewLightbox />
 
-    <!-- 内置导出面板：先选类型 + 文件名，确认后才走系统 saveDialog 选路径 -->
-    <ExportPanel />
-
-    <!-- PDF 分页预览面板：导出面板选「PDF 预览」后打开，与导出共用 Display List -->
-    <PdfPreviewPanel />
+    <!-- 统一导出预览面板：内置格式切换、按格式展示独立参数与实时预览 -->
+    <ExportPreviewPanel />
 
     <!-- Zoom 指示器：快捷键缩放时底部居中弹出，显示百分比 + 滑块 + 重置按钮 -->
     <ZoomIndicator />
