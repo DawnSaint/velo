@@ -426,7 +426,7 @@ async function doExport() {
             <span v-if="isDev" class="truncate text-xs text-[var(--chrome-text-secondary)]">
               {{ t('export.pdfPreview.timing', { build: buildMs.toFixed(0), layout: layoutMs.toFixed(1), render: renderMs.toFixed(1) }) }}
             </span>
-            <span v-if="warnCount()" class="shrink-0 whitespace-nowrap text-xs text-amber-600 dark:text-amber-400">{{ t('export.pdfPreview.degradedCount', { count: warnCount() }) }}</span>
+            <span v-if="isDev && warnCount()" class="shrink-0 whitespace-nowrap text-xs text-amber-600 dark:text-amber-400">{{ t('export.pdfPreview.degradedCount', { count: warnCount() }) }}</span>
             <div class="ml-auto flex items-center gap-3">
               <div class="flex items-center rounded-lg border border-[var(--surface-border)] bg-[var(--surface-2)]/60 p-0.5">
                 <button
@@ -626,11 +626,11 @@ async function doExport() {
               </div>
 
               <div v-if="errorText" class="mt-4 rounded-md bg-red-500/10 p-2 text-[11px] text-red-600 dark:text-red-400">{{ errorText }}</div>
-              <div v-if="doc?.warnings?.length" class="mt-4 space-y-1">
+              <div v-if="isDev && doc?.warnings?.length" class="mt-4 space-y-1">
                 <div class="text-[11px] font-semibold text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.warnings') }}</div>
                 <div v-for="(w, i) in doc.warnings.slice(0, 8)" :key="i" class="text-[11px] text-amber-600 dark:text-amber-400">· {{ formatDiagnostic(w) }}</div>
               </div>
-              <div v-if="doc?.missingGlyphs?.length" class="mt-3">
+              <div v-if="isDev && doc?.missingGlyphs?.length" class="mt-3">
                 <div class="text-[11px] font-semibold text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.missingGlyphs') }}</div>
                 <div class="mt-1 break-all text-[11px] text-amber-600 dark:text-amber-400">{{ doc.missingGlyphs.slice(0, 40).join(' ') }}</div>
               </div>

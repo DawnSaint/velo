@@ -120,12 +120,14 @@ describe('行内自写 HTML 标签', () => {
     expect(bytes.length).toBeGreaterThan(1000)
   }, 60_000)
 
-  it('abbr 产出点状下划线、details 产出矢量折叠框、斜体设置 italic 标记', async () => {
+  it('abbr 产出点状下划线、details 与 pre 产出原生矢量块、斜体设置 italic 标记', async () => {
     const src = {
       content: [
         '*斜体* 与 <abbr title="Cascading Style Sheets">CSS</abbr>。',
         '',
-        '<details><summary>点击展开</summary>内容</details>',
+        '<details><summary>点击展开</summary><p>折叠正文</p></details>',
+        '',
+        '<pre><code>const x = 1\nconst y = 2</code></pre>',
       ].join('\n'),
       currentFilePath: null, lightTheme: 'vitesse-light', darkTheme: 'vitesse-dark',
     }
@@ -135,5 +137,10 @@ describe('行内自写 HTML 标签', () => {
     expect(allOps.some(o => o.op === 'line' && o.dotted === true)).toBe(true)
     expect(allOps.some(o => o.op === 'path' && o.d.includes('M4.5 2.5'))).toBe(true)
     expect(allOps.some(o => o.op === 'text' && o.text === '点击展开')).toBe(true)
+    expect(allOps.some(o => o.op === 'text' && o.text.includes('折叠正文'))).toBe(true)
+    const monoText = allOps.filter(o => o.op === 'text' && o.font === 'mono').map(o => o.text).join('')
+    expect(monoText).toContain('const x = 1')
+    expect(monoText).toContain('const y = 2')
+    expect(allOps.some(o => o.op === 'fragment')).toBe(false)
   }, 60_000)
 })

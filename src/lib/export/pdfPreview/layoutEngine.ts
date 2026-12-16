@@ -560,12 +560,6 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
           blocks.push({ kind: 'para', runs: [] })
           break
         }
-        if (/^<details\b/i.test(raw)) {
-          const sumMatch = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(raw)
-          const summary = stripTags(sumMatch ? sumMatch[1] : raw).trim() || 'Details'
-          blocks.push({ kind: 'details', summary })
-          break
-        }
         if (/^<\/details>$/i.test(raw)) break
         const nativeBody = parseNativeHtmlDoc(raw)
         if (nativeBody) {
@@ -603,7 +597,7 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
 const HTML_BLOCK_TAGS = new Set([
   'div', 'center', 'section', 'header', 'footer', 'article', 'main', 'aside',
   'figure', 'figcaption', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr',
-  'blockquote', 'ul', 'ol', 'li',
+  'blockquote', 'ul', 'ol', 'li', 'details', 'summary', 'pre',
 ])
 
 function trimRunsWhitespace(runs: Run[]): Run[] {
@@ -737,6 +731,17 @@ function convertHtmlDomToBlocks(
                 blocks.push({ kind: 'listItem', depth: 0, markerDepth: 0, ordered, ordinal: ordinal++, runs })
               }
             }
+          } else if (tag === 'details') {
+            const hasSummary = Array.from(el.children).some(c => c.tagName.toLowerCase() === 'summary')
+            if (!hasSummary) blocks.push({ kind: 'details', summary: 'Details' })
+            walkContainer(el, childAlign)
+          } else if (tag === 'summary') {
+            const summary = (el.textContent ?? '').replace(/\s+/g, ' ').trim() || 'Details'
+            blocks.push({ kind: 'details', summary })
+          } else if (tag === 'pre') {
+            const rawCode = (el.textContent ?? '').replace(/^\n/, '').replace(/\n$/, '')
+            const codeLines = rawCode.replace(/\t/g, '    ').split('\n').map(line => [run(line, { font: 'mono', scale: 0.9 })])
+            blocks.push({ kind: 'code', codeLines })
           } else {
             walkContainer(el, childAlign)
           }
@@ -916,12 +921,14 @@ class Painter {
     readonly frags: Record<string, RichFragment>,
   ) { this.y = geo.marginTop }
 
-  private bottom(): number { return this.geo.pageHeight - this.geo.marginBottom }
+  bottom(): number { return this.geo.pageHeight - this.geo.marginBottom }
+
+  contentH(): number { return this.bottom() - this.geo.marginTop }
 
   newPage(): void { this.pages.push(this.cur); this.cur = { ops: [] }; this.y = this.geo.marginTop }
 
   ensure(h: number): void {
-    if (this.y + h > this.bottom() && this.y > this.geo.marginTop) this.newPage()
+    if (this.y + h > this.bottom() && this.cur.ops.length > 0) this.newPage()
   }
 
   /** 注册命名目标；重名只记第一次（PDF 名称必须唯一）。 */
@@ -1264,53 +1271,82 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         const indent = 14
         const palette = opts.dark ? ALERT_COLORS_DARK : ALERT_COLORS
         const color = b.variant ? (palette[b.variant] ?? t.quoteBorder) : t.quoteBorder
-        // 普通引用（支持嵌套层级与段落换行）
+        // 普通引用（支持嵌套层级与跨页分页）
         if (!b.variant && b.quoteItems?.length) {
           const padV = body * 0.4
           const paraGap = body * 0.45
-          const wrapped = b.quoteItems.map(item => ({
-            depth: item.depth,
-            lines: wrap(item.runs, Math.max(body * 4, contentW - indent * item.depth - 10), body),
-          }))
-          const bodyH = wrapped.reduce((s, w, idx) => (
-            s + w.lines.reduce((ls, l) => ls + Math.max(lineH, l.fragH), 0) + (idx > 0 ? paraGap : 0)
-          ), 0)
-          const totalH = padV * 2 + bodyH
-          p.ensure(totalH)
-          const outerTop = p.y
-          p.y += padV
-          const spans: { depth: number; top: number; bottom: number }[] = []
-          wrapped.forEach((w, idx) => {
-            if (idx > 0) p.y += paraGap
-            const itemTop = p.y
-            for (const l of w.lines) {
-              p.drawLine(l, x0 + indent * w.depth, body, { lh: Math.max(lineH, l.fragH) })
-            }
-            spans.push({ depth: w.depth, top: itemTop, bottom: p.y })
+          const rows: { line: Line; depth: number; h: number; gapBefore: number }[] = []
+          b.quoteItems.forEach((item, idx) => {
+            const lines = wrap(item.runs, Math.max(body * 4, contentW - indent * item.depth - 10), body)
+            const use = lines.length ? lines : [{ pieces: [], w: 0, fragH: 0 } as Line]
+            use.forEach((line, li) => {
+              rows.push({
+                line,
+                depth: item.depth,
+                h: Math.max(lineH, line.fragH),
+                gapBefore: idx > 0 && li === 0 ? paraGap : 0,
+              })
+            })
           })
-          p.y += padV
-          // 第 1 层竖线贯穿整个引用块；更深层（d >= 2）按连续子块范围各自画一条竖线
-          p.cur.ops.push({ op: 'line', x1: x0 + 2, y1: outerTop, x2: x0 + 2, y2: p.y, color, width: 3 })
-          const maxDepth = Math.max(...spans.map(s => s.depth))
-          for (let d = 2; d <= maxDepth; d++) {
-            let runTop: number | null = null
-            let runBottom = 0
-            const flushBar = () => {
-              if (runTop !== null) {
-                const bx = x0 + indent * (d - 1) + 2
-                p.cur.ops.push({ op: 'line', x1: bx, y1: runTop - padV * 0.4, x2: bx, y2: runBottom + padV * 0.4, color, width: 3 })
-                runTop = null
-              }
+          if (!rows.length) break
+          const bodyH = rows.reduce((s, r) => s + r.gapBefore + r.h, 0)
+          const totalH = padV * 2 + bodyH
+          if (totalH <= p.contentH()) p.ensure(totalH)
+          let idx = 0
+          while (idx < rows.length) {
+            const slicePadTop = idx === 0 ? padV : padV * 0.5
+            const firstNeed = slicePadTop + rows[idx].h + (idx + 1 >= rows.length ? padV : padV * 0.5)
+            p.ensure(firstNeed)
+            const avail = p.bottom() - p.y
+            let count = 0
+            let usedH = 0
+            while (idx + count < rows.length) {
+              const r = rows[idx + count]
+              const g = count === 0 ? 0 : r.gapBefore
+              const wouldBeLast = idx + count + 1 >= rows.length
+              const need = slicePadTop + usedH + g + r.h + (wouldBeLast ? padV : padV * 0.5)
+              if (count > 0 && need > avail) break
+              usedH += g + r.h
+              count++
             }
-            for (const sp2 of spans) {
-              if (sp2.depth >= d) {
-                if (runTop === null) runTop = sp2.top
-                runBottom = sp2.bottom
-              } else {
-                flushBar()
-              }
+            const isLast = idx + count >= rows.length
+            const slicePadBottom = isLast ? padV : padV * 0.5
+            const outerTop = p.y
+            p.y = outerTop + slicePadTop
+            const spans: { depth: number; top: number; bottom: number }[] = []
+            for (let k = 0; k < count; k++) {
+              const r = rows[idx + k]
+              if (k > 0 && r.gapBefore > 0) p.y += r.gapBefore
+              const rowTop = p.y
+              p.drawLine(r.line, x0 + indent * r.depth, body, { lh: r.h, skipEnsure: true })
+              spans.push({ depth: r.depth, top: rowTop, bottom: p.y })
             }
-            flushBar()
+            p.y = outerTop + slicePadTop + usedH + slicePadBottom
+            // 第 1 层竖线贯穿本页引用切片；更深层（d >= 2）按本页连续子块范围各自画一条竖线
+            p.cur.ops.push({ op: 'line', x1: x0 + 2, y1: outerTop, x2: x0 + 2, y2: p.y, color, width: 3 })
+            const maxDepth = Math.max(...spans.map(s => s.depth))
+            for (let d = 2; d <= maxDepth; d++) {
+              let runTop: number | null = null
+              let runBottom = 0
+              const flushBar = () => {
+                if (runTop !== null) {
+                  const bx = x0 + indent * (d - 1) + 2
+                  p.cur.ops.push({ op: 'line', x1: bx, y1: runTop - padV * 0.4, x2: bx, y2: runBottom + padV * 0.4, color, width: 3 })
+                  runTop = null
+                }
+              }
+              for (const sp2 of spans) {
+                if (sp2.depth >= d) {
+                  if (runTop === null) runTop = sp2.top
+                  runBottom = sp2.bottom
+                } else {
+                  flushBar()
+                }
+              }
+              flushBar()
+            }
+            idx += count
+            if (idx < rows.length) p.newPage()
           }
           break
         }
@@ -1326,42 +1362,64 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         // blockquote padding:.25em 1em，内部段落 margin:.5em 0（被 padding 挡住
         // 不穿透）→ 顶 / 底各 .75em。alert(.velo-alert) padding:.15em 1em。
         const padV = body * (b.variant ? 0.15 : 0.75)
-        const labelH = labelLines.reduce((s, l) => s + Math.max(lineH, l.fragH), 0)
-        const rowsH = bodyRows.reduce((s, l) => s + Math.max(lineH, l.fragH), 0)
-        const totalH = padV * 2 + labelH + labelGap + rowsH
-        p.ensure(totalH)
-        const top = p.y
-        if (b.variant && opts.dark) {
-          p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: totalH, fill: '#272727' })
-        }
-        p.y += padV
-        if (labelLines.length) {
-          const lh0 = Math.max(lineH, labelLines[0].fragH)
-          if (icon) {
-            p.cur.ops.push({
-              op: 'path',
-              x: x0 + indent,
-              y: p.y + (lh0 - body) / 2,
-              w: body,
-              h: body,
-              viewBox: 16,
-              d: icon.d,
-              fill: color,
-              ...(icon.evenOdd ? { evenOdd: true } : {}),
-            })
+        const rows: { line: Line; x: number; h: number; gapBefore: number; isIconRow?: boolean }[] = []
+        labelLines.forEach((l, li) => {
+          rows.push({ line: l, x: x0 + indent + labelIndent, h: Math.max(lineH, l.fragH), gapBefore: 0, isIconRow: li === 0 })
+        })
+        bodyRows.forEach((l, bi2) => {
+          rows.push({ line: l, x: x0 + indent, h: Math.max(lineH, l.fragH), gapBefore: bi2 === 0 ? labelGap : 0 })
+        })
+        if (!rows.length) break
+        const totalH = padV * 2 + rows.reduce((s, r) => s + r.gapBefore + r.h, 0)
+        if (totalH <= p.contentH()) p.ensure(totalH)
+        let idx = 0
+        while (idx < rows.length) {
+          const slicePadTop = idx === 0 ? padV : padV * 0.5
+          p.ensure(slicePadTop + rows[idx].h + (idx + 1 >= rows.length ? padV : padV * 0.5))
+          const avail = p.bottom() - p.y
+          let count = 0
+          let usedH = 0
+          while (idx + count < rows.length) {
+            const r = rows[idx + count]
+            const g = count === 0 ? 0 : r.gapBefore
+            const wouldBeLast = idx + count + 1 >= rows.length
+            const need = slicePadTop + usedH + g + r.h + (wouldBeLast ? padV : padV * 0.5)
+            if (count > 0 && need > avail) break
+            usedH += g + r.h
+            count++
           }
-          for (const l of labelLines) {
-            p.drawLine(l, x0 + indent + labelIndent, body, { lh: Math.max(lineH, l.fragH), skipEnsure: true })
+          const isLast = idx + count >= rows.length
+          const slicePadBottom = isLast ? padV : padV * 0.5
+          const sliceH = slicePadTop + usedH + slicePadBottom
+          const top = p.y
+          if (b.variant && opts.dark) {
+            p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: sliceH, fill: '#272727' })
           }
-          p.y += labelGap
+          p.y = top + slicePadTop
+          for (let k = 0; k < count; k++) {
+            const r = rows[idx + k]
+            if (k > 0 && r.gapBefore > 0) p.y += r.gapBefore
+            if (r.isIconRow && icon) {
+              p.cur.ops.push({
+                op: 'path',
+                x: x0 + indent,
+                y: p.y + (r.h - body) / 2,
+                w: body,
+                h: body,
+                viewBox: 16,
+                d: icon.d,
+                fill: color,
+                ...(icon.evenOdd ? { evenOdd: true } : {}),
+              })
+            }
+            p.drawLine(r.line, r.x, body, { lh: r.h, skipEnsure: true })
+          }
+          p.y = top + sliceH
+          // 竖条贯穿本页切片 padding，贴合 border-left 画在块盒上的效果
+          p.cur.ops.push({ op: 'line', x1: x0 + 2, y1: top, x2: x0 + 2, y2: p.y, color, width: 3 })
+          idx += count
+          if (idx < rows.length) p.newPage()
         }
-        for (const l of bodyRows) {
-          const h = Math.max(lineH, l.fragH)
-          p.drawLine(l, x0 + indent, body, { lh: h })
-        }
-        p.y += padV
-        // 竖条贯穿 padding，贴合 border-left 画在块盒上的效果
-        p.cur.ops.push({ op: 'line', x1: x0 + 2, y1: top, x2: x0 + 2, y2: p.y, color, width: 3 })
         break
       }
 
@@ -1402,9 +1460,9 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
           // checkbox 1em × 1em，与首行垂直居中；勾选填主色 + 白对勾
           const cb = body
           const h0 = Math.max(lineH, use[0].fragH)
+          p.ensure(h0)
           const cbX = x0 + base
           const cbY = p.y + (h0 - cb) / 2
-          p.ensure(h0)
           if (b.checked) {
             p.cur.ops.push({ op: 'rect', x: cbX, y: cbY, w: cb, h: cb, fill: t.primary })
             const lw = Math.max(1, cb * 0.14)
@@ -1428,8 +1486,9 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
             p.drawLine(l, textX, body, { lh: h, prefix })
             return
           }
+          p.ensure(h)
           const top = p.y
-          p.drawLine(l, textX, body, { lh: h })
+          p.drawLine(l, textX, body, { lh: h, skipEnsure: true })
           if (i > 0) return
           // 圆点圆心对齐首行文字的 x-height 中线（主编辑器 li::marker 的视觉位置）
           const baseline = top + body * 0.82 + (h - body) / 2
@@ -1460,24 +1519,42 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         const padX = body
         const padTop = body * 0.75
         const padBottom = body * 0.75
-        const wrappedAll = (b.codeLines ?? []).map(line => {
+        const allLines: Line[] = []
+        for (const line of b.codeLines ?? []) {
           const w = wrap(line.length ? line : [run('', { font: 'mono', scale: 0.9 })], contentW - padX * 2, body, { pre: true })
-          return w.length ? w : [{ pieces: [], w: 0, fragH: 0 } as Line]
-        })
-        if (!wrappedAll.length) wrappedAll.push([{ pieces: [], w: 0, fragH: 0 } as Line])
-        const boxH = padTop + wrappedAll.reduce((s, ls) => s + ls.length * lh, 0) + padBottom
-        p.ensure(boxH)
-        const top = p.y
-        // pre 整块底色（含 padding），避免逐行画导致顶 / 底出现无底色的缝
-        p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: boxH, fill: t.codeBg })
-        p.y = top + padTop
-        for (const ls of wrappedAll) {
-          for (const one of ls) {
-            // drawLine 内部会推进 this.y（= top + lh），不要重复加
-            p.drawLine(one, x0 + padX, body, { lh, size: codeSize, skipEnsure: true })
-          }
+          if (w.length) allLines.push(...w)
+          else allLines.push({ pieces: [], w: 0, fragH: 0 })
         }
-        p.y = top + boxH
+        if (!allLines.length) allLines.push({ pieces: [], w: 0, fragH: 0 })
+        const boxH = padTop + allLines.length * lh + padBottom
+        // 短代码块整块保持在同一页；超页代码块按页切片，每页各自画底色且严守下页边距。
+        if (boxH <= p.contentH()) p.ensure(boxH)
+        let idx = 0
+        while (idx < allLines.length) {
+          const slicePadTop = idx === 0 ? padTop : padTop * 0.5
+          p.ensure(slicePadTop + lh + (idx + 1 >= allLines.length ? padBottom : padBottom * 0.5))
+          const avail = p.bottom() - p.y
+          let count = 0
+          while (idx + count < allLines.length) {
+            const nextCount = count + 1
+            const wouldBeLast = idx + nextCount >= allLines.length
+            const need = slicePadTop + nextCount * lh + (wouldBeLast ? padBottom : padBottom * 0.5)
+            if (count > 0 && need > avail) break
+            count = nextCount
+          }
+          const isLast = idx + count >= allLines.length
+          const slicePadBottom = isLast ? padBottom : padBottom * 0.5
+          const sliceH = slicePadTop + count * lh + slicePadBottom
+          const top = p.y
+          p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: sliceH, fill: t.codeBg })
+          p.y = top + slicePadTop
+          for (let k = 0; k < count; k++) {
+            p.drawLine(allLines[idx + k], x0 + padX, body, { lh, size: codeSize, skipEnsure: true })
+          }
+          p.y = top + sliceH
+          idx += count
+          if (idx < allLines.length) p.newPage()
+        }
         break
       }
 
@@ -1620,21 +1697,46 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
           const lines = wrap([run('No headings in this document', { scale: 0.85, colorKey: 'muted' })], contentW - padH, body)
           rows.push({ lines: lines.length ? lines : [{ pieces: [], w: 0, fragH: 0 } as Line], indent: padH })
         }
-        const rowH = (l: Line) => Math.max(lineH, l.fragH)
-        const total = padV * 2 + rows.reduce((s, r) => s + r.lines.reduce((a, l) => a + rowH(l), 0), 0)
-        p.ensure(total)
-        const top = p.y
-        p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: total, fill: t.tocBg })
-        p.cur.ops.push({ op: 'line', x1: x0, y1: top, x2: x0, y2: top + total, color: t.tocBorder, width: barW })
-        p.y = top + padV
-        // 目录项仅作链接源（item.dest → LinkOp），不能在此调用 addDest ——
-        // 否则会抢注 h-xxx 到目录自身位置，覆盖后续真实 heading 的坐标。
+        const entries: { line: Line; indent: number; h: number }[] = []
         for (const r of rows) {
           for (const l of r.lines) {
-            p.drawLine(l, x0 + r.indent, body, { lh: rowH(l), skipEnsure: true })
+            entries.push({ line: l, indent: r.indent, h: Math.max(lineH, l.fragH) })
           }
         }
-        p.y = top + total
+        const total = padV * 2 + entries.reduce((s, e) => s + e.h, 0)
+        if (total <= p.contentH()) p.ensure(total)
+        let idx = 0
+        while (idx < entries.length) {
+          const slicePadTop = idx === 0 ? padV : padV * 0.5
+          p.ensure(slicePadTop + entries[idx].h + (idx + 1 >= entries.length ? padV : padV * 0.5))
+          const avail = p.bottom() - p.y
+          let count = 0
+          let linesH = 0
+          while (idx + count < entries.length) {
+            const e = entries[idx + count]
+            const wouldBeLast = idx + count + 1 >= entries.length
+            const need = slicePadTop + linesH + e.h + (wouldBeLast ? padV : padV * 0.5)
+            if (count > 0 && need > avail) break
+            linesH += e.h
+            count++
+          }
+          const isLast = idx + count >= entries.length
+          const slicePadBottom = isLast ? padV : padV * 0.5
+          const sliceH = slicePadTop + linesH + slicePadBottom
+          const top = p.y
+          p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: sliceH, fill: t.tocBg })
+          p.cur.ops.push({ op: 'line', x1: x0, y1: top, x2: x0, y2: top + sliceH, color: t.tocBorder, width: barW })
+          p.y = top + slicePadTop
+          // 目录项仅作链接源（item.dest → LinkOp），不能在此调用 addDest ——
+          // 否则会抢注 h-xxx 到目录自身位置，覆盖后续真实 heading 的坐标。
+          for (let k = 0; k < count; k++) {
+            const e = entries[idx + k]
+            p.drawLine(e.line, x0 + e.indent, body, { lh: e.h, skipEnsure: true })
+          }
+          p.y = top + sliceH
+          idx += count
+          if (idx < entries.length) p.newPage()
+        }
         break
       }
 
@@ -1655,7 +1757,8 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         const total = lines.reduce((s, l) => s + Math.max(lineH, l.fragH), 0)
         // .footnote-definition padding:0.8em 0 0（margin 由循环的 blockSpace 给）
         const padTop = body * 0.8
-        p.ensure(padTop + total)
+        if (padTop + total <= p.contentH()) p.ensure(padTop + total)
+        else p.ensure(padTop + Math.max(lineH, lines[0].fragH))
         p.y += padTop
         lines.forEach((l, i) => {
           const top = p.y
@@ -1670,7 +1773,7 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
               prefix: { pieces: [{ run: run(label, { colorKey: 'primary', font: 'bold' }), text: label, w: labelW, frag: false, h: 0 }], x: x0 },
             })
           } else {
-            p.drawLine(l, textX, body, { lh: h, skipEnsure: true })
+            p.drawLine(l, textX, body, { lh: h })
           }
         })
         break
@@ -1679,10 +1782,11 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
       case 'fragment': {
         const fr = b.fragId ? p.fr(b.fragId) : undefined
         if (!fr) break
-        const scale = Math.min(1, contentW / Math.max(1, fr.w))
+        const availH = p.cur.ops.length === 0 ? Math.max(1, p.bottom() - p.y) : p.contentH()
+        const scale = Math.min(1, contentW / Math.max(1, fr.w), availH / Math.max(1, fr.h))
         const w = fr.w * scale
         const h = fr.h * scale
-        p.ensure(Math.min(h, geo.pageHeight - geo.marginTop - geo.marginBottom))
+        p.ensure(h)
         // 图片 / 公式 / mermaid 在版心内水平居中：编辑器里 mermaid 是
         // .mermaid-svg-area 的 flex 居中（_mermaid.scss:58-67），图片走
         // .velo-image-inline 的居中 wrapper，公式是 .katex-display 居中。

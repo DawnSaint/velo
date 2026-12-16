@@ -1,7 +1,8 @@
 // B 档：pele / mermaid SVG → PDF 矢量内容流。
 //
-// 不是通用 SVG 引擎，只覆盖 Velo 图表实际用到的方言（实测 sample.md 的 3 个图）：
-// svg/g/path/rect/text/tspan、M/L/C/A/Z、translate、fill/stroke/rx、text-anchor、
+// 不是通用 SVG 引擎，只覆盖 Velo / pele 图表实际用到的方言：
+// svg/g/a/path/rect/polygon/polyline/line/circle/ellipse/text/tspan、
+// M/L/H/V/C/S/Q/T/A/Z、translate/rotate、fill/stroke/rx、text-anchor、
 // CSS 变量着色。不支持的元素收进 warnings 由调用方决定是否降级回位图。
 //
 // 坐标系：输出内容流已经是 **y 向上的 PDF 用户坐标**（在 viewBox 内），
@@ -154,6 +155,26 @@ function pathOps(d: string, c: Coord): string {
         cpx = d1; cpy = d2; x = nx; y = ny
         break
       }
+      case 'Q': {
+        const [qx, qy] = abs(cc, num(), num())
+        const [nx, ny] = abs(cc, num(), num())
+        const c1x = x + (2 / 3) * (qx - x), c1y = y + (2 / 3) * (qy - y)
+        const c2x = nx + (2 / 3) * (qx - nx), c2y = ny + (2 / 3) * (qy - ny)
+        out += `${P(c1x, c1y)} ${P(c2x, c2y)} ${P(nx, ny)} c `
+        cpx = qx; cpy = qy; x = nx; y = ny
+        break
+      }
+      case 'T': {
+        const isQ = prevCmd === 'Q' || prevCmd === 'T'
+        const qx = isQ ? 2 * x - cpx : x
+        const qy = isQ ? 2 * y - cpy : y
+        const [nx, ny] = abs(cc, num(), num())
+        const c1x = x + (2 / 3) * (qx - x), c1y = y + (2 / 3) * (qy - y)
+        const c2x = nx + (2 / 3) * (qx - nx), c2y = ny + (2 / 3) * (qy - ny)
+        out += `${P(c1x, c1y)} ${P(c2x, c2y)} ${P(nx, ny)} c `
+        cpx = qx; cpy = qy; x = nx; y = ny
+        break
+      }
       case 'A': {
         const rx = num(), ry = num(), rot = num(), large = num() !== 0, sweep = num() !== 0
         const [nx, ny] = abs(cc, num(), num())
@@ -195,6 +216,82 @@ function roundedRect(x: number, y: number, w: number, h: number, rx: number, c: 
     `${f(L)} ${f(T - r + k)} ${f(L + r - k)} ${f(T)} ${f(L + r)} ${f(T)} c `,
     'h ',
   ].join('')
+}
+
+function polyOps(raw: string, closed: boolean, c: Coord): string {
+  const nums = (raw.match(/[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g) ?? []).map(Number)
+  if (nums.length < 4) return ''
+  let out = `${f(c.fx(nums[0]))} ${f(c.fy(nums[1]))} m `
+  for (let i = 2; i + 1 < nums.length; i += 2) {
+    out += `${f(c.fx(nums[i]))} ${f(c.fy(nums[i + 1]))} l `
+  }
+  if (closed) out += 'h '
+  return out
+}
+
+function ellipseOps(cx: number, cy: number, rx: number, ry: number, c: Coord): string {
+  if (!(rx > 0) || !(ry > 0)) return ''
+  const X = c.fx(cx), Y = c.fy(cy)
+  const kx = 0.5523 * rx, ky = 0.5523 * ry
+  return [
+    `${f(X)} ${f(Y + ry)} m `,
+    `${f(X + kx)} ${f(Y + ry)} ${f(X + rx)} ${f(Y + ky)} ${f(X + rx)} ${f(Y)} c `,
+    `${f(X + rx)} ${f(Y - ky)} ${f(X + kx)} ${f(Y - ry)} ${f(X)} ${f(Y - ry)} c `,
+    `${f(X - kx)} ${f(Y - ry)} ${f(X - rx)} ${f(Y - ky)} ${f(X - rx)} ${f(Y)} c `,
+    `${f(X - rx)} ${f(Y + ky)} ${f(X - kx)} ${f(Y + ry)} ${f(X)} ${f(Y + ry)} c `,
+    'h ',
+  ].join('')
+}
+
+function paintPath(ops: string, st: State, tokens: Tokens): string {
+  if (!ops) return ''
+  const fill = colorOf(st.fill, tokens.ink)
+  const stroke = colorOf(st.stroke, '')
+  let s = ''
+  if (fill) s += `${colorToRgb(fill)} rg\n`
+  if (stroke) s += `${colorToRgb(stroke)} RG\n${f(st.strokeWidth)} w\n`
+  s += ops
+  if (fill && stroke) s += 'B\n'
+  else if (fill) s += 'f\n'
+  else if (stroke) s += 'S\n'
+  else s += 'n\n'
+  return s
+}
+
+const LEAF_SHAPE_TAGS = new Set([
+  'text', 'path', 'rect', 'polygon', 'polyline', 'line', 'circle', 'ellipse',
+])
+
+const CONTAINER_OR_META_TAGS = new Set([
+  'svg', 'g', 'a', 'tspan', 'defs', 'title', 'desc',
+])
+
+/**
+ * 解析 SVG transform 里的 translate(...) / rotate(deg [cx cy])，按从左到右顺序
+ * 转成翻转后 PDF 坐标系下的 cm 序列（y 轴翻转后 translate 取 -ty、rotate 取 -deg）。
+ */
+function transformOps(transform: string | null, c: Coord): string {
+  if (!transform) return ''
+  let ops = ''
+  for (const m of transform.matchAll(/(translate|rotate)\(\s*([^)]*)\)/gi)) {
+    const fn = m[1].toLowerCase()
+    const args = (m[2].match(/[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g) ?? []).map(Number)
+    if (fn === 'translate' && args.length >= 1) {
+      const tx = args[0]
+      const ty = args[1] ?? 0
+      ops += `1 0 0 1 ${f(tx)} ${f(-ty)} cm\n`
+    } else if (fn === 'rotate' && args.length >= 1) {
+      const rad = -args[0] * Math.PI / 180
+      const cos = Math.cos(rad)
+      const sin = Math.sin(rad)
+      const pcx = c.fx(args[1] ?? 0)
+      const pcy = c.fy(args[2] ?? 0)
+      const e = pcx - cos * pcx + sin * pcy
+      const ty = pcy - sin * pcx - cos * pcy
+      ops += `${f(cos)} ${f(sin)} ${f(-sin)} ${f(cos)} ${f(e)} ${f(ty)} cm\n`
+    }
+  }
+  return ops
 }
 
 function stateOf(el: Element, parent: State): State {
@@ -254,28 +351,15 @@ export function svgToPdf(svgSource: string, tokens: Tokens): SvgToPdfResult {
   }
 
   let out = ''
+  const seenUnsupported = new Set<string>()
   const walk = (el: Element, parent: State): void => {
     const st = stateOf(el, parent)
     const tag = el.localName.toLowerCase()
-    const transform = el.getAttribute('transform')
-    const tx = /translate\(\s*([-\d.]+)[,\s]+([-\d.]+)\s*\)/.exec(transform ?? '')
-    // 翻转后的坐标系里，SVG 的「向下平移 ty」等价于 PDF 的 -ty
-    if (tx) out += `q 1 0 0 1 ${f(Number(tx[1]))} ${f(-Number(tx[2]))} cm\n`
+    const tf = transformOps(el.getAttribute('transform'), coord)
+    if (tf) out += `q\n${tf}`
 
     if (tag === 'path') {
-      const d = el.getAttribute('d') ?? ''
-      const ops = pathOps(d, coord)
-      if (ops) {
-        const fill = colorOf(st.fill, tokens.ink)
-        const stroke = colorOf(st.stroke, '')
-        if (fill) out += `${colorToRgb(fill)} rg\n`
-        if (stroke) out += `${colorToRgb(stroke)} RG\n${f(st.strokeWidth)} w\n`
-        out += ops
-        if (fill && stroke) out += 'B\n'
-        else if (fill) out += 'f\n'
-        else if (stroke) out += 'S\n'
-        else out += 'n\n'
-      }
+      out += paintPath(pathOps(el.getAttribute('d') ?? '', coord), st, tokens)
     } else if (tag === 'rect') {
       const x = parseFloat(el.getAttribute('x') ?? '0') || 0
       const y = parseFloat(el.getAttribute('y') ?? '0') || 0
@@ -283,15 +367,28 @@ export function svgToPdf(svgSource: string, tokens: Tokens): SvgToPdfResult {
       const h = parseFloat(el.getAttribute('height') ?? '0') || 0
       const styleRx = /rx:\s*([\d.]+)/.exec(el.getAttribute('style') ?? '')?.[1]
       const rx = parseFloat(el.getAttribute('rx') ?? styleRx ?? '0') || 0
-      const fill = colorOf(st.fill, tokens.ink)
-      const stroke = colorOf(st.stroke, '')
-      if (fill) out += `${colorToRgb(fill)} rg\n`
-      if (stroke) out += `${colorToRgb(stroke)} RG\n${f(st.strokeWidth)} w\n`
-      out += roundedRect(x, y, w, h, rx, coord)
-      if (fill && stroke) out += 'B\n'
-      else if (fill) out += 'f\n'
-      else if (stroke) out += 'S\n'
-      else out += 'n\n'
+      out += paintPath(roundedRect(x, y, w, h, rx, coord), st, tokens)
+    } else if (tag === 'polygon' || tag === 'polyline') {
+      out += paintPath(polyOps(el.getAttribute('points') ?? '', tag === 'polygon', coord), st, tokens)
+    } else if (tag === 'line') {
+      const x1 = parseFloat(el.getAttribute('x1') ?? '0') || 0
+      const y1 = parseFloat(el.getAttribute('y1') ?? '0') || 0
+      const x2 = parseFloat(el.getAttribute('x2') ?? '0') || 0
+      const y2 = parseFloat(el.getAttribute('y2') ?? '0') || 0
+      const ops = `${f(coord.fx(x1))} ${f(coord.fy(y1))} m ${f(coord.fx(x2))} ${f(coord.fy(y2))} l `
+      // SVG <line> 只描边不填充，避免继承默认 fill 误触发 B/f
+      out += paintPath(ops, { ...st, fill: null }, tokens)
+    } else if (tag === 'circle') {
+      const cx = parseFloat(el.getAttribute('cx') ?? '0') || 0
+      const cy = parseFloat(el.getAttribute('cy') ?? '0') || 0
+      const r = parseFloat(el.getAttribute('r') ?? '0') || 0
+      out += paintPath(ellipseOps(cx, cy, r, r, coord), st, tokens)
+    } else if (tag === 'ellipse') {
+      const cx = parseFloat(el.getAttribute('cx') ?? '0') || 0
+      const cy = parseFloat(el.getAttribute('cy') ?? '0') || 0
+      const rx = parseFloat(el.getAttribute('rx') ?? '0') || 0
+      const ry = parseFloat(el.getAttribute('ry') ?? '0') || 0
+      out += paintPath(ellipseOps(cx, cy, rx, ry, coord), st, tokens)
     } else if (tag === 'text') {
       // pele 把标题写进 <tspan x y>（<text> 自身没有坐标），饼图标题 / 图例
       // 都靠 tspan 定位；逐 tspan 出文字算子才能落在正确位置。
@@ -320,14 +417,17 @@ export function svgToPdf(svgSource: string, tokens: Tokens): SvgToPdfResult {
           cx += run.units / 1000 * size
         }
       }
-    } else if (!['svg', 'g', 'tspan', 'defs', 'title', 'desc'].includes(tag)) {
-      warnings.push(encodeExportDiag('WARN_PDF_SVG_UNSUPPORTED_ELEMENT', { tag }))
+    } else if (!CONTAINER_OR_META_TAGS.has(tag)) {
+      if (!seenUnsupported.has(tag)) {
+        seenUnsupported.add(tag)
+        warnings.push(encodeExportDiag('WARN_PDF_SVG_UNSUPPORTED_ELEMENT', { tag }))
+      }
     }
 
-    if (tag !== 'text' && tag !== 'path' && tag !== 'rect') {
+    if (!LEAF_SHAPE_TAGS.has(tag)) {
       for (const child of Array.from(el.children)) walk(child, st)
     }
-    if (tx) out += 'Q\n'
+    if (tf) out += 'Q\n'
   }
 
   walk(root, DEFAULT_STATE)

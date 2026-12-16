@@ -9,7 +9,7 @@ const NATIVE_HTML_TAGS = new Set([
   // 块级容器与排版
   'div', 'center', 'section', 'header', 'footer', 'article', 'main', 'aside',
   'figure', 'figcaption', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr',
-  'blockquote', 'ul', 'ol', 'li',
+  'blockquote', 'ul', 'ol', 'li', 'details', 'summary', 'pre',
   // 行内元素
   'a', 'img', 'strong', 'b', 'em', 'i', 'code', 'del', 's', 'strike',
   'u', 'span', 'br', 'mark', 'kbd', 'sub', 'sup', 'abbr', 'small',

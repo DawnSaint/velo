@@ -61,9 +61,10 @@ function findNodes(nodes: any[], blockContext: boolean, out: Found[]): void {
       case 'html': {
         // preserveEmptyLine 会在每个空行处注入块级 `<br />` 占位节点，
         // 它不是用户内容，不能光栅化成一张 700px 位图；
-        // <details> 块由 layoutEngine 原生矢量渲染，不走位图光栅化。
+        // 独立闭合标签 `</details>`（Markdown 混排在 details 内部时拆分产生）不走光栅化；
+        // 完整或开标签 `<details>` 交由 parseNativeHtmlDoc 判断原生矢量还是回退位图。
         const v = String(n.value ?? '').trim()
-        if (blockContext && v && !/^<br\s*\/?>$/i.test(v) && !/^<\/?details\b/i.test(v)) {
+        if (blockContext && v && !/^<br\s*\/?>$/i.test(v) && !/^<\/details>$/i.test(v)) {
           const nativeBody = parseNativeHtmlDoc(v)
           if (nativeBody) {
             const imgs = collectNativeHtmlImages(nativeBody)
