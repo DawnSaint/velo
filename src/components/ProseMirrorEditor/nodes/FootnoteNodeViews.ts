@@ -9,36 +9,27 @@ import { scanDoc } from './docScanCache'
 // ============================================================
 
 /**
- * 收集 footnote_reference / footnote_definition 的位置:
- * - refs:label → 所有 footnote_reference 的位置(供 backref 跳转)
- * - defs:label → footnote_definition 的位置(供 orphan 检测和正反向跳转)
+ * 收集 footnote_definition 的位置:
+ * - defs:label → footnote_definition 的位置(供 orphan 检测和正向跳转)
  *
  * C2: 改用 scanDoc 缓存替代独立 doc.descendants() 遍历。
  * footnoteEditPlugin.init 与 decoration 插件共享同一次遍历,大文档打开时
  * 省去一次全量 doc 扫描。
  */
 export function computeNumbering(doc: PMNode): {
-  refs: Map<string, number[]> // label → ref 位置列表
   defs: Map<string, number> // label → def 位置
 } {
-  const refs = new Map<string, number[]>()
   const defs = new Map<string, number>()
 
   const scan = scanDoc(doc)
-  // footnote_reference 的 label 是 text content(schema 里 content:'text*');
   // footnote_definition 的 label 是 firstChild(footnote_label 节点)的 text content
   // —— schema 不再用 attrs.label(label 是 PM 节点 text content,与 reference 同范式)。
-  for (const { node, pos } of scan.footnoteReferences) {
-    const label = node.textContent || ''
-    if (!refs.has(label)) refs.set(label, [])
-    refs.get(label)!.push(pos)
-  }
   for (const { node, pos } of scan.footnoteDefinitions) {
     const label = (node.firstChild?.textContent ?? '') || ''
     defs.set(label, pos)
   }
 
-  return { refs, defs }
+  return { defs }
 }
 
 // ============================================================
@@ -46,7 +37,6 @@ export function computeNumbering(doc: PMNode): {
 // ============================================================
 
 interface FootnoteNumberState {
-  refs: Map<string, number[]>
   defs: Map<string, number>
 }
 
@@ -154,20 +144,14 @@ function createFootnoteReferenceView(node: PMNode, view: EditorView, _getPos: ()
 // contentDOM 内)导致 PM 看不到 labelSpan,点击时 PM 默认推进光标到最近的
 // content = 描述段前,Backspace/Delete 删错位置。改后与 footnote_reference
 // 同范式(都是 content:'text*' 节点由 PM 接管文本编辑)。
-function createFootnoteDefinitionView(node: PMNode, view: EditorView, _getPos: () => number) {
+function createFootnoteDefinitionView(node: PMNode, _view: EditorView, _getPos: () => number) {
   const root = document.createElement('dl')
   root.className = 'footnote-definition'
 
   const body = document.createElement('div')
   body.className = 'footnote-content'
 
-  const backref = document.createElement('a')
-  backref.className = 'footnote-backref'
-  backref.textContent = '↩'
-  backref.draggable = false
-
   root.appendChild(body)
-  root.appendChild(backref)
 
   function currentLabel(): string {
     // label 住在 firstChild(footnote_label 节点)text content 内
@@ -176,46 +160,10 @@ function createFootnoteDefinitionView(node: PMNode, view: EditorView, _getPos: (
 
   function showDisplay() {
     const label = currentLabel()
-    const numState = footnoteNumberKey.getState(view.state)
 
     root.id = `velo-fn-${slug(label)}`
     // data-label 由 schema toDOM 从 firstChild.textContent 算出,这里只更新 root.id
-
-    // 回链:回第一条 reference
-    const firstRef = numState?.refs.get(label)?.[0]
-    if (firstRef != null) {
-      backref.href = `#velo-fnref-${slug(label)}`
-      backref.classList.remove('footnote-backref-disabled')
-      backref.onclick = (e) => {
-        e.preventDefault()
-        e.stopPropagation()
-        view.dispatch(
-          view.state.tr
-            .setSelection(TextSelection.create(view.state.doc, firstRef))
-            .scrollIntoView(),
-        )
-      }
-    }
-    else {
-      backref.removeAttribute('href')
-      backref.classList.add('footnote-backref-disabled')
-      backref.onclick = (e) => { e.preventDefault(); e.stopPropagation() }
-    }
   }
-
-  // backref 的 mousedown / click:capture 阶段(与 mermaid/math 一致)
-  // 理由同 sup —— 比 ProseMirror bubble mousedown 先跑,提前 preventDefault
-  // 阻止 <a> 默认导航 + 阻止 ProseMirror 在 mouseup 调 selectClickedLeaf
-  // 用 NodeSelection 抢走我们 setSelection 的目标位置。
-  // click 这里再加一次 preventDefault 兜底,跟 onclick property handler 行为对齐。
-  backref.addEventListener('mousedown', (e: Event) => {
-    e.stopPropagation()
-    e.preventDefault()
-  }, true)
-  backref.addEventListener('click', (e: Event) => {
-    e.stopPropagation()
-    e.preventDefault()
-  })
 
   showDisplay()
 
@@ -232,9 +180,7 @@ function createFootnoteDefinitionView(node: PMNode, view: EditorView, _getPos: (
       showDisplay()
       return true
     },
-    destroy() {
-      backref.onclick = null
-    },
+    destroy() { /* nothing */ },
   }
 }
 

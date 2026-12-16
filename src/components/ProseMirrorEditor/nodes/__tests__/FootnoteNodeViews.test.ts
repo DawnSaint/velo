@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { Schema } from 'prosemirror-model'
 import { computeNumbering } from '../FootnoteNodeViews'
 
-// 构造一个最小 schema,只装 footnote_reference / footnote_definition / footnote_label 三个节点
+// 构造一个最小 schema,只装 footnote_definition / footnote_label 两个节点
 // (不需要 remark 全套,这里只测纯算法)
 const schema = new Schema({
   nodes: {
@@ -14,14 +14,6 @@ const schema = new Schema({
       toDOM: () => ['p', 0],
     },
     text: { group: 'inline' },
-    footnote_reference: {
-      inline: true,
-      group: 'inline',
-      content: 'text*',
-      marks: '',
-      parseDOM: [{ tag: 'sup[data-type="footnote_reference"]' }],
-      toDOM: () => ['sup', { 'data-type': 'footnote_reference' }, 0],
-    },
     footnote_label: {
       group: 'block',
       content: 'text*',
@@ -36,10 +28,6 @@ const schema = new Schema({
     },
   },
 })
-
-function mkRef(label: string) {
-  return schema.nodes.footnote_reference.create(null, schema.text(label))
-}
 
 function mkDef(label: string, content = 'content') {
   return schema.nodes.footnote_definition.create(
@@ -59,53 +47,25 @@ describe('computeNumbering', () => {
   it('空文档返回空 map', () => {
     const doc = mkDoc(schema.nodes.paragraph.create())
     const r = computeNumbering(doc)
-    expect(r.refs.size).toBe(0)
     expect(r.defs.size).toBe(0)
   })
 
-  it('单个 reference 出现在 refs', () => {
-    const p = schema.nodes.paragraph.create(null, [mkRef('a')])
-    const r = computeNumbering(mkDoc(p))
-    expect(r.refs.get('a')?.length).toBe(1)
-  })
-
-  it('同一 label 多次引用合并到同一 refs 数组', () => {
-    const p1 = schema.nodes.paragraph.create(null, [mkRef('x')])
-    const p2 = schema.nodes.paragraph.create(null, [mkRef('x'), mkRef('x')])
-    const r = computeNumbering(mkDoc(p1, p2))
-    expect(r.refs.get('x')?.length).toBe(3)
-  })
-
   it('defs 映射正确', () => {
-    const p = schema.nodes.paragraph.create(null, [mkRef('k')])
     const d = mkDef('k')
-    const r = computeNumbering(mkDoc(p, d))
+    const r = computeNumbering(mkDoc(d))
     expect(r.defs.get('k')).toBeGreaterThanOrEqual(0)
   })
 
-  it('孤儿 reference 仍出现在 refs', () => {
-    // 没有对应的 definition
-    const p = schema.nodes.paragraph.create(null, [mkRef('ghost')])
-    const r = computeNumbering(mkDoc(p))
-    expect(r.refs.has('ghost')).toBe(true)
-    expect(r.defs.has('ghost')).toBe(false)
-  })
-
-  it('孤儿 definition 不在 refs 中', () => {
+  it('孤儿 definition 仍在 defs 中', () => {
     const d = mkDef('orphan')
     const r = computeNumbering(mkDoc(d))
-    expect(r.refs.has('orphan')).toBe(false)
     expect(r.defs.has('orphan')).toBe(true)
   })
 
-  it('混合场景:ref + def + 孤儿', () => {
-    const p = schema.nodes.paragraph.create(null, [mkRef('a'), mkRef('b')])
+  it('多个 definition 各自记录位置', () => {
     const d1 = mkDef('a')
     const d2 = mkDef('orphan')
-    const r = computeNumbering(mkDoc(p, d1, d2))
-    expect(r.refs.has('a')).toBe(true)
-    expect(r.refs.has('b')).toBe(true)
-    expect(r.refs.has('orphan')).toBe(false)
+    const r = computeNumbering(mkDoc(d1, d2))
     expect(r.defs.has('a')).toBe(true)
     expect(r.defs.has('orphan')).toBe(true)
   })

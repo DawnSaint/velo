@@ -415,8 +415,8 @@ async function mdastNodeToHtml(node: RootContent | any, ctx: WalkContext): Promi
     }
     case 'footnoteDefinition': {
       // 对齐编辑器 NodeView(FootnoteNodeViews.ts:createFootnoteDefinitionView)
-      // 输出结构 —— 复用 _footnote.scss 已写好的 flex 三段布局,标号 + 描述 + 回链
-      // 在同一行;命名 / id 也对齐:label/content/backref class,id 走 velo-fn-{slug}。
+      // 输出结构 —— 复用 _footnote.scss 已写好的 flex 布局,标号 + 描述在同一行;
+      // 命名 / id 也对齐:label/content class,id 走 velo-fn-{slug}。
       // 描述里首段 paragraph 仍是 <p>,_footnote.scss 有
       //   `.footnote-definition .footnote-content > p { display: inline; margin: 0 }`
       // 把它解包成 inline,所以这里直接走 mdastToHtml 拿块级渲染就行。
@@ -427,7 +427,6 @@ async function mdastNodeToHtml(node: RootContent | any, ctx: WalkContext): Promi
       return `<div class="footnote-definition" id="velo-fn-${slug}" data-label="${labelEsc}">`
         + `<div class="footnote-label">${labelEsc}</div>`
         + `<div class="footnote-content">${inner}</div>`
-        + `<a class="footnote-backref" href="#velo-fnref-${slug}">↩</a>`
         + `</div>`
     }
     case 'definition':
@@ -641,7 +640,7 @@ async function inlineNodeToHtml(node: PhrasingContent | any, ctx: WalkContext): 
       return html
     }
     case 'footnoteReference': {
-      // 对齐编辑器 NodeView:id=velo-fnref-{slug},href=#velo-fn-{slug}。
+      // 对齐编辑器 NodeView:href=#velo-fn-{slug}。
       // class 用 footnote-ref(无 velo- 前缀)而非编辑器的 .footnote-ref-node:
       // 编辑器内 <sup> 是 contentEditable 的(NodeView 把 textContent 当 label),
       // .footnote-ref-node 的规则带 cursor:text / outline:none / user-select /
@@ -652,7 +651,7 @@ async function inlineNodeToHtml(node: PhrasingContent | any, ctx: WalkContext): 
       const label = String(node.identifier ?? '')
       const slug = footnoteSlug(label)
       const labelEsc = escapeHtml(label)
-      return `<sup class="footnote-ref" id="velo-fnref-${slug}"><a href="#velo-fn-${slug}">${labelEsc}</a></sup>`
+      return `<sup class="footnote-ref"><a href="#velo-fn-${slug}">${labelEsc}</a></sup>`
     }
     case 'html': {
       // mdast html 节点(行内),DOMPurify 清洗并重写内部本地 <img> src

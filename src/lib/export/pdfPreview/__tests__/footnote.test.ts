@@ -1,11 +1,11 @@
 // 脚注版式回归：ts 导出 PDF 的脚注必须对齐 webview（导出 HTML + _footnote.scss）。
 //
 // 2026-11-22：ts 侧引用端画成 `[label]`（带方括号、与正文同基线、link 色），
-// 定义端整体缩进 12pt、字号 0.9、label 用「主色 0.6 透明」的浅蓝、↩ 紧跟描述
-// 之后而不是贴右缘 —— 与 webview 的 `.footnote-ref` / `.footnote-definition`
-// flex 布局差一整圈。这里按 webview 的计算样式锁死关键量：
+// 定义端整体缩进 12pt、字号 0.9、label 用「主色 0.6 透明」的浅蓝 —— 与 webview 的
+// `.footnote-ref` / `.footnote-definition` flex 布局差一整圈。这里按 webview 的
+// 计算样式锁死关键量：
 //   引用端 = label 原文、主色、0.85em、加粗、上标抬高 0.5em
-//   定义端 = label 与文中引用同款（主色加粗）、描述正文色 0.6、↩ 主色 0.6 且右对齐首行基线
+//   定义端 = label 与文中引用同款（主色加粗）、描述正文色 0.6
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -53,8 +53,6 @@ type TextOp = import('../types').TextOp
 
 const BODY = DEFAULT_PDF_LAYOUT_OPTIONS.fontSize
 const GEO = layoutGeometry(DEFAULT_PDF_LAYOUT_OPTIONS)
-/** 内容右缘（pt） */
-const RIGHT = GEO.pageWidth - GEO.marginRight
 
 const MD = [
   '正文引用[^syntax]，再次引用[^reuse]。',
@@ -124,20 +122,6 @@ describe('脚注定义端对齐 .footnote-definition', () => {
     const desc = ops.find(o => o.text.includes('CommonMark') && o.size === BODY)
     expect(desc).toBeTruthy()
     expect(desc!.color.toLowerCase()).toBe(tokensOf(DEFAULT_PDF_LAYOUT_OPTIONS).footnoteInk.toLowerCase())
-  })
-
-  it('↩ 右对齐到内容右缘，颜色是主色 0.6 预混（footnoteBack）', () => {
-    const back = ops.find(o => o.text === '↩')
-    expect(back).toBeTruthy()
-    const backW = Math.max(measureMixed('↩', 'bold', BODY), BODY * 0.6)
-    expect(back!.x + backW).toBeCloseTo(RIGHT, 1)
-    expect(back!.color.toLowerCase()).toBe(tokensOf(DEFAULT_PDF_LAYOUT_OPTIONS).footnoteBack.toLowerCase())
-  })
-
-  it('↩ 与定义首行同基线（比描述文字的 baseline 相同）', () => {
-    const back = ops.find(o => o.text === '↩')!
-    const desc = ops.find(o => o.text.includes('CommonMark') && o.size === BODY)!
-    expect(back.y).toBeCloseTo(desc.y, 3)
   })
 })
 

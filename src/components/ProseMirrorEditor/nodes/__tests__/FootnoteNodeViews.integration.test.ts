@@ -1,5 +1,5 @@
 // 集成测试:起真 ProseMirror EditorView,装上生产 plugin
-// (footnoteNumberPlugin),走真实 NodeView 路径,验证两条跳转真的派发。
+// (footnoteNumberPlugin),走真实 NodeView 路径,验证跳转真的派发。
 
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { Schema, type Node as PMNode } from 'prosemirror-model'
@@ -36,7 +36,7 @@ const schema = new Schema({
       group: 'block',
       content: 'footnote_label paragraph',
       parseDOM: [{ tag: 'dl[data-type="footnote_definition"]', contentElement: 'dl' }],
-      toDOM: node => ['dl', { 'data-type': 'footnote_definition', 'data-label': node.firstChild?.textContent ?? '', class: 'footnote-definition' }, ['dt', { class: 'footnote-label' }, node.firstChild?.textContent ?? ''], ['dd', { class: 'footnote-content' }, 0], ['a', { class: 'footnote-backref', href: '#x' }, '↩']],
+      toDOM: node => ['dl', { 'data-type': 'footnote_definition', 'data-label': node.firstChild?.textContent ?? '', class: 'footnote-definition' }, ['dt', { class: 'footnote-label' }, node.firstChild?.textContent ?? ''], ['dd', { class: 'footnote-content' }, 0]],
     },
   },
 })
@@ -65,9 +65,6 @@ function mountView(doc: PMNode) {
 // 真实 plugin 装配时 NodeView factory 跑过,sup 是带 click handler 的真 DOM
 function findSup(view: EditorView): HTMLElement | null {
   return view.dom.querySelector('sup.footnote-ref-node')
-}
-function findBackref(view: EditorView): HTMLAnchorElement | null {
-  return view.dom.querySelector('a.footnote-backref')
 }
 
 // ============================================================
@@ -142,42 +139,10 @@ describe('CTRL+click 跳转 reference → definition', () => {
 })
 
 // ============================================================
-//  click backref definition → first reference
-// ============================================================
-
-describe('click backref 跳转 definition → first reference', () => {
-  let view: EditorView
-  let cleanup: () => void
-  let refPos: number
-
-  beforeEach(() => {
-    const p = schema.nodes.paragraph.create(null, [mkRef('a')])
-    const doc = mkDoc(p, mkDef('a'))
-    doc.descendants((n, pos) => {
-      if (n.type.name === 'footnote_reference' && n.textContent === 'a') refPos = pos
-    })
-    ;({ view, cleanup } = mountView(doc))
-  })
-  afterEach(() => cleanup())
-
-  it('backref 真的被 NodeView factory 创建', () => {
-    const backref = findBackref(view)
-    expect(backref).not.toBeNull()
-  })
-
-  it('backref 上 onclick handler 真的派发了 transaction', () => {
-    const backref = findBackref(view)!
-    const ev = new MouseEvent('click', { bubbles: true, cancelable: true })
-    backref.dispatchEvent(ev)
-    expect(view.state.selection.from).toBe(refPos)
-  })
-})
-
-// ============================================================
 //  capture 阶段监听回归测试
 //
 //  为什么这套测试重要:ProseMirror 的 handlers.mousedown 是 bubble 阶段挂在
-//  view.dom 上,如果我们的 sup/backref 的 mousedown 监听也用 bubble 阶段,
+//  view.dom 上,如果我们的 sup 的 mousedown 监听也用 bubble 阶段,
 //  真实浏览器里(尤其对 contentEditable sup)就可能让 ProseMirror 先看到事件
 //  并在 mouseup 上调 selectClickedNode(event.ctrlKey) 抢走 selection。
 //
@@ -222,15 +187,6 @@ describe('capture 阶段 mousedown 监听(防 ProseMirror 抢 selection)', () =>
     sup.dispatchEvent(ev)
     expect(preventedByNodeView).toBe(false)
     expect(reachedEditorBubble).toBe(true)
-  })
-
-  it('backref mousedown 应在 capture 阶段 preventDefault(阻止 <a> 默认导航)', () => {
-    const backref = findBackref(view)!
-    const ev = new MouseEvent('mousedown', {
-      bubbles: true, cancelable: true, button: 0,
-    })
-    backref.dispatchEvent(ev)
-    expect(ev.defaultPrevented).toBe(true)
   })
 
   it('顺序:capture 阶段监听先于 ProseMirror 的 bubble 监听(用 stopPropagation 旁证)', () => {

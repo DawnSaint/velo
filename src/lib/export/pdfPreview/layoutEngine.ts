@@ -56,8 +56,6 @@ export interface Run {
   uri?: string
   /** 页内锚点名 → PDF 命名目标跳转 */
   dest?: string
-  /** 行内命名目标（此 run 自身作为锚点注册到 destinations，供脚注回链 ↩ 跳回正文） */
-  anchor?: string
 }
 
 /** 自写 HTML 标签的视觉样式（值域与 SCSS / inline style 对齐，颜色由布局时按主题选）。 */
@@ -381,7 +379,6 @@ function inlineRuns(nodes: any[], style: Partial<Run>, ctx: BuildCtx): Run[] {
           scale: (style.scale ?? 1) * 0.85,
           font: 'bold',
           dest: `fn-${slug}`,
-          anchor: `fnref-${slug}`,
           // .footnote-ref 是 inline-block + padding:0 2px —— 两侧各留 2px 空隙。
           padX: 2 * PX_TO_PT,
           deco: { shiftEm: -0.5 },
@@ -902,11 +899,6 @@ interface DrawOpts {
   size?: number
   /** 同一行前置片段（列表 marker），绝对 x */
   prefix?: { pieces: Piece[]; x: number }
-  /**
-   * 行尾绝对定位的 run（脚注回链 ↩ 右对齐用）。不参与行宽推进，
-   * 只按给定 x 画，基线与本行一致。
-   */
-  tail?: { run: Run; x: number }
   /** 已由调用方 ensure 过整块高度，跳过逐行分页检查 */
   skipEnsure?: boolean
 }
@@ -917,10 +909,6 @@ class Painter {
   y = 0
   /** 命名目标：锚点名 → 页码 + 页内落点 */
   dests: PdfDestinations = {}
-  /** 同名目标的重复定义（mdast 里 heading / 脚注 label 重名） */
-  private dupTargets = new Set<string>()
-  /** 仅作兜底注册的目标（可被后续真实锚点覆盖） */
-  private fallbackDests = new Set<string>()
   constructor(
     readonly geo: ReturnType<typeof layoutGeometry>,
     readonly t: Tokens,
@@ -936,17 +924,9 @@ class Painter {
     if (this.y + h > this.bottom() && this.y > this.geo.marginTop) this.newPage()
   }
 
-  /** 注册命名目标；重名只记第一次（PDF 名称必须唯一），但真实锚点可覆盖 fallback 兜底值。 */
-  addDest(name: string, x: number, y: number, fallback = false): void {
-    if (!name) return
-    if (this.dests[name]) {
-      if (fallback || !this.fallbackDests.has(name)) {
-        this.dupTargets.add(name)
-        return
-      }
-    }
-    if (fallback) this.fallbackDests.add(name)
-    else this.fallbackDests.delete(name)
+  /** 注册命名目标；重名只记第一次（PDF 名称必须唯一）。 */
+  addDest(name: string, x: number, y: number): void {
+    if (!name || this.dests[name]) return
     // 页索引在 finish() 统一 +1（此刻 cur 还没入 pages）。
     this.dests[name] = { page: this.pages.length + 1, x, y }
   }
@@ -974,7 +954,6 @@ class Painter {
   text(x: number, baseline: number, text: string, r: Run, size: number): void {
     const color = runColor(r, this.t, this.opts.dark)
     const startX = x
-    if (r.anchor) this.addDest(r.anchor, startX, baseline - size)
     let spanUnits = 0
     for (const g of encodeMixed(text, r.font)) {
       const op: TextOp = {
@@ -1074,12 +1053,6 @@ class Painter {
         this.cur.ops.push({ op: 'line', x1: x + padL, y1: baseline + pSize * 0.16, x2: x + padL + textW, y2: baseline + pSize * 0.16, color: runColor(p.run, this.t, this.opts.dark), width: 0.85, dotted: true })
       }
       x += p.w
-    }
-    if (o.tail) {
-      const r = o.tail.run
-      const tSize = base * r.scale * (r.deco?.scale ?? 1)
-      const shift = r.deco?.shiftEm ?? 0
-      this.text(o.tail.x, baseline + shift * tSize, r.text, r, tSize)
     }
     this.y = top + h
     return h
@@ -1669,15 +1642,12 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         // 对齐导出 HTML 的 .footnote-definition（flex + align-items:baseline）：
         //   <div class="footnote-label">label</div>   ← 与文中引用同款：主色 / 加粗 / 正文字号
         //   <div class="footnote-content">描述</div>   ← 正文色 opacity 0.6
-        //   <a class="footnote-backref">↩</a>          ← 主色 opacity 0.6，贴右缘、首行基线
-        // label 与内容之间、内容与回链之间各 0.4em；整块从内容左缘起，无缩进。
+        // label 与内容之间 0.4em；整块从内容左缘起，无缩进。
         const label = b.label ?? ''
         const labelW = measureMixed(label, BOLD, body)
         const gap = body * 0.4
-        const backRun = run('↩', { font: 'bold', colorKey: 'footnoteBack', dest: `fnref-${footnoteSlug(label)}` })
-        const backW = Math.max(measureMixed('↩', BOLD, body), body * 0.6)
         const textX = x0 + labelW + gap
-        const maxW = Math.max(body, contentW - labelW - gap * 2 - backW)
+        const maxW = Math.max(body, contentW - labelW - gap)
         const wrapped = wrap(b.runs ?? [], maxW, body)
         const lines = wrapped.length ? wrapped : [{ pieces: [], w: 0, fragH: 0 }]
         // 整块 ensure：脚注定义不被分页从中间劈开（webview 侧是连续的一块，
@@ -1687,10 +1657,6 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
         const padTop = body * 0.8
         p.ensure(padTop + total)
         p.y += padTop
-        // 回链 ↩ 指向的 ref 锚点：正文出现 footnoteReference 时已注册真实引用坐标；
-        // 定义处仅以 fallback=true 兜底（孤立定义不悬空，且若定义在引用之前可被真实引用覆盖）。
-        const refAnchor = b.anchor ? `fnref-${footnoteSlug(label)}` : undefined
-        if (refAnchor) p.addDest(refAnchor, x0, p.y, true)
         lines.forEach((l, i) => {
           const top = p.y
           const h = Math.max(lineH, l.fragH)
@@ -1702,7 +1668,6 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
               // label 走 prefix：不占行宽、与描述同基线（webview 的 flex 首项）。
               // 颜色 / 字重与文中引用 .footnote-ref 保持一致（主色加粗），不用黑色。
               prefix: { pieces: [{ run: run(label, { colorKey: 'primary', font: 'bold' }), text: label, w: labelW, frag: false, h: 0 }], x: x0 },
-              tail: { run: backRun, x: x0 + contentW - backW },
             })
           } else {
             p.drawLine(l, textX, body, { lh: h, skipEnsure: true })

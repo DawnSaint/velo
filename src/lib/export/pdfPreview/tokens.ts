@@ -390,9 +390,7 @@ export interface Tokens {
    * 这里按 pageBg 预混出等价实色，避免 PDF 额外 alpha。
    */
   footnoteInk: string
-  /** 脚注回链 ↩：webview 侧是主色 opacity:0.6，同样预混成实色。 */
-  footnoteBack: string
-  /** 主题主色（脚注引用端 / 回链；编辑器 primaryColor）。 */
+  /** 主题主色（脚注引用端；编辑器 primaryColor）。 */
   primary: string
 }
 
@@ -404,7 +402,7 @@ const LIGHT: Tokens = {
   tocBg: '#fcfcfc', tableBorder: '#dddddd', highlight: '#fff3a3',
   inlineBg: '#f0f0f0', kbdBg: '#f6f8fa', kbdBorder: '#d0d7de', kbdInk: '#24292f',
   pageBg: '#ffffff',
-  footnoteInk: '#848484', footnoteBack: '#78aae8', primary: '#1F71D9',
+  footnoteInk: '#848484', primary: '#1F71D9',
 }
 
 const DARK: Tokens = {
@@ -414,7 +412,7 @@ const DARK: Tokens = {
   tocBg: '#1f1f1f', tableBorder: '#444444', highlight: '#6b5a15',
   inlineBg: '#333333', kbdBg: '#21262d', kbdBorder: '#444c56', kbdInk: '#c9d1d9',
   pageBg: '#1e1e1e',
-  footnoteInk: '#959595', footnoteBack: '#416fa5', primary: '#6aa3e0',
+  footnoteInk: '#959595', primary: '#6aa3e0',
 }
 
 function hexToRgb(hex: string): [number, number, number] | null {
@@ -441,7 +439,6 @@ export function tokensOf(opts: PdfLayoutOptions): Tokens {
     primary,
     // webview 的 opacity:0.6 是相对 pageBg 的，主色可配 → 这里实时预混。
     footnoteInk: mixOn(base.ink, base.pageBg, 0.6),
-    footnoteBack: mixOn(primary, base.pageBg, 0.6),
   }
 }
 

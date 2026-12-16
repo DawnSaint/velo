@@ -82,8 +82,8 @@
          <dt>x</dt>                       ← footnote_label 节点
          <p>yyy</p>                       ← 描述段
        </div>
-       <a class="footnote-backref">↩</a>
-   </div> 是 flex 容器,label(<dt>) 在前,描述(<p>) 跟在 label 后面 inline。
+   </dl>
+   内容区是 flex 容器,label(<dt>) 在前,描述(<p>) 跟在 label 后面 inline。
    label 现在是 PM 节点(footnote_label, content:'text*'),由 PM 接管文本编辑
    —— 之前 NodeView 自造 <div.footnote-label> 不在 contentDOM 子树里导致
    PM 看不到、点击时 selection 推进到描述段前。改后与 footnote_reference 同范式。 */
@@ -134,26 +134,6 @@
 .velo-editor .footnote-definition .footnote-content > p {
   display: inline;
   margin: 0;
-}
-
-.velo-editor .footnote-definition .footnote-backref {
-  flex: 0 0 auto;
-  color: var(--md-doc-primary-color, #1F71D9);
-  text-decoration: none;
-  font-weight: 700;
-  cursor: pointer;
-  opacity: 0.6;
-  transition: opacity 0.15s, transform 0.15s;
-
-  &:hover {
-    opacity: 1;
-  }
-
-  &.footnote-backref-disabled {
-    cursor: default;
-    opacity: 0.2;
-    pointer-events: none;
-  }
 }
 
 /* ---- 暗色 ----

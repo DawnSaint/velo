@@ -1,7 +1,7 @@
 // 链接 / 锚点 / 脚注回归：确认 ts 导出 PDF 的链接注解与命名目标真的写进字节。
 //
 // 之前的问题（2026-11-20）：ts 链路只画文字，从不产出 /Annots —— 目录跳转、
-// 脚注互跳、外部链接全部失效（webview 版有 53 条 /Link）。这里用真实 markdown
+// 脚注跳转、外部链接全部失效（webview 版有 53 条 /Link）。这里用真实 markdown
 // 跑完整 buildPdf → writePdf，再解析产物字节断言注解存在。
 
 import { readFileSync } from 'node:fs'
@@ -137,7 +137,7 @@ describe('PDF 链接注解（/Annots）', () => {
     expect(s).toMatch(/\/Type \/Page[^]*?\/Annots \[/)
   })
 
-  it('目录目标指向真实标题位置而非目录自身，脚注回链指向正文引用而非文末定义', () => {
+  it('目录目标指向真实标题位置而非目录自身', () => {
     // 「## 第二节」位于 [TOC] 与正文段落之后，其目标 y 应落在真实标题处而非目录项处
     const h2Dest = doc.destinations['h-第二节']
     expect(h2Dest).toBeTruthy()
@@ -146,13 +146,6 @@ describe('PDF 链接注解（/Annots）', () => {
     )
     expect(tocLink).toBeTruthy()
     expect(h2Dest.y).toBeGreaterThan((tocLink?.rects[0].y ?? Infinity) + 20)
-
-    // 脚注回链 fnref-a 指向正文引用处（在文末脚注定义 fn-a 之前）
-    const fnDef = doc.destinations['fn-a']
-    const fnRef = doc.destinations['fnref-a']
-    expect(fnDef).toBeTruthy()
-    expect(fnRef).toBeTruthy()
-    expect(fnRef.y).toBeLessThan(fnDef.y - 20)
   })
 
   it('raw-html 富片段提取的 links 在 relayout / writePdf 中产出内部锚点与外部 /URI 注解', async () => {

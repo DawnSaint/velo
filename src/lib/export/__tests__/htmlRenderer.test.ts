@@ -157,30 +157,25 @@ describe('htmlRenderer', () => {
 
   describe('footnote', () => {
     it('renders footnote ref + def aligned with editor NodeView structure', async () => {
-      // 引用端:<sup class="footnote-ref" id="velo-fnref-{slug}"><a href="#velo-fn-{slug}">{label}</a></sup>
+      // 引用端:<sup class="footnote-ref"><a href="#velo-fn-{slug}">{label}</a></sup>
       // 定义端:<div class="footnote-definition" id="velo-fn-{slug}">
       //          <div class="footnote-label">{label}</div>
       //          <div class="footnote-content">{children}</div>
-      //          <a class="footnote-backref" href="#velo-fnref-{slug}">↩</a>
       //        </div>
-      // class / id 对齐 _footnote.scss 的 flex 三段布局,标号 + 描述同一行,
+      // class / id 对齐 _footnote.scss 的 flex 布局,标号 + 描述同一行,
       // 不再走 <sup>[1]</sup> + <p> 的上标 + block 错位形态。
       const md = '正文[^1] 引用脚注。\n\n[^1]: 这是脚注描述'
       const { html } = await buildExportHtml(baseOpts(md))
       // ref 端
-      expect(html).toMatch(/<sup class="footnote-ref" id="velo-fnref-1">/)
+      expect(html).toContain('<sup class="footnote-ref">')
       expect(html).toContain('<a href="#velo-fn-1">1</a>')
       // 反例:不能出现旧版的 [{label}] 方括号包(走 .footnote-label 文本展示)
       expect(html).not.toMatch(/<sup[^>]*>\[1\]<\/sup>/)
-      // def 端三段都在
+      // def 端两段都在
       expect(html).toContain('class="footnote-definition"')
       expect(html).toContain('id="velo-fn-1"')
       expect(html).toContain('class="footnote-label"')
       expect(html).toContain('class="footnote-content"')
-      expect(html).toContain('class="footnote-backref"')
-      expect(html).toContain('href="#velo-fnref-1"')
-      // backref 文本是 ↩(对齐 FootnoteNodeViews.ts 的 backref.textContent)
-      expect(html).toContain('↩')
       // 描述内容仍渲染,_footnote.scss 的 .footnote-content > p { display:inline } 把段落拉平
       expect(html).toContain('这是脚注描述')
     })
@@ -219,10 +214,8 @@ describe('htmlRenderer', () => {
       const md = '看[^中文标签]\n\n[^中文标签]: 描述'
       const { html } = await buildExportHtml(baseOpts(md))
       // 中文都被替成 _ —— 4 个字 → 4 个 _
-      expect(html).toMatch(/id="velo-fnref-____"/)
       expect(html).toMatch(/href="#velo-fn-____"/)
       expect(html).toMatch(/id="velo-fn-____"/)
-      expect(html).toMatch(/href="#velo-fnref-____"/)
     })
   })
 

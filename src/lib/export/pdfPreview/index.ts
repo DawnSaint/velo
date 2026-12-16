@@ -113,9 +113,8 @@ export async function buildPdf(source: PdfSource, opts: PdfLayoutOptions): Promi
     const expanded: string[] = []
     collectExpandedEmojis(tree, expanded)
     const emojiText = expanded.join('')
-    // ↩ 是脚注回链字符（layoutEngine footnote 分支），必须进子集否则会缺字成 '?'。
     const fullText = `${source.content}${emojiText}`
-    const charset = collectCharset(source.content, `${emojiText}${opts.headerText}No headings in this documentNOTETIPIMPORTANTWARNINGCAUTION↩ /0123456789`)
+    const charset = collectCharset(source.content, `${emojiText}${opts.headerText}No headings in this documentNOTETIPIMPORTANTWARNINGCAUTION /0123456789`)
     const colorPreferredChars = collectColorPreferredChars(fullText)
     const emojiSequences = collectEmojiSequences(fullText)
     const kernPairs = collectKernPairs(source.content)

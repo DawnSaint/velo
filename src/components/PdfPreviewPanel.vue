@@ -54,7 +54,7 @@ const opts = reactive<PdfLayoutOptions>({
   showFooter: true,
   headerText: '',
   dark: false,
-  // 与 webview 导出同源：脚注引用 / 回链用编辑器主色。
+  // 与 webview 导出同源：脚注引用用编辑器主色。
   primaryColor: editorStore.primaryColor,
 })
 
@@ -312,7 +312,7 @@ watch(opts, () => {
   scheduleDraw()
 }, { deep: true })
 
-// 编辑器换主题色 → 同步重排（脚注引用 / 回链跟随主色）。
+// 编辑器换主题色 → 同步重排（脚注引用跟随主色）。
 watch(() => editorStore.primaryColor, () => {
   if (!open()) return
   opts.primaryColor = editorStore.primaryColor

@@ -281,7 +281,7 @@ export interface PdfLayoutOptions {
   headerText: string
   dark: boolean
   /**
-   * 主题主色（编辑器 primaryColor）。webview 侧脚注引用 / 回链取
+   * 主题主色（编辑器 primaryColor）。webview 侧脚注引用取
    * `--md-doc-primary-color`，未开启「主题色影响正文」时回退 #1F71D9；
    * 不传按默认主色。
    */
