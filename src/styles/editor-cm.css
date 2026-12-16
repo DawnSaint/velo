@@ -128,7 +128,9 @@
     max-width: 64vw;
     margin-left: 0;
     margin-right: auto;
-    padding: 2em 0;
+    /* 文末 32vh 过滚留白（对齐 WYSIWYG）：CM6 内置 scrollPastEnd() 会给短文档也撑出整屏滚动条，
+       这里依赖 .cm-content 自带的 min-height: 100% + border-box，短文档无多余滚动条。 */
+    padding: 2em 0 32vh;
     font-weight: 400;
   }
 

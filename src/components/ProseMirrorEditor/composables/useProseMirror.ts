@@ -17,7 +17,7 @@
 
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import type { Ref, ShallowRef } from 'vue'
-import { EditorState } from 'prosemirror-state'
+import { EditorState, NodeSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import type { Plugin, Transaction } from 'prosemirror-state'
 import type { Node as PMNode, Schema } from 'prosemirror-model'
@@ -25,6 +25,8 @@ import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { decideOpenFocus } from '../editor/openFocus'
 import { setInitialViewportHint, refreshViewport } from '../nodes/viewportPlugin'
 import { findScrollAncestor } from './scrollUtils'
+import { computeEditorScrollMargins } from '@/components/editor/scrollMargins'
+import { cancelSmoothScroll, smoothScrollBy } from '@/components/editor/smoothScroll'
 
 export interface UseProseMirrorOptions {
   /** Schema 实例 —— caller 在 editor/schema.ts 装配后传进来。 */
@@ -93,6 +95,7 @@ export interface UseProseMirrorReturn {
 export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorReturn {
   const containerRef = ref<HTMLElement | null>(null)
   const viewRef = shallowRef<EditorView | null>(null)
+  let scrollMarginRo: ResizeObserver | null = null
 
   onMounted(() => {
     const container = containerRef.value
@@ -132,6 +135,41 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
     const view = new EditorView(container, {
       state,
       editable: () => opts.editable ?? true,
+      // 舒适区平滑追随（插件 handleScrollToSelection 如打字机模式优先级更高，返回 true 时跳过此处）。
+      // 仅在纵向需要滚屏时接管并走 140ms 可中断缓动；纵向已在舒适区内时返 false 放行给 PM 处理表格横向滚动。
+      handleScrollToSelection(targetView) {
+        const scrollEl = findScrollAncestor(targetView.dom)
+        if (!scrollEl || scrollEl.clientHeight <= 0) return false
+        const sel = targetView.state.selection
+        let rect: { top: number; bottom: number } | null = null
+        if (sel instanceof NodeSelection) {
+          const dom = targetView.nodeDOM(sel.from)
+          if (dom instanceof HTMLElement) {
+            const r = dom.getBoundingClientRect()
+            if (r.bottom > r.top) rect = r
+          }
+        }
+        if (!rect) {
+          const coords = targetView.coordsAtPos(sel.head)
+          if (coords && (coords.top !== 0 || coords.bottom !== 0 || coords.left !== 0 || coords.right !== 0)) {
+            rect = coords
+          }
+        }
+        if (!rect) return false
+        const { top, bottom } = computeEditorScrollMargins(scrollEl.clientHeight)
+        const bounding = scrollEl.getBoundingClientRect()
+        let moveY = 0
+        if (rect.top < bounding.top + top) {
+          moveY = -(bounding.top + top - rect.top)
+        } else if (rect.bottom > bounding.bottom - bottom) {
+          moveY = rect.bottom - rect.top > bounding.bottom - bounding.top
+            ? rect.top - (bounding.top + top)
+            : rect.bottom - (bounding.bottom - bottom)
+        }
+        if (Math.abs(moveY) <= 0.5) return false
+        smoothScrollBy(scrollEl, moveY)
+        return true
+      },
       // 走自定义 dispatchTransaction —— 既应用到 view,又把 tr 喂给 onChange。
       // 不在这里序列化为 markdown,留给 caller(它有 schema 上下文)。
       dispatchTransaction(tr) {
@@ -151,6 +189,29 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
     })
 
     viewRef.value = view
+
+    // 同步 ProseMirror 自动滚屏舒适区边距：threshold 与 margin 取同值，
+    // 连续回车/键入进入底部缓冲区时逐行顺滑上推，避免跳跃与贴底。
+    const scroller = findScrollAncestor(view.dom)
+    let lastTopMargin = -1
+    let lastBottomMargin = -1
+    const syncScrollMargins = () => {
+      if (view.isDestroyed) return
+      const { top, bottom } = computeEditorScrollMargins(scroller?.clientHeight ?? 0)
+      if (top === lastTopMargin && bottom === lastBottomMargin) return
+      lastTopMargin = top
+      lastBottomMargin = bottom
+      view.setProps({
+        scrollThreshold: { top, right: 0, bottom, left: 0 },
+        scrollMargin: { top, right: 5, bottom, left: 5 },
+      })
+    }
+    syncScrollMargins()
+    if (scroller && typeof ResizeObserver !== 'undefined') {
+      scrollMarginRo = new ResizeObserver(syncScrollMargins)
+      scrollMarginRo.observe(scroller)
+    }
+
     opts.onReady?.(view)
 
     // C1: 大文档异步解析。双 rAF 让浏览器先 paint 空编辑器 + loading 遮罩,
@@ -198,8 +259,12 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
   })
 
   onBeforeUnmount(() => {
+    scrollMarginRo?.disconnect()
+    scrollMarginRo = null
     const view = viewRef.value
     if (view) {
+      const target = findScrollAncestor(view.dom)
+      if (target) cancelSmoothScroll(target)
       view.destroy()
       viewRef.value = null
     }
@@ -219,7 +284,10 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
     const view = viewRef.value
     if (!view) return
     const target = findScrollAncestor(view.dom)
-    if (target) target.scrollTop = 0
+    if (target) {
+      cancelSmoothScroll(target)
+      target.scrollTop = 0
+    }
     // 程序化跳转同步刷新 viewport:decoration 在下一帧前完成构建,
     // 避免跳转目标区域首帧是未装饰的 bare pre。
     refreshViewport(view)
@@ -229,7 +297,10 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
     const view = viewRef.value
     if (!view) return
     const target = findScrollAncestor(view.dom)
-    if (target) target.scrollTop = px
+    if (target) {
+      cancelSmoothScroll(target)
+      target.scrollTop = px
+    }
     // 切标签恢复滚动位置:同步刷新 viewport 让装饰跟进
     refreshViewport(view)
   }

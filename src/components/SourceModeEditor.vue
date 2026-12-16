@@ -32,6 +32,7 @@ import { currentLocale } from '@/i18n'
 import { buildCmMarkdownKeymap } from '@/components/editor/cmMarkdownCommands'
 import FindReplace from '@/components/editor/findreplace/FindReplace.vue'
 import ScrollEdgeFade from '@/components/editor/ScrollEdgeFade.vue'
+import { computeEditorScrollMargins } from '@/components/editor/scrollMargins'
 import { useScrollEdgeFade } from '@/composables/useScrollEdgeFade'
 import { createCmBackend } from '@/components/editor/findreplace/cmBackend'
 import { cmFindHighlightField } from '@/components/editor/findreplace/cmFindHighlight'
@@ -526,6 +527,7 @@ function createView(): EditorView {
       highlightActiveLineGutter(),
       hideActiveLineOnSelection,
       EditorView.lineWrapping,
+      EditorView.scrollMargins.of((view) => computeEditorScrollMargins(view.scrollDOM.clientHeight)),
       drawSelection(),
       highlightSpecialChars(),
       history(),

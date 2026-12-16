@@ -5,7 +5,9 @@
   .ProseMirror {
     outline: none;
     min-height: 100%;
-    padding-bottom: 64px;
+    /* 文末过滚留白：配合 min-height: 100% + border-box，短文档不出多余滚动条，
+       长文档允许将文末滚至视口中部，并与 scrollMargin.bottom 配合保持舒适书写位置。 */
+    padding-bottom: 32vh;
     word-wrap: break-word;
     white-space: pre-wrap;
     white-space: break-spaces;

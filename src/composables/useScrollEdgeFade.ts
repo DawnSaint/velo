@@ -19,6 +19,21 @@ export function useScrollEdgeFade(
   let ro: ResizeObserver | null = null
   let mo: MutationObserver | null = null
   let currentScrollEl: HTMLElement | null = null
+  let currentContentEl: HTMLElement | null = null
+  // 缓存尾部过滚留白（如编辑器 32vh padding-bottom），只在绑定/尺寸变化时读取，
+  // 避免在每次 scroll 时调用 getComputedStyle。
+  let trailingPaddingPx = 0
+  let paddingDirty = true
+
+  function refreshTrailingPadding() {
+    const target = currentContentEl ?? currentScrollEl
+    if (!target || typeof getComputedStyle === 'undefined') {
+      trailingPaddingPx = 0
+      return
+    }
+    const parsed = parseFloat(getComputedStyle(target).paddingBottom)
+    trailingPaddingPx = Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+  }
 
   function update() {
     const el = currentScrollEl
@@ -27,10 +42,17 @@ export function useScrollEdgeFade(
       canScrollDown.value = false
       return
     }
+    if (paddingDirty) {
+      refreshTrailingPadding()
+      paddingDirty = false
+    }
     const { scrollTop, clientHeight, scrollHeight } = el
     const scrollable = scrollHeight > clientHeight + EDGE_THRESHOLD_PX
     canScrollUp.value = scrollable && scrollTop > EDGE_THRESHOLD_PX
-    canScrollDown.value = scrollable && scrollTop + clientHeight < scrollHeight - EDGE_THRESHOLD_PX
+    // 排除尾部 padding-bottom：仅当真实内容延伸到视口下方时才显示底部渐隐遮罩，
+    // 避免文末过滚留白期间遮罩常亮并淡化正在输入的末行。
+    const effectiveScrollHeight = Math.max(0, scrollHeight - trailingPaddingPx)
+    canScrollDown.value = scrollable && scrollTop + clientHeight < effectiveScrollHeight - EDGE_THRESHOLD_PX
   }
 
   function schedule() {
@@ -45,6 +67,11 @@ export function useScrollEdgeFade(
     })
   }
 
+  function scheduleResize() {
+    paddingDirty = true
+    schedule()
+  }
+
   function cleanup() {
     if (rafId !== null && typeof cancelAnimationFrame !== 'undefined') {
       cancelAnimationFrame(rafId)
@@ -54,6 +81,9 @@ export function useScrollEdgeFade(
       currentScrollEl.removeEventListener('scroll', schedule)
       currentScrollEl = null
     }
+    currentContentEl = null
+    trailingPaddingPx = 0
+    paddingDirty = true
     ro?.disconnect()
     ro = null
     mo?.disconnect()
@@ -69,10 +99,12 @@ export function useScrollEdgeFade(
         return
       }
       currentScrollEl = el
+      currentContentEl = content
+      paddingDirty = true
       el.addEventListener('scroll', schedule, { passive: true })
 
       if (typeof ResizeObserver !== 'undefined') {
-        ro = new ResizeObserver(schedule)
+        ro = new ResizeObserver(scheduleResize)
         ro.observe(el)
         if (content && content !== el) ro.observe(content)
       }

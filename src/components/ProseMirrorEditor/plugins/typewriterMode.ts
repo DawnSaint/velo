@@ -43,6 +43,7 @@ import { Plugin, PluginKey, NodeSelection } from 'prosemirror-state'
 import type { EditorState } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { findScrollAncestor } from '../composables/scrollUtils'
+import { smoothScrollBy } from '@/components/editor/smoothScroll'
 
 interface TypewriterModeState {
   enabled: boolean
@@ -85,7 +86,7 @@ function selectionVerticalCenter(view: EditorView): number | null {
 }
 
 /** 把选区垂直中点滚到滚动容器垂直中线。复用 crossModeSync.centerScrollPm 同款数学:
- *  findScrollAncestor 找 overflow:auto 祖先,scrollBy(center - containerCenter)。
+ *  findScrollAncestor 找 overflow:auto 祖先,smoothScrollBy(delta) 走 140ms 可中断缓动。
  *  阈值 4px 避免亚像素抖动。无可滚祖先 → no-op。 */
 function centerCursor(view: EditorView): void {
   const scroller = findScrollAncestor(view.dom)
@@ -95,7 +96,7 @@ function centerCursor(view: EditorView): void {
   const scrollerRect = scroller.getBoundingClientRect()
   const containerCenter = scrollerRect.top + scroller.clientHeight / 2
   const delta = center - containerCenter
-  if (Math.abs(delta) > 4) scroller.scrollBy({ top: delta })
+  if (Math.abs(delta) > 4) smoothScrollBy(scroller, delta)
 }
 
 export const typewriterModePlugin = new Plugin<TypewriterModeState>({
