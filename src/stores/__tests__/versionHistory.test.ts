@@ -285,13 +285,13 @@ describe('versionHistory store', () => {
       vi.mocked(readTextFile).mockResolvedValue('hello')
       await docStore.openPath('/test.md')
       docStore.setContent('hello modified') // dirty
-      docStore.autoSaveEnabled = true // 开启自动保存
+      docStore.saveMode = 'auto' // 开启自动保存
 
       vi.mocked(exists).mockResolvedValue(false)
       const store = useVersionHistoryStore()
       await store.loadSnapshots('/test.md')
 
-      // dirty=true 但 autoSaveEnabled=true → unsavedEntry 不生成
+      // dirty=true 但 saveMode='auto' → unsavedEntry 不生成
       expect(docStore.dirty).toBe(true)
       expect(store.unsavedEntry).toBeNull()
       expect(store.displayEntries).toEqual([])
@@ -302,7 +302,7 @@ describe('versionHistory store', () => {
       vi.mocked(readTextFile).mockResolvedValue('hello')
       await docStore.openPath('/test.md')
       docStore.setContent('hello modified') // dirty
-      docStore.autoSaveEnabled = true
+      docStore.saveMode = 'auto'
 
       vi.mocked(exists).mockResolvedValue(true)
       vi.mocked(readDir).mockResolvedValue([
@@ -378,7 +378,7 @@ describe('versionHistory store', () => {
       vi.mocked(readTextFile).mockResolvedValue('hello')
       await docStore.openPath('/test.md')
       docStore.setContent('hello modified')
-      docStore.autoSaveEnabled = true
+      docStore.saveMode = 'auto'
       vi.mocked(exists).mockResolvedValue(false)
 
       const store = useVersionHistoryStore()

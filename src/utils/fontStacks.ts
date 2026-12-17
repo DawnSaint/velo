@@ -88,7 +88,7 @@ export const fontStacks = {
 // 工具函数
 // ---------------------------------------------------------------------------
 
-export const DEFAULT_FONT_KEYS_BY_PLATFORM: Record<Platform, { latin: string; cjk: string; mono: string }> = {
+const DEFAULT_FONT_KEYS_BY_PLATFORM: Record<Platform, { latin: string; cjk: string; mono: string }> = {
   macos: { latin: 'charter', cjk: 'pingfang', mono: 'sfmono' },
   windows: { latin: 'cambria', cjk: 'yahei', mono: 'cascadiacode' },
   linux: { latin: 'googlesans', cjk: 'sourcehans', mono: 'jetbrains' },
@@ -99,9 +99,9 @@ export function getDefaultFontKeys(platform: Platform = currentPlatform) {
 }
 
 /** 系统字体 key 前缀（如 `sys:LXGW WenKai`），与预定义 key 区分。 */
-export const SYSTEM_FONT_PREFIX = 'sys:'
+const SYSTEM_FONT_PREFIX = 'sys:'
 
-export function isSystemFontKey(key: string): boolean {
+function isSystemFontKey(key: string): boolean {
   return key.startsWith(SYSTEM_FONT_PREFIX) && key.length > SYSTEM_FONT_PREFIX.length
 }
 

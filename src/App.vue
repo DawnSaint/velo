@@ -592,11 +592,11 @@ const autoSave = debounce(() => {
   void documentStore.save('auto')
 }, 1000)
 
-// 启用自动保存时：内容变化后 1s 静默写盘
+// 自动保存模式：内容变化后 1s 静默写盘
 watch(
-  [() => documentStore.autoSaveEnabled, () => documentStore.content],
-  ([enabled]) => {
-    if (enabled) autoSave()
+  [() => documentStore.saveMode, () => documentStore.content],
+  ([mode]) => {
+    if (mode === 'auto') autoSave()
   },
 )
 
@@ -674,12 +674,12 @@ const debouncedWorkspaceSave = debounce(() => {
   void saveWorkspacePatch(workspaceStore.snapshotActiveForPersistence())
 }, 500)
 
-// 失焦保存：window blur 时静默写盘
+// 失焦保存：blur / auto 模式下 window blur 时静默写盘（auto 模式立即落盘未到期的 debounce）
 // 注意：弹原生 save/open dialog 也会触发 webview blur —— 用 savingOnBlur
 // 做重入保护，防止 saveAs dialog 弹出后又被 blur 触发出第二个 dialog
 let savingOnBlur = false
 async function onWindowBlur() {
-  if (!documentStore.autoSaveOnBlur || !documentStore.dirty) return
+  if (documentStore.saveMode === 'manual' || !documentStore.dirty) return
   if (savingOnBlur) return
   savingOnBlur = true
   try { await documentStore.save('blur') }
@@ -1588,7 +1588,7 @@ watch(editorRef, (v) => {
           data-testid="zen-doc-header"
         >
           <button
-            v-if="documentStore.dirty && !documentStore.autoSaveEnabled"
+            v-if="documentStore.dirty && documentStore.saveMode !== 'auto'"
             type="button"
             class="mr-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-amber-500/15"
             :title="t('shell.app.unsavedDiffTitle')"
@@ -1631,7 +1631,7 @@ watch(editorRef, (v) => {
           :class="isMacOS || !tauri ? 'mr-3' : 'mr-1.5'"
           :content="documentStore.content"
           :dirty="documentStore.dirty"
-          :auto-save-enabled="documentStore.autoSaveEnabled"
+          :auto-save-enabled="documentStore.saveMode === 'auto'"
           :source-mode="documentStore.sourceMode"
           :read-only="documentStore.readOnly"
           :read-only-locked="documentStore.readOnlyLocked"
@@ -1821,7 +1821,7 @@ watch(editorRef, (v) => {
               v-if="!isZen && codeBlockReady && tabsReady && documentStore.activeId"
               :content="documentStore.content"
               :dirty="documentStore.dirty"
-              :auto-save-enabled="documentStore.autoSaveEnabled"
+              :auto-save-enabled="documentStore.saveMode === 'auto'"
               :source-mode="documentStore.sourceMode"
               :read-only="documentStore.readOnly"
               :read-only-locked="documentStore.readOnlyLocked"

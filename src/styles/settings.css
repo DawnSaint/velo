@@ -7,24 +7,25 @@
 /* class 一律 velo- 前缀,避免与 Tailwind / 第三方冲突(见 styles.md 命名约定)。 */
 /* 暗色走 .dark 父级选择器(App.vue 根 div 绑 .dark)。 */
 
-/* 次要文本按钮(「检查更新」/「设为默认…」等) */
+/* 次要文本按钮(「检查更新」/「设为默认…」等): 仅蓝色文字,无边框底色 */
 .velo-text-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-size: 0.8125rem;
   font-weight: 500;
-  color: var(--chrome-text-active);
-  background: var(--surface-hover);
-  border: 1px solid var(--surface-border);
-  border-radius: 0.5rem;
+  color: var(--md-primary-color, #1F71D9);
+  background: transparent;
+  border: none;
+  border-radius: 0.375rem;
   cursor: pointer;
-  padding: 0.375rem 0.75rem;
+  padding: 0.125rem 0;
   flex-shrink: 0;
-  transition: background-color .15s ease, border-color .15s ease, color .15s ease;
+  transition: opacity .15s ease, color .15s ease;
 }
 .velo-text-btn:hover:not(:disabled) {
-  background: var(--surface-pressed);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .velo-text-btn:focus-visible {
   outline: 2px solid var(--md-primary-color, #1F71D9);

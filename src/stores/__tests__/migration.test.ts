@@ -118,6 +118,38 @@ describe('migrateSettingsIfNeeded', () => {
     await migrateSettingsIfNeeded()
     expect(writeTextFile).not.toHaveBeenCalled()
   })
+
+  it('document 旧保存开关 → saveMode,autoSaveEnabled 优先于 autoSaveOnBlur', async () => {
+    const data = { version: 1, editor: {}, document: { autoSaveEnabled: true, autoSaveOnBlur: true } }
+    vi.mocked(exists).mockResolvedValue(true)
+    vi.mocked(readTextFile).mockResolvedValue(JSON.stringify(data))
+    vi.mocked(writeTextFile).mockResolvedValue()
+
+    await migrateSettingsIfNeeded()
+
+    const [, body] = vi.mocked(writeTextFile).mock.calls.at(-1)!
+    const saved = JSON.parse(String(body))
+    expect(saved.document.saveMode).toBe('auto')
+    expect(saved.document.autoSaveEnabled).toBeUndefined()
+    expect(saved.document.autoSaveOnBlur).toBeUndefined()
+  })
+
+  it('document 仅 autoSaveOnBlur=true → saveMode blur;两者皆 false → manual', async () => {
+    const data = { version: 1, editor: {}, document: { autoSaveEnabled: false, autoSaveOnBlur: true } }
+    vi.mocked(exists).mockResolvedValue(true)
+    vi.mocked(readTextFile).mockResolvedValue(JSON.stringify(data))
+    vi.mocked(writeTextFile).mockResolvedValue()
+
+    await migrateSettingsIfNeeded()
+    const [, body] = vi.mocked(writeTextFile).mock.calls.at(-1)!
+    expect(JSON.parse(String(body)).document.saveMode).toBe('blur')
+
+    const data2 = { version: 1, editor: {}, document: { autoSaveEnabled: false, autoSaveOnBlur: false } }
+    vi.mocked(readTextFile).mockResolvedValue(JSON.stringify(data2))
+    await migrateSettingsIfNeeded()
+    const [, body2] = vi.mocked(writeTextFile).mock.calls.at(-1)!
+    expect(JSON.parse(String(body2)).document.saveMode).toBe('manual')
+  })
 })
 
 describe('migrateWorkspacesIfNeeded', () => {

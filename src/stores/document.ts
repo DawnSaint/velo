@@ -33,12 +33,15 @@ import { formatError } from '@/utils/formatError'
 import { isMacOS } from '@/utils/platform'
 
 
+/** 文档保存方式：manual 手动保存 / blur 失焦时保存 / auto 编辑后自动写盘。 */
+export type SaveMode = 'manual' | 'blur' | 'auto'
+
 /**
  * 单个文档(标签)的可变状态。documentStore 持有 `documents: Map<id, DocState>`
  * + `activeId` 实现多标签;对外仍暴露 `content` / `currentFilePath` / `dirty` 等
  * computed 代理到 active doc,使历史消费方无需改动。
  *
- * `sourceMode` / `autoSave*` / `draftScope` / `focusRequestToken` / 草稿恢复列表
+ * `sourceMode` / `saveMode` / `draftScope` / `focusRequestToken` / 草稿恢复列表
  * 是窗口级全局状态,留在 store 根,不下沉到 DocState。
  *
  * `pmState` / `cmState` / `scrollTop` 是「切标签保留 undo/滚动/光标」用的缓存槽;
@@ -106,8 +109,8 @@ export const useDocumentStore = defineStore('document', () => {
 
   // ===== 窗口级全局状态(不下沉到 DocState)=====
   const sourceMode = ref(false)
-  const autoSaveEnabled = ref(false)
-  const autoSaveOnBlur = ref(false)
+  /** 保存方式：manual 手动保存 / blur 失焦时保存 / auto 编辑后自动写盘。默认 auto。 */
+  const saveMode = ref<SaveMode>('auto')
   // newDoc 的「显式切换意图」信号;全局(EditorInner watch)
   const focusRequestToken = ref(0)
   // 切标签信号;用来触发 EditorInner 恢复缓存 state
@@ -246,7 +249,7 @@ export const useDocumentStore = defineStore('document', () => {
     const name = d ? docFileName(d) : t('common.untitled')
     // 自动保存模式下不在标题栏显示 dirty 标记 —— save() 同步推进 lastSavedContent
     // 导致 dirty 反复横跳,标题栏 • 忽闪忽闪割裂感强。
-    const isDirty = (d && !autoSaveEnabled.value) ? d.content !== d.lastSavedContent : false
+    const isDirty = (d && saveMode.value !== 'auto') ? d.content !== d.lastSavedContent : false
     // macOS overlay 标题栏隐藏 title 文本(见文件顶部 isMacOS 注释)。
     // 非 macOS 保留完整标题(Windows 任务栏 / Linux 窗口列表需要)。
     const next = isMacOS ? '' : `${name}${isDirty ? ' •' : ''} - Velo Editor`
@@ -539,10 +542,10 @@ export const useDocumentStore = defineStore('document', () => {
    * 恢复持久 openTabs"上下文下,极少数被外部删的文件失败不应阻塞其他标签的装载。
    * 该参数不会影响其它行为(已开复用 / 新开 / 装载 / 切到该标签)。
    */
-  /** Zen 单文档模式下替换当前文档前的脏盘守卫：开启自动保存且有路径时先静默落盘，仍脏则弹确认框。 */
+  /** Zen 单文档模式下替换当前文档前的脏盘守卫：自动保存模式且有路径时先静默落盘，仍脏则弹确认框。 */
   async function confirmOrSaveBeforeZenReplace(d: DocState | undefined): Promise<boolean> {
     if (!d || d.content === d.lastSavedContent) return true
-    if (autoSaveEnabled.value && d.currentFilePath && !d.userReadOnly && !d.readOnlyLocked) {
+    if (saveMode.value === 'auto' && d.currentFilePath && !d.userReadOnly && !d.readOnlyLocked) {
       const saved = await saveDoc(d, 'auto')
       if (saved) return true
     }
@@ -1524,15 +1527,22 @@ export const useDocumentStore = defineStore('document', () => {
   /** 从磁盘 JSON 灌入文档设置。每字段独立 typeof 守门,非法值静默跳过。 */
   function hydrateSettings(d: PersistedSettings['document']) {
     if (!d) return
-    if (typeof d.autoSaveEnabled === 'boolean') autoSaveEnabled.value = d.autoSaveEnabled
-    if (typeof d.autoSaveOnBlur === 'boolean') autoSaveOnBlur.value = d.autoSaveOnBlur
+    if (d.saveMode === 'manual' || d.saveMode === 'blur' || d.saveMode === 'auto') {
+      saveMode.value = d.saveMode
+      return
+    }
+    // 旧格式兜底(迁移未执行时):auto 优先于 blur
+    if (typeof d.autoSaveEnabled === 'boolean') {
+      saveMode.value = d.autoSaveEnabled ? 'auto' : (d.autoSaveOnBlur ? 'blur' : 'manual')
+    } else if (typeof d.autoSaveOnBlur === 'boolean') {
+      saveMode.value = d.autoSaveOnBlur ? 'blur' : 'manual'
+    }
   }
 
   /** 快照当前文档设置为可序列化对象。App.vue 落盘前调用。 */
   function snapshotSettings(): PersistedSettings['document'] {
     return {
-      autoSaveEnabled: autoSaveEnabled.value,
-      autoSaveOnBlur: autoSaveOnBlur.value,
+      saveMode: saveMode.value,
     }
   }
 
@@ -1560,8 +1570,7 @@ export const useDocumentStore = defineStore('document', () => {
     lastSavedContent,
     // 全局
     sourceMode,
-    autoSaveEnabled,
-    autoSaveOnBlur,
+    saveMode,
     toggleSourceMode,
     readOnly,
     readOnlyLocked,

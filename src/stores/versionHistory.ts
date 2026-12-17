@@ -151,7 +151,7 @@ export const useVersionHistoryStore = defineStore('versionHistory', () => {
    *  反复横跳,未保存条目忽现忽隐。自动保存的核心理念是用户无需关心保存状态。 */
   const unsavedEntry = computed<TimelineEntry | null>(() => {
     if (!documentStore.dirty) return null
-    if (documentStore.autoSaveEnabled) return null
+    if (documentStore.saveMode === 'auto') return null
     const path = documentStore.currentFilePath
     if (!path) return null
     return {
@@ -570,7 +570,7 @@ export const useVersionHistoryStore = defineStore('versionHistory', () => {
     await loadGitHistory(path)
     // dirty 且非自动保存模式时选中未保存条目,否则选最新条目。
     // 自动保存模式下 unsavedEntry 不生成,不应选中 UNSAVED_ID。
-    if (documentStore.dirty && !documentStore.autoSaveEnabled) {
+    if (documentStore.dirty && documentStore.saveMode !== 'auto') {
       selectedEntryId.value = UNSAVED_ID
       diffViewActive.value = true
     } else if (snapshots.length > 0) {

@@ -8,7 +8,7 @@
  * - 跨度超过 1 屏（如查找/大纲远距离跳转）或开启减少动态效果时直接瞬跳。
  */
 
-export const DEFAULT_SMOOTH_SCROLL_MS = 140
+const DEFAULT_SMOOTH_SCROLL_MS = 140
 
 interface SmoothScrollState {
   rafId: number | null

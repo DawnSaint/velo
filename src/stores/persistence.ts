@@ -10,6 +10,7 @@ import {
   tauriOnly,
 } from '@/tauri/fs'
 import type { ActivityBarItem } from './editor'
+import type { SaveMode } from './document'
 import type { LocalePreference } from '@/i18n/types'
 import { getDefaultFontKeys } from '@/utils/fontStacks'
 
@@ -46,8 +47,6 @@ export interface PersistedSettings {
     showBreadcrumbs?: boolean
     /** 主题色是否影响文档内容颜色(可选,默认 false)。 */
     themeColorAffectsDoc?: boolean
-    /** CJK 字间距装饰(可选,默认 false)。 */
-    cjkLetterSpacing?: boolean
     /** 括号自动配对(可选,默认 true)。 */
     autoPairEnabled?: boolean
     /** CJK 智能排版格式化设置(可选)。细粒度开关控制中英文间距 / 全角标点 / 直角引号等。 */
@@ -63,8 +62,12 @@ export interface PersistedSettings {
     sidebarOpen?: boolean
   }
   document: {
-    autoSaveEnabled: boolean
-    autoSaveOnBlur: boolean
+    /** 保存方式：manual 手动保存 / blur 失焦时保存 / auto 编辑后自动写盘。默认 'auto'。 */
+    saveMode: SaveMode
+    /** @deprecated 旧版保存开关，启动迁移时转为 saveMode 并删除。 */
+    autoSaveEnabled?: boolean
+    /** @deprecated 旧版失焦保存开关，启动迁移时转为 saveMode 并删除。 */
+    autoSaveOnBlur?: boolean
   }
 
   system?: {
@@ -83,6 +86,7 @@ export interface PersistedSettings {
  * - darkMode(boolean) → themeMode('system'|'light'|'dark')
  * - fontFamily(string) → 删除(已被 latinFont/cjkFont/monoFont 三字段取代)
  * - latinFont/cjkFont/monoFont = 'system' → 平台默认 key
+ * - document.autoSaveEnabled / autoSaveOnBlur → document.saveMode('manual'|'blur'|'auto')
  *
  * 启动时调用一次，迁移后写回磁盘，之后 loadSettings 只认干净格式。
  * 已迁移 / 文件不存在 / 损坏 → 静默跳过。
@@ -133,6 +137,21 @@ export async function migrateSettingsIfNeeded(): Promise<void> {
     if (e.latinFont === 'system') { e.latinFont = defaultLatin; changed = true }
     if (e.cjkFont === 'system') { e.cjkFont = defaultCjk; changed = true }
     if (e.monoFont === 'system' || e.monoFont === 'dejavu') { e.monoFont = defaultMono; changed = true }
+
+    // document 旧保存开关 → saveMode 枚举（autoSaveEnabled 优先于 autoSaveOnBlur）
+    const d = parsed.document
+    if (d && typeof d === 'object') {
+      if (d.autoSaveEnabled !== undefined || d.autoSaveOnBlur !== undefined) {
+        if (d.saveMode !== 'manual' && d.saveMode !== 'blur' && d.saveMode !== 'auto') {
+          d.saveMode = d.autoSaveEnabled === true
+            ? 'auto'
+            : (d.autoSaveOnBlur === true ? 'blur' : 'manual')
+        }
+        delete d.autoSaveEnabled
+        delete d.autoSaveOnBlur
+        changed = true
+      }
+    }
 
     if (changed) {
       await writeTextFile(path, JSON.stringify(parsed, null, 2))

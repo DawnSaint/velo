@@ -22,6 +22,12 @@ const startupModeOptions = computed(() => [
   { value: 'last-file', label: t('settings.general.startupLastFile') },
   { value: 'new-doc', label: t('settings.general.startupNewDoc') },
 ])
+
+const saveModeOptions = computed(() => [
+  { value: 'manual', label: t('settings.general.saveModeManual') },
+  { value: 'blur', label: t('settings.general.saveModeBlur') },
+  { value: 'auto', label: t('settings.general.saveModeAuto') },
+])
 </script>
 
 <template>
@@ -54,31 +60,15 @@ const startupModeOptions = computed(() => [
       </SettingsItem>
 
       <SettingsItem
-        :label="t('settings.general.autoSave')"
-        :hint="t('settings.general.autoSaveHint')"
-        :keywords="['auto', 'save', '自动', '保存']"
-        clickable
+        :label="t('settings.general.saveMode')"
+        :hint="t('settings.general.saveModeHint')"
+        :keywords="['save', 'auto', 'blur', 'manual', '保存', '自动保存', '失焦保存', '手动保存']"
       >
-        <input
-          v-model="documentStore.autoSaveEnabled"
-          type="checkbox"
-          role="switch"
-          class="velo-switch"
-        >
-      </SettingsItem>
-
-      <SettingsItem
-        :label="t('settings.general.autoSaveOnBlur')"
-        :hint="t('settings.general.autoSaveOnBlurHint')"
-        :keywords="['blur', 'focus', 'save', '失焦', '保存']"
-        clickable
-      >
-        <input
-          v-model="documentStore.autoSaveOnBlur"
-          type="checkbox"
-          role="switch"
-          class="velo-switch"
-        >
+        <VeloSelect
+          v-model="documentStore.saveMode"
+          :options="saveModeOptions"
+          :aria-label="t('settings.general.saveMode')"
+        />
       </SettingsItem>
     </SettingsSection>
 

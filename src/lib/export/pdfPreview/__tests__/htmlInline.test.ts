@@ -138,7 +138,7 @@ describe('行内自写 HTML 标签', () => {
     expect(allOps.some(o => o.op === 'path' && o.d.includes('M4.5 2.5'))).toBe(true)
     expect(allOps.some(o => o.op === 'text' && o.text === '点击展开')).toBe(true)
     expect(allOps.some(o => o.op === 'text' && o.text.includes('折叠正文'))).toBe(true)
-    const monoText = allOps.filter(o => o.op === 'text' && o.font === 'mono').map(o => o.text).join('')
+    const monoText = allOps.filter((o): o is TextOp => o.op === 'text' && o.font === 'mono').map(o => o.text).join('')
     expect(monoText).toContain('const x = 1')
     expect(monoText).toContain('const y = 2')
     expect(allOps.some(o => o.op === 'fragment')).toBe(false)

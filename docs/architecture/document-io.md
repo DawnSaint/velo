@@ -16,7 +16,7 @@
 - **不在 `setContent` 里 canonicalize**（会退化成 echo 误吞）。
 - **打开文档一律走 raw 基线（`content = lastSavedContent = raw`）**，不在加载阶段用 `toMarkdown` 覆盖原文，避免未编辑区域被静默改写。
 - **`checkExternalChange` 的 canonical fallback 要保留**（兜底语义等价重写）。
-- **自动保存模式下三处 dirty 指示器全部跳过**（TabBar / StatusBar / 标题栏）。
+- **自动保存模式（`saveMode === 'auto'`）下三处 dirty 指示器全部跳过**（TabBar / StatusBar / 标题栏）；`manual` / `blur` 模式照常显示。
 - **`content === lastSavedContent` 时不写盘、不写版本快照**。
 
 ## 架构
@@ -65,7 +65,7 @@
 - 恢复快照走 `restoreVersionContent`（同 Hot Exit 恢复语义：新开标签 + 设磁盘基线让 dirty=true）。
 - 浏览入口：ActivityBar「版本历史」（`SidebarTab='history'`）→ `VersionHistoryPanel` 列出快照（每条显示与前一版本的 +/- 行数统计）；点击 → 编辑器区切 `DiffView`（覆盖编辑器，行级 diff + 「恢复此版本」按钮）。命令面板「浏览版本历史」同样触发。
 - **diff 语义同 VSCode Local History**：已保存快照与 Git 条目各自对比其**前一版本**（列表倒序，最新在前，前一版本 = 该条目后面那个，最旧条目 old = 空字符串）；未保存条目（`UNSAVED_ID`）始终对比当前文档的磁盘保存基线（`lastSavedContent`），避免文件在外部更新后误拿陈旧本地快照做基准。DiffView 的「回退修改」走独立的 `revertUnsavedChanges` 恢复 `lastSavedContent` 并清草稿，区别于历史快照的 `restoreVersionContent`。
-- 文档 dirty 时列表头部插入虚拟「未保存」条目（`UNSAVED_ID`，不落盘），`content` = 当前编辑器内容；`openVersionHistory` dirty 时默认选中它，否则选最新快照。**自动保存模式下不生成虚拟条目**（`save()` 同步推进基线导致 dirty 反复横跳，条目忽现忽隐）—— `unsavedEntry` computed 在 `autoSaveEnabled` 时返回 null。
+- 文档 dirty 时列表头部插入虚拟「未保存」条目（`UNSAVED_ID`，不落盘），`content` = 当前编辑器内容；`openVersionHistory` dirty 时默认选中它，否则选最新快照。**自动保存模式（`saveMode === 'auto'`）下不生成虚拟条目**（`save()` 同步推进基线导致 dirty 反复横跳，条目忽现忽隐）—— `unsavedEntry` computed 在 `saveMode === 'auto'` 时返回 null。
 - **Git 条目缓存 key 含文件路径**（`versionHistory.ts`）：`gitContentCache` / `gitDiffStats` 的 key 是 `git:<hash>:<filePath>`，不是 `git:<hash>`。同一 commit 中不同文件内容不同，同仓库 A/B 文件的 commit 历史可能交集，key 不含路径会导致跨文件缓存污染。`loadGitHistory` / `loadGitContent` 直接用传入的 `filePath` 参数，不依赖 `allEntries` / `currentFileGitRoot` computed（竞态场景下可能返回旧文件）。`invalidate(filePath)` 按 `:<filePath>` 后缀匹配清除该文件的缓存条目。
 
 ### 持久化
@@ -78,7 +78,7 @@
 - **`WorkspacePatch.active` 三态语义**：`string` = 有 active workspace，正常覆盖磁盘；`null` = 用户显式关闭工作区（`activeExplicitlyCleared` 标记），覆盖磁盘为 null，下次冷启动不恢复；`undefined` = 动态窗口 / watcher 误触发（无 `activeRoot` 但非用户主动关闭），保留磁盘已有 `active` 不覆盖。`snapshotActiveForPersistence` = `active ?? (activeExplicitlyCleared ? null : undefined)`；`setActiveRoot(非 null)` 与 `loadFrom` 重置标记。
 - **`velo-recent-files.json`**：跨工作区的全局最近打开文件，与 workspace 内 `recentFiles` 分离；只由显式 `openPath` 成功推进，不监听 `currentFilePath` 变化（避免重命名 / 草稿恢复 / 外部重载误刷新最近时间）。条目 `{ path, openedAt }` 做读盘 merge + 去重排序，降低多窗口错峰写入覆盖。
 - **`velo-outline-state.json`**：大纲折叠状态按文件 path 存，**不**迁进 per-workspace —— 折叠跟工作区无关，跨工作区打开同一文件应仍记住折叠。
-- **启动期一次性迁移**：`App.vue` `initSettings()` 在加载前调 `migrateSettingsIfNeeded()` + `migrateWorkspacesIfNeeded()`，把旧版本配置迁移到当前版本并写回磁盘；之后 `loadSettings` / `loadWorkspaces` / `loadDraft` 只认当前版本，不再内联兼容逻辑。迁移函数用逐级链（v1→v2→…→vN），每级只处理本版到下一版的变更；`migrateSettingsIfNeeded` 还处理同版本号内的废弃字段清理（`darkMode` → `themeMode`、删除 `fontFamily`、`'system'` 字体值 → 平台默认 key）。
+- **启动期一次性迁移**：`App.vue` `initSettings()` 在加载前调 `migrateSettingsIfNeeded()` + `migrateWorkspacesIfNeeded()`，把旧版本配置迁移到当前版本并写回磁盘；之后 `loadSettings` / `loadWorkspaces` / `loadDraft` 只认当前版本，不再内联兼容逻辑。迁移函数用逐级链（v1→v2→…→vN），每级只处理本版到下一版的变更；`migrateSettingsIfNeeded` 还处理同版本号内的废弃字段清理（`darkMode` → `themeMode`、删除 `fontFamily`、`'system'` 字体值 → 平台默认 key、`document.autoSaveEnabled` / `autoSaveOnBlur` → `saveMode`）。
 
 ## 关键取舍
 
@@ -87,7 +87,7 @@
 - **echo 哨兵（`lastSelfEmitted`）**：EditorInner / SourceModeEditor dispatch 时先把 markdown 写进 `lastSelfEmitted`，父级 watch 看到匹配则跳过 echo，避免编辑时光标被重置。
 - **`setContent` 不推进基线（历史坑）**：曾用 `echosToAccept` 计数器让编辑器「规范化回吐」推进基线，但计数器无法区分「编辑器 echo」与「用户真实编辑」—— 用户恰好在 echo 到达前敲键时，编辑被误吞成 echo，把 `lastSavedContent` 推向新内容。后果：切窗口再 focus 时 `checkExternalChange` 看到 `disk(旧) !== lastSavedContent(新) !== content(新)` + `dirty=true`，弹出「文件在编辑器外被修改」误报。
 - **debounce 待回写不能被 modelValue 变化吞掉**：`EditorInner` 的 150ms `toMarkdown` debounce 里 `pendingDoc` 才是 view 的最新内容，而大纲 / 状态栏 / 自动保存只读 `documentStore.content`。`cancelPendingEmit()` 若跑在 self-emit echo 判定之前，echo 回环撞上后一笔编辑就会把那笔编辑永久丢弃 —— 表象是编辑器里标题已删、大纲仍挂旧 title、点击跳转找不到 DOM 无反应；debounce 窗口内切标签（`activeId` 已变）还会让旧标签的编辑被 cancel 或 emit 到新标签。规则：echo 分支直接返回、不碰 pending emit；切标签在 `tabSwitchToken` watch 里先 flush 并用 `setContentForDoc(docId, ...)` 按 id 回写；`lastSelfEmitted` 同时记 docId 且切标签时清空，否则跨标签会把外部替换误判成 echo 而跳过 view 重建。回归测试 `__tests__/contentSync.test.ts`。
-- **自动保存模式下 UI 隐藏 dirty 标记**：`save()` 写盘前同步推进 `lastSavedContent` → `dirty` 立刻变 `false`，下一次按键又变 `true`，在 TabBar（tab dot）、StatusBar（橙色「未保存」胶囊）、窗口标题栏（`•`）三处表现为橙色忽闪。`autoSaveEnabled` 为 true 时三处全部跳过：TabBar `displayTabs` 用 `t.dirty && !autoSaveEnabled`、StatusBar `v-if` 叠加 `!autoSaveEnabled`、`syncTitle` 的 `isDirty` 强制 `false`。`documentStore.dirty` computed 本身不变，仅 UI 层不展示 —— 自动保存的核心理念是「用户无需关心保存状态」。
+- **自动保存模式下 UI 隐藏 dirty 标记**：`save()` 写盘前同步推进 `lastSavedContent` → `dirty` 立刻变 `false`，下一次按键又变 `true`，在 TabBar（tab dot）、StatusBar（橙色「未保存」胶囊）、窗口标题栏（`•`）三处表现为橙色忽闪。`saveMode === 'auto'` 时三处全部跳过：TabBar `displayTabs` 用 `t.dirty && saveMode !== 'auto'`、StatusBar `v-if` 叠加 `saveMode !== 'auto'`、`syncTitle` 的 `isDirty` 强制 `false`。`manual` / `blur` 模式仍视为普通未保存态，照常显示 dirty 标记。`documentStore.dirty` computed 本身不变，仅 UI 层不展示 —— 自动保存的核心理念是「用户无需关心保存状态」。
 - **fs.watch 生命周期 race**：`startWatchOf` / `stopWatch` fire-and-forget 理论可泄漏；`checkExternalChange` 早退故无实际影响。
 
 ## 附录

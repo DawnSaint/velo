@@ -9,10 +9,10 @@
   "project": [
     "src/**/*.ts",
     "src/**/*.vue",
+    "src/**/*.css",
     "scripts/**/*.{mjs,cjs}"
   ],
   "ignoreDependencies": [
-    "tailwindcss",
     "mdast"
   ]
 }

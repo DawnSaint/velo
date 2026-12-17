@@ -137,10 +137,6 @@ export const useEditorStore = defineStore('editor', () => {
    * 默认 false —— 文档内容使用各规则兜底的默认色,不受用户主色影响;
    * 开启后文档内容色跟随 --md-primary-color(旧行为)。 */
   const themeColorAffectsDoc = ref(false)
-  /** CJK 字间距(可选开关,默认关闭)。
-   * 纯视觉装饰,plugin `cjkLetterSpacingPlugin` 读这个字段决定是否
-   * 挂 Decoration.inline(.cjk-spacing),不进 schema / 不进 markdown 序列化。 */
-  const cjkLetterSpacing = ref(false)
   /** 括号自动配对(可选开关,默认开启)。
    * 输入开括号时自动插入闭括号。plugin `autoPairPlugin` 读这个字段。 */
   const autoPairEnabled = ref(true)
@@ -256,7 +252,6 @@ export const useEditorStore = defineStore('editor', () => {
     if (e.startupMode === 'last-file' || e.startupMode === 'new-doc') startupMode.value = e.startupMode
     if (typeof e.showBreadcrumbs === 'boolean') showBreadcrumbs.value = e.showBreadcrumbs
     if (typeof e.themeColorAffectsDoc === 'boolean') themeColorAffectsDoc.value = e.themeColorAffectsDoc
-    if (typeof e.cjkLetterSpacing === 'boolean') cjkLetterSpacing.value = e.cjkLetterSpacing
     if (typeof e.autoPairEnabled === 'boolean') autoPairEnabled.value = e.autoPairEnabled
     if (typeof e.zoomLevel === 'number' && Number.isFinite(e.zoomLevel)) {
       zoomLevel.value = clampZoomLevel(e.zoomLevel)
@@ -313,7 +308,6 @@ export const useEditorStore = defineStore('editor', () => {
       startupMode: startupMode.value,
       showBreadcrumbs: showBreadcrumbs.value,
       themeColorAffectsDoc: themeColorAffectsDoc.value,
-      cjkLetterSpacing: cjkLetterSpacing.value,
       autoPairEnabled: autoPairEnabled.value,
       zoomLevel: zoomLevel.value,
       sidebarWidth: sidebarWidth.value,
@@ -341,7 +335,6 @@ export const useEditorStore = defineStore('editor', () => {
     startupMode,
     showBreadcrumbs,
     themeColorAffectsDoc,
-    cjkLetterSpacing,
     autoPairEnabled,
     zoomLevel,
     sidebarWidth,

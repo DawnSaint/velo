@@ -2,7 +2,8 @@
 // Toast 通知容器 —— 右上角浮层，展示 useNotifyStore 中的通知队列。
 //
 // 与 ContextMenuShell / DraftRecoveryDialog 同款 Teleport-to-body 模式：
-// fixed 定位、z-index 高于右键菜单（1100）和对话框，不占文档流。
+// fixed 定位、z-index 高于设置浮层（1250）、确认弹窗（1300）与导出/PDF 遮罩（1400），
+// 不被它们遮挡；仍低于窗口按钮（2000）与命令菜单（9999）。不占文档流。
 // 暗色走 Tailwind dark: variant（html.dark 祖先命中），图标走 @lucide/vue。
 //
 // 样式分工（见 docs/architecture/styles.md）：布局 / 间距 / 颜色用 Tailwind
@@ -42,7 +43,7 @@ const iconColorFor: Record<ToastType, string> = {
     <TransitionGroup
       tag="div"
       name="velo-toast"
-      class="fixed top-12 right-4 z-[1200] flex w-80 flex-col gap-2"
+      class="fixed top-12 right-4 z-[1500] flex w-80 flex-col gap-2"
     >
       <div
         v-for="toast in notify.toasts"

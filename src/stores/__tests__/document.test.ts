@@ -1103,7 +1103,7 @@ describe('document store', () => {
 
       // 用户改回 'hello' → 新内容与合并基线相同 → 回到合并起点
       store.setContent('hello')
-      store.autoSaveEnabled = true
+      store.saveMode = 'auto'
       vi.mocked(writeTextFile).mockClear()
       await store.save('auto')
 
@@ -1131,7 +1131,7 @@ describe('document store', () => {
       expect(useVersionHistoryStore().snapshotsByFile.has('/p.md')).toBe(false)
 
       store.setContent('hello world')
-      store.autoSaveEnabled = true
+      store.saveMode = 'auto'
       vi.mocked(writeTextFile).mockClear()
       await store.save('auto')
 
@@ -1694,7 +1694,7 @@ describe('C0 + C0b + C3: pendingPmDoc + 大文档跳过 canonical + 延迟 fromM
 
     it('开启自动保存时切换文件先静默写盘，不弹确认框', async () => {
       const store = await setupOpenedFile('# Doc A', '/a.md')
-      store.autoSaveEnabled = true
+      store.saveMode = 'auto'
       store.setContent('# Doc A auto')
       vi.mocked(writeTextFile).mockResolvedValueOnce()
       vi.mocked(readTextFile).mockResolvedValueOnce('# Doc B')

@@ -17,7 +17,6 @@ import { useDocumentStore } from '@/stores/document'
 import { schema } from './editor/schema'
 import { cmdFormatCJKDocument } from './editor/shortcuts/commands/cjkCommands'
 import { codeHighlightKey } from './nodes/CodeHighlightWidget'
-import { cjkSpacingKey } from './plugins/cjkLetterSpacing'
 import { autoPairKey } from './plugins/autoPair'
 import { cjkAutoFormatKey } from './plugins/cjkAutoFormat'
 import type { CursorPosition } from '@/utils/editorCursor'
@@ -117,15 +116,6 @@ watch(
       lightTheme: light,
       darkTheme: dark,
     }))
-  },
-)
-
-watch(
-  () => editorStore.cjkLetterSpacing,
-  (enabled) => {
-    const view = getEditorView()
-    if (!view || view.isDestroyed) return
-    view.dispatch(view.state.tr.setMeta(cjkSpacingKey, { enabled }))
   },
 )
 

@@ -1,14 +1,14 @@
 // CJK 字间距装饰插件(Phase 1)
 //
 // 对文档中的 CJK 字符段(汉字 / 假名 / 谚文 / 注音符号)添加 CSS
-// `letter-spacing`,纯视觉层不改文档内容。Decoration.inline 包裹
-// `.cjk-spacing` class,SCSS 层接管 `letter-spacing: 0.05em`。
+// `letter-spacing`,纯视觉层不改文档内容。始终开启,Decoration.inline
+// 包裹 `.cjk-spacing` class,样式层接管 `letter-spacing: 0.06em`。
 //
 // 代码块 / 行内代码内不添加装饰(schema.name === 'code_block' 的 node
 // 直接跳过;inline code 不在 text node 父链里,由 schema 结构天然隔离)。
 //
-// **初始化与文件切换**:`state.init` 从 store 同步读初值;切文件时 `view.updateState
-// (EditorState.create(...))` 会重跑 init,正确恢复开关态。
+// **初始化与文件切换**:`state.init` 返回空缓存;切文件时 `view.updateState
+// (EditorState.create(...))` 会重跑 init,首帧重建装饰。
 //
 // **增量更新**:docChanged 时用 `tr.mapping` map 旧 DecorationSet,
 // 再扫 dirty range(由 `tr.steps` 的 getMap 得到)内的文本节点重建装饰,
@@ -18,7 +18,6 @@ import { Plugin, PluginKey } from 'prosemirror-state'
 import type { EditorState } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
-import { useEditorStore } from '@/stores/editor'
 
 // ============================================================
 //  CJK Unicode 范围
@@ -75,28 +74,14 @@ function scanDocForCjk(doc: PMNode): Array<[number, number]> {
 // ============================================================
 
 interface CjkSpacingState {
-  enabled: boolean
   /** 缓存的 DecorationSet;null 表示需要全量重建。 */
   decoSet: DecorationSet | null
 }
 
-export const cjkSpacingKey = new PluginKey<CjkSpacingState>('veloCjkLetterSpacing')
-
-/** 从 store 同步读初值;store 未就绪 / 单元测试场景 fallback false。 */
-function makeInitialState(): CjkSpacingState {
-  let enabled = false
-  try {
-    const store = useEditorStore()
-    if (typeof store.cjkLetterSpacing === 'boolean') {
-      enabled = store.cjkLetterSpacing
-    }
-  } catch { /* pinia 未就绪 / 单元测试场景,fallback false */ }
-  return { enabled, decoSet: null }
-}
+const cjkSpacingKey = new PluginKey<CjkSpacingState>('veloCjkLetterSpacing')
 
 /** 全量重建装饰。 */
-function buildDecorations(state: EditorState, enabled: boolean): DecorationSet {
-  if (!enabled) return DecorationSet.empty
+function buildDecorations(state: EditorState): DecorationSet {
   const ranges = scanDocForCjk(state.doc)
   if (ranges.length === 0) return DecorationSet.empty
   const decos = ranges.map(([from, to]) =>
@@ -108,15 +93,11 @@ function buildDecorations(state: EditorState, enabled: boolean): DecorationSet {
 export const cjkLetterSpacingPlugin = new Plugin<CjkSpacingState>({
   key: cjkSpacingKey,
   state: {
-    init: makeInitialState,
+    init: () => ({ decoSet: null }),
     apply(tr, prev, _oldState, newState) {
-      const meta = tr.getMeta(cjkSpacingKey) as { enabled?: boolean } | undefined
-      if (meta) {
-        return { enabled: meta.enabled ?? prev.enabled, decoSet: null }
-      }
       // selection-only:返回同一引用,PM 跳过 decoration diff
       if (!tr.docChanged) return prev
-      if (!prev.decoSet || !prev.enabled) return prev
+      if (!prev.decoSet) return prev
 
       // 增量:map 旧 set → 扫 dirty range 重建受影响装饰
       let newSet = prev.decoSet.map(tr.mapping, tr.doc)
@@ -168,7 +149,7 @@ export const cjkLetterSpacingPlugin = new Plugin<CjkSpacingState>({
       const s = cjkSpacingKey.getState(state)
       if (!s) return null
       if (!s.decoSet) {
-        return buildDecorations(state, s.enabled)
+        return buildDecorations(state)
       }
       return s.decoSet
     },

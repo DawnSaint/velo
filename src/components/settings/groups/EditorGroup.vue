@@ -273,20 +273,6 @@ const formatRuleValue = computed<string[]>({
           </div>
         </div>
       </SettingsItem>
-
-      <SettingsItem
-        :label="t('settings.editor.cjkLetterSpacing')"
-        :hint="t('settings.editor.cjkLetterSpacingHint')"
-        :keywords="['中文', '字间距', 'letter', 'spacing', '汉字', '排版']"
-        clickable
-      >
-        <input
-          v-model="store.cjkLetterSpacing"
-          type="checkbox"
-          role="switch"
-          class="velo-switch"
-        >
-      </SettingsItem>
     </SettingsSection>
 
     <SettingsSection :title="t('settings.editor.smartInputSection')">
