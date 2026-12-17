@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.4](https://github.com/DawnSaint/velo/compare/v0.8.3...v0.8.4) (2026-12-17)
+
+
+### Features
+
+* **editor:** add comfortable scroll margins, bottom overscroll, and smooth cursor tracking ([4afaf6f](https://github.com/DawnSaint/velo/commit/4afaf6f2367b960ddafdc5f91dbf07fd780f8f22))
+* **editor:** add image lightbox preview button and polish workspace search ui ([94b7f13](https://github.com/DawnSaint/velo/commit/94b7f13e9d1f8aae8134d19b0ab2a83f305744e3))
+* **export:** polish export preview, pdf code pagination ([3b7a51b](https://github.com/DawnSaint/velo/commit/3b7a51bde1650b552119901a15350b2e75bda91e))
+* **export:** unify export panels into live preview panel ([2f59484](https://github.com/DawnSaint/velo/commit/2f59484ede21f513b5c3f5a337b2aea676575450))
+* **fonts:** enumerate system fonts in picker and drop bundled DejaVu Sans Mono ([a1d4dc0](https://github.com/DawnSaint/velo/commit/a1d4dc0351a7a65ae894ea8e4a39d5d948e94314))
+* **settings:** simplify typography and save preferences ([93feaf2](https://github.com/DawnSaint/velo/commit/93feaf28c6a9249fbd5e1860cf50629d8e239bf0))
+* **ui:** dedupe system fonts and unify focus styles ([c9b71c2](https://github.com/DawnSaint/velo/commit/c9b71c2e20990a20091542f7ed0c211e8d43d49d))
+
+
+### Bug Fixes
+
+* **export:** add pdf pagination slicing and extend svg vector rendering ([b957c1f](https://github.com/DawnSaint/velo/commit/b957c1f9166488e68ad30d4d06708c62cc6d2e30))
+* **linux:** fix rendering artifacts, font fallback, dark shadow leak, and hide folder menu ([bf8bc76](https://github.com/DawnSaint/velo/commit/bf8bc7602cc892382f9c8b83d0140b1b70786fde))
+
 ## [0.8.3](https://github.com/DawnSaint/velo/compare/v0.8.2...v0.8.3) (2026-12-14)
 
 
