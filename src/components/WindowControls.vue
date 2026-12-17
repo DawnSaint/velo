@@ -46,6 +46,7 @@ void win.onResized(() => { void refreshMaximized() })
   <div class="window-controls flex h-full shrink-0 items-stretch overflow-hidden text-gray-500 dark:text-gray-300">
     <button
       class="window-control window-control--minimize"
+      tabindex="-1"
       :title="t('shell.window.minimize')"
       :aria-label="t('shell.window.minimizeAria')"
       @click="minimizeWindow"
@@ -56,6 +57,7 @@ void win.onResized(() => { void refreshMaximized() })
     </button>
     <button
       class="window-control"
+      tabindex="-1"
       :title="maximizeTitle"
       :aria-label="maximizeAria"
       @click="toggleMaximizeWindow"
@@ -70,6 +72,7 @@ void win.onResized(() => { void refreshMaximized() })
     </button>
     <button
       class="window-control window-control--close"
+      tabindex="-1"
       :title="t('shell.window.close')"
       :aria-label="t('shell.window.closeAria')"
       @click="closeWindow"

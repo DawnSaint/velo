@@ -27,7 +27,7 @@ export interface PersistedSettings {
   editor: {
     fontSize: string
     primaryColor: string
-    /** 西文字体 key（fontStacks.latin 的键），默认按平台：macOS 'charter' / Windows 'cambria' / Linux 'googlesans'。 */
+    /** 西文字体 key（fontStacks.latin 的键），默认按平台：macOS 'charter' / Windows 'cambria' / Linux 'ubuntu'。 */
     latinFont?: string
     /** 中日韩字体 key（fontStacks.cjk 的键），默认按平台：macOS 'pingfang' / Windows 'yahei' / Linux 'sourcehans'。 */
     cjkFont?: string

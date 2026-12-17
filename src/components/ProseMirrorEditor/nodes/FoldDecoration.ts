@@ -438,6 +438,7 @@ function makeToggleWidget(
 ): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
+  btn.tabIndex = -1
   btn.className = 'velo-fold-toggle'
   // contentEditable=false:PM 不接管按钮,keydown 不会从按钮发到 PM
   btn.contentEditable = 'false'

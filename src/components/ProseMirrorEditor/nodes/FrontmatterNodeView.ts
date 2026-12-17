@@ -61,6 +61,7 @@ function createFrontmatterNodeView() {
     // == 折叠 chevron(▼) —— 独立 DOM,PM 不接管,click 走 foldKey 集中 toggle ==
     const chevron = document.createElement('button')
     chevron.type = 'button'
+    chevron.tabIndex = -1
     chevron.className = 'velo-icon-btn velo-frontmatter-fold-btn'
     chevron.contentEditable = 'false'
     chevron.title = t('editor.fold.expand')
@@ -99,6 +100,7 @@ function createFrontmatterNodeView() {
     // shiki grammar 同步跟随。chip 文案 + wrapper data-lang 由 update() 跟住。
     const langBtn = document.createElement('button')
     langBtn.type = 'button'
+    langBtn.tabIndex = -1
     langBtn.className = 'velo-frontmatter-lang'
     langBtn.contentEditable = 'false'
     function refreshLangChip(lang: string): void {

@@ -793,6 +793,114 @@ fn has_visible_glyph(ttf: &ttf_parser::Face<'_>, ch: char) -> bool {
         .is_some()
 }
 
+/// CJK 同族地区变体后缀及优先级（越小越优先保留：简体 > 繁体 > 港澳 > 日 > 韩 > 旧编码）。
+const CJK_REGION_SUFFIXES: &[(&str, u8)] = &[
+    (" tw mbe", 9),
+    ("-tw mbe", 9),
+    (" sc", 1),
+    ("-sc", 1),
+    (" cn", 2),
+    ("-cn", 2),
+    (" gb", 3),
+    ("-gb", 3),
+    (" tc", 4),
+    ("-tc", 4),
+    (" tw", 5),
+    ("-tw", 5),
+    (" hk", 6),
+    ("-hk", 6),
+    (" hc", 6),
+    ("-hc", 6),
+    (" jp", 7),
+    ("-jp", 7),
+    (" kr", 8),
+    ("-kr", 8),
+    (" cl", 10),
+    ("-cl", 10),
+    (" j", 11),
+    (" k", 11),
+];
+
+fn cjk_region_base_and_rank(family: &str) -> (String, u8) {
+    let lower = family.trim().to_ascii_lowercase();
+    for &(suffix, rank) in CJK_REGION_SUFFIXES {
+        if let Some(base) = lower.strip_suffix(suffix) {
+            let trimmed = base.trim();
+            if !trimmed.is_empty() {
+                return (trimmed.to_string(), rank);
+            }
+        }
+    }
+    (lower, 0)
+}
+
+/// 系统字体去重：
+/// 1. 同族 CJK 地区变体（如 Noto Sans/Serif/Mono CJK SC/TC/HK/JP/KR、AR PL UKai/UMing CN/HK/TW/TW MBE、
+///    PingFang SC/TC/HK 等）按地区优先级折叠为单条代表字体，避免下拉列表出现大量重复项。
+/// 2. 等宽字体若同时存在 `<Base> Mono` 与 `<Base> Sans Mono`（如 Noto Mono / Noto Sans Mono、
+///    Ubuntu Mono / Ubuntu Sans Mono），保留较新的 `<Base> Sans Mono`。
+fn dedupe_system_fonts(fonts: Vec<SystemFontInfo>) -> Vec<SystemFontInfo> {
+    // 1. 折叠 CJK 同族地区变体
+    let mut non_cjk: Vec<SystemFontInfo> = Vec::with_capacity(fonts.len());
+    let mut cjk_best: HashMap<String, (u8, SystemFontInfo)> = HashMap::new();
+
+    for font in fonts {
+        if !font.has_cjk {
+            non_cjk.push(font);
+            continue;
+        }
+        let (base, rank) = cjk_region_base_and_rank(&font.family);
+        match cjk_best.get_mut(&base) {
+            Some((best_rank, best_font)) => {
+                if rank < *best_rank
+                    || (rank == *best_rank
+                        && font.family.to_ascii_lowercase()
+                            < best_font.family.to_ascii_lowercase())
+                {
+                    *best_rank = rank;
+                    *best_font = font;
+                }
+            }
+            None => {
+                cjk_best.insert(base, (rank, font));
+            }
+        }
+    }
+
+    let mut merged = non_cjk;
+    merged.extend(cjk_best.into_values().map(|(_, f)| f));
+
+    // 2. 折叠同族 `<Base> Mono` / `<Base> Sans Mono` 重复等宽字体
+    let sans_mono_bases: HashSet<String> = merged
+        .iter()
+        .filter(|f| f.is_mono)
+        .filter_map(|f| {
+            let lower = f.family.trim().to_ascii_lowercase();
+            lower
+                .strip_suffix(" sans mono")
+                .map(str::trim)
+                .filter(|b| !b.is_empty())
+                .map(str::to_string)
+        })
+        .collect();
+
+    merged.retain(|f| {
+        if !f.is_mono {
+            return true;
+        }
+        let lower = f.family.trim().to_ascii_lowercase();
+        if let Some(base) = lower.strip_suffix(" mono").map(str::trim) {
+            if sans_mono_bases.contains(base) {
+                return false;
+            }
+        }
+        true
+    });
+
+    merged.sort_by(|a, b| a.family.to_ascii_lowercase().cmp(&b.family.to_ascii_lowercase()));
+    merged
+}
+
 /// 枚举本机已安装字体并按拉丁 / CJK / 等宽分类，供设置页字体下拉使用。
 fn collect_system_fonts(db: &Database) -> Vec<SystemFontInfo> {
     struct Entry {
@@ -906,8 +1014,7 @@ fn collect_system_fonts(db: &Database) -> Vec<SystemFontInfo> {
         });
     }
 
-    result.sort_by(|a, b| a.family.to_ascii_lowercase().cmp(&b.family.to_ascii_lowercase()));
-    result
+    dedupe_system_fonts(result)
 }
 
 /// 枚举本机已安装的系统字体清单（带进程级缓存，不阻塞主线程）。
@@ -927,6 +1034,69 @@ pub async fn list_system_fonts() -> Result<Vec<SystemFontInfo>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dedupe_system_fonts_collapses_cjk_regional_and_sans_mono_duplicates() {
+        let mk = |family: &str, has_latin: bool, has_cjk: bool, is_mono: bool| SystemFontInfo {
+            family: family.to_string(),
+            localized_name: None,
+            has_latin,
+            has_cjk,
+            is_mono,
+        };
+
+        let input = vec![
+            // Linux AR PL 地区变体
+            mk("AR PL UKai TW MBE", false, true, false),
+            mk("AR PL UKai HK", false, true, false),
+            mk("AR PL UKai TW", false, true, false),
+            mk("AR PL UKai CN", false, true, false),
+            mk("AR PL UMing TW MBE", false, true, false),
+            mk("AR PL UMing CN", false, true, false),
+            // Linux Noto CJK 地区变体
+            mk("Noto Sans CJK HK", false, true, false),
+            mk("Noto Sans CJK JP", false, true, false),
+            mk("Noto Sans CJK KR", false, true, false),
+            mk("Noto Sans CJK SC", false, true, false),
+            mk("Noto Sans CJK TC", false, true, false),
+            mk("Noto Sans Mono CJK HK", false, true, true),
+            mk("Noto Sans Mono CJK JP", false, true, true),
+            mk("Noto Sans Mono CJK KR", false, true, true),
+            mk("Noto Sans Mono CJK SC", false, true, true),
+            mk("Noto Sans Mono CJK TC", false, true, true),
+            mk("Noto Serif CJK HK", false, true, false),
+            mk("Noto Serif CJK JP", false, true, false),
+            mk("Noto Serif CJK KR", false, true, false),
+            mk("Noto Serif CJK SC", false, true, false),
+            mk("Noto Serif CJK TC", false, true, false),
+            // 非地区重复项应保留
+            mk("Droid Sans Fallback", false, true, false),
+            // 等宽 <Base> Mono vs <Base> Sans Mono
+            mk("Noto Mono", true, false, true),
+            mk("Noto Sans Mono", true, false, true),
+            mk("Ubuntu Mono", true, false, true),
+            mk("Ubuntu Sans Mono", true, false, true),
+            // 无对应 Sans Mono 的独立等宽字体应保留
+            mk("Liberation Mono", true, false, true),
+        ];
+
+        let out = dedupe_system_fonts(input);
+        let families: Vec<&str> = out.iter().map(|f| f.family.as_str()).collect();
+        assert_eq!(
+            families,
+            vec![
+                "AR PL UKai CN",
+                "AR PL UMing CN",
+                "Droid Sans Fallback",
+                "Liberation Mono",
+                "Noto Sans CJK SC",
+                "Noto Sans Mono",
+                "Noto Sans Mono CJK SC",
+                "Noto Serif CJK SC",
+                "Ubuntu Sans Mono",
+            ]
+        );
+    }
 
     #[test]
     fn encode_base64_matches_rfc4648() {

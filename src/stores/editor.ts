@@ -89,7 +89,7 @@ export const useEditorStore = defineStore('editor', () => {
   const primaryColor = ref('#1F71D9')
   // 字体选配：三类独立选择，持久化存 key（非 CSS stack 字符串）。
   // fontFamily / fontMono 为 computed，由 buildFontStack 从 key 派生出完整 CSS font-family stack。
-  // 默认值按平台：macOS → charter/pingfang/sfmono，Windows → cambria/yahei/cascadiacode，Linux → googlesans/sourcehans/jetbrains。
+  // 默认值按平台：macOS → charter/pingfang/sfmono，Windows → cambria/yahei/cascadiacode，Linux → ubuntu/sourcehans/jetbrains。
   // 旧设置文件的废弃字段(darkMode / fontFamily / 'system' 字体值)已在启动时被
   // migrateSettingsIfNeeded 迁移清洗,hydrate 只处理当前格式。
   const defaultFonts = getDefaultFontKeys()

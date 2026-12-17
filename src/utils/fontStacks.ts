@@ -55,7 +55,7 @@ export const fontStacks = {
     cambria: { stack: 'Cambria, Georgia, serif', platforms: ['windows'] },
     constantia: { stack: 'Constantia, Georgia, serif', platforms: ['windows'] },
     segoe: { stack: '"Segoe UI", "Segoe UI Variable", Arial, sans-serif', platforms: ['windows'] },
-    ubuntu: { stack: 'Ubuntu, "DejaVu Sans", "Liberation Sans", sans-serif', platforms: ['linux'] },
+    ubuntu: { stack: 'Ubuntu, "Noto Sans", "DejaVu Sans", "Liberation Sans", sans-serif', platforms: ['linux'] },
     notoserif: { stack: '"Noto Serif", "Liberation Serif", "DejaVu Serif", serif', platforms: ['linux'] },
     dejavuserif: { stack: '"DejaVu Serif", "Liberation Serif", serif', platforms: ['linux'] },
   },
@@ -91,7 +91,7 @@ export const fontStacks = {
 const DEFAULT_FONT_KEYS_BY_PLATFORM: Record<Platform, { latin: string; cjk: string; mono: string }> = {
   macos: { latin: 'charter', cjk: 'pingfang', mono: 'sfmono' },
   windows: { latin: 'cambria', cjk: 'yahei', mono: 'cascadiacode' },
-  linux: { latin: 'googlesans', cjk: 'sourcehans', mono: 'jetbrains' },
+  linux: { latin: 'ubuntu', cjk: 'sourcehans', mono: 'jetbrains' },
 }
 
 export function getDefaultFontKeys(platform: Platform = currentPlatform) {

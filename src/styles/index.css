@@ -145,6 +145,15 @@
     cursor: not-allowed;
   }
 
+  /* 全局键盘焦点框:统一主题主色并内缩绘制,避免跨平台 WebView 默认焦点框颜色不一
+     及被父级 overflow 容器裁切。小尺寸或实色控件(switch / slider / color-circle /
+     text-btn)在 components 层单独覆写为外扩 outline-offset: 2px;
+     自带焦点态的输入框与编辑器画布由 utilities / editor 层覆盖。 */
+  :focus-visible {
+    outline: 2px solid var(--md-primary-color, #1F71D9);
+    outline-offset: -2px;
+  }
+
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;

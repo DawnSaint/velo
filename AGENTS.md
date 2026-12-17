@@ -20,6 +20,15 @@
   - 涉及样式变动后跑 `npm run lint:design-tokens`。
 - **新增 Markdown 语法**：按 [`docs/architecture/editor.md`](./docs/architecture/editor.md)「新增语法支持 checklist」逐层核对。
 
+## 国际化（i18n）
+
+- **界面文案一律走词条**：统一用 `@/i18n` 的 `t(key, params)` / `useI18n()`，禁止在 `.ts` / `.vue` 里硬编码文字。`scripts/lint-i18n-baseline.json` 只减不增。词条按业务域放在 `src/i18n/locales/zh-CN/<domain>.ts` 与 `en-US/<domain>.ts`。
+- **插值、复数与语序**：命名插值用 `{name}`；英文单复数用 `singular | plural` 两态写法（` | ` 分隔）并在 `params` 传数字 `count`；句中夹交互节点（链接 / 按钮）用 `interpolateSegments` 解耦中英文语序，不按单一语言语序拼接。
+- **格式化走统一导出**：数字、日期时间、相对时间分别用 `formatNumber` / `formatDateTime` / `formatRelativeTime`，不手写拼接或直接调 `toLocaleString`。
+- **命令式区域接语言热切换**：NodeView / Decoration / CM6 等非 Vue 响应式代码不能只在创建时读一次 `t()`，须通过 `onLocaleChange` 或编辑器空事务元标记刷新（见 [`docs/architecture/editor.md`](./docs/architecture/editor.md) 。
+- **错误码与不翻译边界**：Rust 后端 / 导出引擎面向用户的错误只返回 `ERR_*` / `WARN_*` 结构化码，由前端 `formatError` / `formatDiagnostic` 按当前语言翻译（`log::*` 诊断日志与底层 detail 保持原样）；存储 key、IPC 协议、Markdown 原文与导出文件内容不翻译。
+- **改完自检**：运行 `npm run lint:i18n` 与 `npx vitest run src/i18n/__tests__/`。
+
 ## 文档同步触发条件
 
 > **改动任何文档前，先读该文件头部的「维护规范」**；任务完成后未同步对应架构文档视为未完成。

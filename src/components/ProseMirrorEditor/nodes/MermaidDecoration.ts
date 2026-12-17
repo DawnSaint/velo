@@ -422,6 +422,7 @@ function resolveMermaidContentPos(
 function makeToggleBtn(getPos: () => number | undefined, isEditing: boolean): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
+  btn.tabIndex = -1
   btn.className = 'velo-icon-btn mermaid-btn mermaid-btn-toggle'
   // 折叠态(SVG 显示 / pre 隐藏)→ chevron-up(向上,点击展开 code block)
   // 展开态(pre 显示)→ chevron-down(向下,点击收起 code block)
@@ -466,6 +467,7 @@ function openMermaidPreview(svgArea: HTMLElement): boolean {
 function makeZoomBtn(svgArea: HTMLElement): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
+  btn.tabIndex = -1
   btn.className = 'velo-icon-btn mermaid-btn mermaid-btn-zoom'
   btn.title = t('editor.mermaid.zoomPreview')
   btn.setAttribute('aria-label', t('editor.mermaid.zoomPreview'))
@@ -487,6 +489,7 @@ function makeZoomBtn(svgArea: HTMLElement): HTMLElement {
 function makeCopyBtn(svgArea: HTMLElement): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
+  btn.tabIndex = -1
   btn.className = 'velo-icon-btn mermaid-btn mermaid-btn-copy'
   btn.title = t('editor.mermaid.copyAsImage')
   btn.setAttribute('aria-label', t('editor.mermaid.copyAsImage'))
@@ -618,6 +621,7 @@ function getSvgDimensions(svg: SVGElement): { width: number; height: number } {
 function makeDeleteBtn(getPos: () => number | undefined): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
+  btn.tabIndex = -1
   btn.className = 'velo-icon-btn velo-icon-btn--danger mermaid-btn mermaid-btn-delete'
   btn.title = t('editor.mermaid.deleteBlock')
   btn.setAttribute('aria-label', t('editor.mermaid.deleteBlock'))

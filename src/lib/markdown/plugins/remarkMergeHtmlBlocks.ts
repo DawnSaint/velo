@@ -12,9 +12,10 @@
  * DOMPurify 并包在各自的 `.velo-html-block` 容器里，首个块里的 `<div>` 会被提前
  * 自动闭合，后续 `<p>` 脱离居中容器、孤立 `</div>` 被丢弃。
  *
- * 本插件只在**全部中间节点都是 `html`（或 preserveEmptyLine 注入的 `<br />` 占位）
- * 且后续块把未闭合标签栈归零**时合并，保留首尾 position 供原文切片基线复用。
- * 若中间夹带 Markdown 块（如 `<details><summary>...</summary>\n\n- list\n</details>`）
+ * 本插件只在**全部中间节点都是 `html`（含 preserveEmptyLine 注入的 `<br />` 占位）
+ * 或仅含纯文本 / 行内 HTML 标签的 `paragraph`，且后续块把未闭合标签栈归零**时合并，
+ * 保留首尾 position 供原文切片基线复用。
+ * 若中间夹带 Markdown 块（如列表、代码块）或带 Markdown 语法的行内节点（粗体、链接等），
  * 或标签从未闭合，则保持原样不动。
  */
 
@@ -22,6 +23,7 @@ interface MdastNode {
   type: string
   value?: string
   children?: MdastNode[]
+  _escapes?: number[]
   position?: {
     start?: { line: number; column: number; offset?: number }
     end?: { line: number; column: number; offset?: number }
@@ -55,21 +57,67 @@ function isBlankPlaceholder(node: MdastNode): boolean {
   return node.type === 'html' && node.value === '<br />'
 }
 
-function joinHtmlSlice(nodes: MdastNode[]): string {
+/**
+ * 提取只含纯文本与行内 HTML 标签的 paragraph 原文。
+ * 若包含任意 Markdown 行内语法（粗体 / 链接 / 行内代码 / 反斜杠转义等）、
+ * 解码后的 `<tag` 字符实体，或 `[TOC]` 占位，则返回 null 拒绝合并。
+ */
+function extractPlainHtmlParagraph(node: MdastNode): string | null {
+  if (node.type !== 'paragraph' || !Array.isArray(node.children) || node.children.length === 0) {
+    return null
+  }
+  let out = ''
+  for (const child of node.children) {
+    if (child.type === 'text') {
+      if (Array.isArray(child._escapes) && child._escapes.length > 0) return null
+      const val = child.value ?? ''
+      if (/<[a-zA-Z/!?]/.test(val)) return null
+      out += val
+    }
+    else if (child.type === 'html') {
+      out += child.value ?? ''
+    }
+    else {
+      return null
+    }
+  }
+  if (out.trim() === '[TOC]') return null
+  return out
+}
+
+function joinHtmlSlice(
+  nodes: MdastNode[],
+  startIndex: number,
+  extractedValues: Map<number, string>,
+): string {
   let out = ''
   let pendingBlankLines = 0
-  for (const n of nodes) {
+  let prevEndLine: number | undefined
+  for (let k = 0; k < nodes.length; k++) {
+    const n = nodes[k]
     if (isBlankPlaceholder(n)) {
       pendingBlankLines++
       continue
     }
-    const val = n.value ?? ''
+    const val = n.type === 'paragraph'
+      ? (extractedValues.get(startIndex + k) ?? '')
+      : (n.value ?? '')
+    const curStartLine = n.position?.start?.line
     if (!out) {
       out = val
+    }
+    else if (
+      pendingBlankLines === 0
+      && prevEndLine != null
+      && curStartLine != null
+      && curStartLine - prevEndLine === 1
+    ) {
+      out += '\n' + val
     }
     else {
       out += '\n\n' + '\n'.repeat(pendingBlankLines) + val
     }
+    prevEndLine = n.position?.end?.line
     pendingBlankLines = 0
   }
   return out
@@ -96,15 +144,30 @@ function mergeChildren(children: MdastNode[]): void {
     }
 
     let matchEnd = -1
+    const extractedValues = new Map<number, string>()
     for (let j = i + 1; j < children.length; j++) {
       const next = children[j]
-      if (next.type !== 'html') break
-      if (isBlankPlaceholder(next)) continue
-      if (next.value) updateTagStack(next.value, stack)
-      if (stack.length === 0) {
-        matchEnd = j
-        break
+      if (next.type === 'html') {
+        if (isBlankPlaceholder(next)) continue
+        if (next.value) updateTagStack(next.value, stack)
+        if (stack.length === 0) {
+          matchEnd = j
+          break
+        }
+        continue
       }
+      if (next.type === 'paragraph') {
+        const plain = extractPlainHtmlParagraph(next)
+        if (plain == null) break
+        extractedValues.set(j, plain)
+        updateTagStack(plain, stack)
+        if (stack.length === 0) {
+          matchEnd = j
+          break
+        }
+        continue
+      }
+      break
     }
 
     if (matchEnd > i) {
@@ -113,7 +176,7 @@ function mergeChildren(children: MdastNode[]): void {
       const lastPos = slice[slice.length - 1].position?.end
       const merged: MdastNode = {
         type: 'html',
-        value: joinHtmlSlice(slice),
+        value: joinHtmlSlice(slice, i, extractedValues),
       }
       if (firstPos && lastPos) {
         merged.position = { start: firstPos, end: lastPos }

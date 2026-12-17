@@ -169,6 +169,7 @@ function makeHeaderDom(
   if (!hideFoldBtn) {
     const foldBtn = document.createElement('button')
     foldBtn.type = 'button'
+    foldBtn.tabIndex = -1
     foldBtn.className = 'velo-icon-btn velo-code-fold-btn'
     foldBtn.title = isFolded ? t('editor.code.expand') : t('editor.code.fold')
     foldBtn.contentEditable = 'false'
@@ -435,6 +436,7 @@ function makeHeaderDom(
   // click stopPropagation(防 index.vue onCardClick 抣焦点)。
   const wrapBtn = document.createElement('button')
   wrapBtn.type = 'button'
+  wrapBtn.tabIndex = -1
   wrapBtn.className = 'velo-icon-btn velo-code-wrap-btn'
   wrapBtn.title = isWrapped ? t('editor.code.unwrap') : t('editor.code.wrap')
   wrapBtn.contentEditable = 'false'
@@ -454,6 +456,7 @@ function makeHeaderDom(
   // 与 wrap 按钮同范式:active 态高亮(主色 + 全不透明)。
   const lineBtn = document.createElement('button')
   lineBtn.type = 'button'
+  lineBtn.tabIndex = -1
   lineBtn.className = 'velo-icon-btn velo-code-line-btn'
   lineBtn.title = hasLineNumbers ? t('editor.code.hideLineNumbers') : t('editor.code.showLineNumbers')
   lineBtn.contentEditable = 'false'
@@ -472,6 +475,7 @@ function makeHeaderDom(
   // 复制按钮 —— widget 内部直接 await,避免跨组件 async 时序问题
   const copyBtn = document.createElement('button')
   copyBtn.type = 'button'
+  copyBtn.tabIndex = -1
   copyBtn.className = 'velo-icon-btn'
   copyBtn.setAttribute('data-testid', 'code-copy-btn')
   copyBtn.title = t('editor.code.copy')

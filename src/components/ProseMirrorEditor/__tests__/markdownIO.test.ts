@@ -280,12 +280,56 @@ describe('markdownIO - HTML 节点直接行为', () => {
     expect(doc.firstChild?.attrs.value).toBe(md)
   })
 
-  it('含 Markdown 块的 <details> 不强行合并，保留内部列表节点', () => {
-    const md = '<details>\n<summary>提示</summary>\n\n- 第一项\n- 第二项\n</details>'
+  it('跨空行含纯文本与行内 HTML 的 <details> 合并为单个 html_block 并保 round-trip', () => {
+    const md = [
+      '<details>',
+      '<summary>点击展开</summary>',
+      '',
+      '带标题的缩写：<abbr title="Cascading Style Sheets">CSS</abbr>',
+      '',
+      '</details>',
+    ].join('\n')
+    const { doc, baseline } = fromMarkdownWithBaseline(md, schema)
+    expect(doc.childCount).toBe(1)
+    expect(doc.firstChild?.type.name).toBe('html_block')
+    expect(doc.firstChild?.attrs.value).toBe(md)
+    expect(toMarkdown(doc).trimEnd()).toBe(md)
+    expect(baseline).not.toBeNull()
+    expect(baseline!.realBlocks).toHaveLength(1)
+    expect(baseline!.realBlocks[0].raw).toBe(md)
+  })
+
+  it('<details> 内段落紧接 </details>（无尾空行）时保留单换行', () => {
+    const md = [
+      '<details>',
+      '<summary>点击展开</summary>',
+      '',
+      '带标题的缩写：<abbr title="Cascading Style Sheets">CSS</abbr>',
+      '</details>',
+    ].join('\n')
     const doc = fromMarkdown(md, schema)
+    expect(doc.childCount).toBe(1)
+    expect(doc.firstChild?.type.name).toBe('html_block')
+    expect(doc.firstChild?.attrs.value).toBe(md)
+    expect(toMarkdown(doc).trimEnd()).toBe(md)
+  })
+
+  it('含 Markdown 块或行内语法的 <details> 不强行合并，保留内部节点', () => {
+    const mdList = '<details>\n<summary>提示</summary>\n\n- 第一项\n- 第二项\n</details>'
+    const docList = fromMarkdown(mdList, schema)
     const types: string[] = []
-    doc.forEach(n => types.push(n.type.name))
+    docList.forEach(n => types.push(n.type.name))
     expect(types).toContain('bullet_list')
+
+    const mdBold = '<details>\n<summary>提示</summary>\n\n这里有 **加粗**。\n\n</details>'
+    const docBold = fromMarkdown(mdBold, schema)
+    expect(docBold.childCount).toBe(3)
+    expect(docBold.child(1).type.name).toBe('paragraph')
+
+    const mdEntity = '<details>\n<summary>提示</summary>\n\n&lt;div&gt;\n\n</details>'
+    const docEntity = fromMarkdown(mdEntity, schema)
+    expect(docEntity.childCount).toBe(3)
+    expect(docEntity.child(1).type.name).toBe('paragraph')
   })
 
   it('未闭合的 HTML 块不吞并后续独立 HTML 块', () => {

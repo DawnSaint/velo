@@ -92,6 +92,7 @@ function createHtmlBlockView(
   // stopPropagation + preventDefault:不让 PM 抢 selection / 不让按钮抢焦点。
   const toggleBtn = document.createElement('button')
   toggleBtn.type = 'button'
+  toggleBtn.tabIndex = -1
   toggleBtn.className = 'velo-icon-btn velo-icon-btn--hidden html-source-toggle-btn'
   toggleBtn.title = t('editor.html.editSource')
   toggleBtn.innerHTML = codeXmlSvg(12)

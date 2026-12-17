@@ -49,9 +49,9 @@ describe('editor store 默认值', () => {
     expect(store.monoFont).toBe(defaults.mono)
   })
 
-  it('Linux 平台默认使用内嵌字体并过滤 Windows 专属中文字体', () => {
+  it('Linux 平台默认使用系统西文字体与内嵌中文/等宽字体，并过滤 Windows 专属中文字体', () => {
     expect(getDefaultFontKeys('linux')).toEqual({
-      latin: 'googlesans',
+      latin: 'ubuntu',
       cjk: 'sourcehans',
       mono: 'jetbrains',
     })

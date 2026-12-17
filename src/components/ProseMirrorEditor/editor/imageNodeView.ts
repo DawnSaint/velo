@@ -117,6 +117,7 @@ export function createImageNodeView(opts: ImageViewOptions) {
     // 常驻悬浮按钮:CSS 按 .selected 显隐。code-xml 图标,尺寸同代码块复制按钮。
     const editBtn = document.createElement('button')
     editBtn.type = 'button'
+    editBtn.tabIndex = -1
     editBtn.className = 'velo-icon-btn velo-icon-btn--hidden velo-icon-btn--on-media image-edit-btn'
     editBtn.title = t('editor.image.editSource')
     editBtn.innerHTML = codeXmlSvg(12)
@@ -142,6 +143,7 @@ export function createImageNodeView(opts: ImageViewOptions) {
     // 放大预览按钮:hover 图片或选中态显现;复用全局 ImagePreviewLightbox。
     const previewBtn = document.createElement('button')
     previewBtn.type = 'button'
+    previewBtn.tabIndex = -1
     previewBtn.className = 'velo-icon-btn velo-icon-btn--hidden velo-icon-btn--on-media image-preview-btn'
     previewBtn.title = t('editor.image.zoomPreview')
     previewBtn.setAttribute('aria-label', t('editor.image.zoomPreview'))

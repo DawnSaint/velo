@@ -15,7 +15,7 @@ const primaryRef = ref<HTMLButtonElement | null>(null)
 
 const primaryClass = computed(() => request.value?.kind === 'danger'
   ? 'bg-red-500 text-white hover:bg-red-600 focus-visible:ring-red-400 dark:hover:bg-red-400 dark:focus-visible:ring-red-300'
-  : 'bg-[var(--chrome-accent-blue)] text-white hover:brightness-110 focus-visible:ring-[var(--chrome-accent-blue)]')
+  : 'bg-[var(--chrome-accent-blue)] text-white hover:brightness-110 focus-visible:ring-[var(--md-primary-color)]')
 
 function onKeydown(e: KeyboardEvent) {
   if (!request.value) return
@@ -87,7 +87,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown, true))
             <button
               ref="primaryRef"
               type="button"
-              class="rounded-lg px-4 text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2"
+              class="rounded-lg px-4 text-base font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface-3)]"
               :class="primaryClass"
               @click="confirmStore.confirm()"
             >{{ request.confirmText }}</button>

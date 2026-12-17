@@ -103,6 +103,7 @@ function makeTocWidget(
   if (view && getPos) {
     const deleteBtn = document.createElement('button')
     deleteBtn.type = 'button'
+    deleteBtn.tabIndex = -1
     deleteBtn.className = 'velo-icon-btn velo-icon-btn--danger velo-icon-btn--hidden velo-toc-delete-btn'
     deleteBtn.title = t('editor.toc.delete')
     deleteBtn.contentEditable = 'false'
