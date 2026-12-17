@@ -117,6 +117,7 @@ describe('document store', () => {
 
     it('dirty 状态切换时才触发 setTitle(clean→dirty 一次)', async () => {
       const store = useDocumentStore()
+      store.saveMode = 'manual'
       store.init('hello')           // title 落地一次
       const callsBeforeEdit = setTitleMock.mock.calls.length
 
@@ -136,6 +137,7 @@ describe('document store', () => {
 
     it('save 成功后 dirty 回到 false → 再触发一次 setTitle(• 消失)', async () => {
       const store = await setupOpenedFile('hello', '/p.md')
+      store.saveMode = 'manual'
       store.setContent('hello!')    // dirty=true
       const callsBeforeSave = setTitleMock.mock.calls.length
 
@@ -1672,6 +1674,7 @@ describe('C0 + C0b + C3: pendingPmDoc + 大文档跳过 canonical + 延迟 fromM
 
     it('未保存修改切换文件时弹确认：取消保留原文档，确认后替换为新文档', async () => {
       const store = await setupOpenedFile('# Doc A', '/a.md')
+      store.saveMode = 'manual'
       store.setContent('# Doc A edited')
       expect(store.dirty).toBe(true)
 

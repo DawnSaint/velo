@@ -379,6 +379,7 @@ export interface Tokens {
   tocBorder: string
   tocBg: string
   tableBorder: string
+  tableHeaderBg: string
   highlight: string
   inlineBg: string
   kbdBg: string
@@ -397,9 +398,9 @@ export interface Tokens {
 /** 对齐 _editor-typography.scss / _editor-code.scss / _editor-alerts.scss 的导出侧取值 */
 const LIGHT: Tokens = {
   ink: '#333333', muted: '#666666', link: '#576b95',
-  codeBg: '#f6f6f6', codeInk: '#24292e', quoteBorder: '#cccccc',
+  codeBg: '#fafbfc', codeInk: '#24292e', quoteBorder: '#cccccc',
   hr: '#dddddd', h2Border: '#eeeeee', tocBorder: '#0F4C81',
-  tocBg: '#fcfcfc', tableBorder: '#dddddd', highlight: '#fff3a3',
+  tocBg: '#fcfcfc', tableBorder: '#dddddd', tableHeaderBg: '#f7f8fa', highlight: '#fff3a3',
   inlineBg: '#f0f0f0', kbdBg: '#f6f8fa', kbdBorder: '#d0d7de', kbdInk: '#24292f',
   pageBg: '#ffffff',
   footnoteInk: '#848484', primary: '#1F71D9',
@@ -409,7 +410,7 @@ const DARK: Tokens = {
   ink: '#d4d4d4', muted: '#9a9a9a', link: '#8ab4f8',
   codeBg: '#252526', codeInk: '#d4d4d4', quoteBorder: '#555555',
   hr: '#444444', h2Border: '#3a3a3a', tocBorder: '#4a90d9',
-  tocBg: '#1f1f1f', tableBorder: '#444444', highlight: '#6b5a15',
+  tocBg: '#1f1f1f', tableBorder: '#444444', tableHeaderBg: '#151820', highlight: '#6b5a15',
   inlineBg: '#333333', kbdBg: '#21262d', kbdBorder: '#444c56', kbdInk: '#c9d1d9',
   pageBg: '#1e1e1e',
   footnoteInk: '#959595', primary: '#6aa3e0',

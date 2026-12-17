@@ -91,6 +91,10 @@ export interface ExportOptions {
   lineHeight?: number
   /** 可选正文最大宽度覆盖（px，默认走 CSS 880px，图片导出调宽时使用）。 */
   maxWidth?: number
+  /** 可选水平内边距覆盖（px，图片导出调节左右留白时使用）。 */
+  paddingX?: number
+  /** 可选垂直内边距覆盖（px，图片导出调节上下留白时使用）。 */
+  paddingY?: number
   /** 代码块是否自动换行以隐藏横向滚动条（图片导出 / 预览开启，避免静态图截断代码）。 */
   wrapCodeBlocks?: boolean
   /** 当前文件路径,用于解析相对图片路径;untitled 时为 null。 */
@@ -245,6 +249,8 @@ export async function buildExportHtml(opts: ExportOptions): Promise<ExportResult
   --md-font-size: ${escapeHtml(fontSize)};
   ${opts.lineHeight !== undefined ? `--md-line-height: ${opts.lineHeight};` : ''}
   ${opts.maxWidth !== undefined ? `--md-max-width: ${opts.maxWidth}px;` : ''}
+  ${opts.paddingX !== undefined ? `--md-padding-x: ${opts.paddingX}px;` : ''}
+  ${opts.paddingY !== undefined ? `--md-padding-y: ${opts.paddingY}px;` : ''}
   ${applyThemeColorToContent ? `--md-doc-primary-color: ${escapeHtml(primaryColor)};` : ''}
 }
 ${editorCss}

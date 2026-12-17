@@ -1526,9 +1526,7 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
           else allLines.push({ pieces: [], w: 0, fragH: 0 })
         }
         if (!allLines.length) allLines.push({ pieces: [], w: 0, fragH: 0 })
-        const boxH = padTop + allLines.length * lh + padBottom
-        // 短代码块整块保持在同一页；超页代码块按页切片，每页各自画底色且严守下页边距。
-        if (boxH <= p.contentH()) p.ensure(boxH)
+        // 只要当前页能放下至少一行代码，就从当前页起排并按页切片，避免整块推到下一页留下大片空白。
         let idx = 0
         while (idx < allLines.length) {
           const slicePadTop = idx === 0 ? padTop : padTop * 0.5
@@ -1591,7 +1589,7 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
           const rowH = Math.max(...cellLines.map(ls => Math.max(1, ls.length) * lineH * 0.92)) + cellPadY * 2
           p.ensure(rowH)
           const top = p.y
-          if (ri === 0) p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: rowH, fill: t.codeBg })
+          if (ri === 0) p.cur.ops.push({ op: 'rect', x: x0, y: top, w: contentW, h: rowH, fill: t.tableHeaderBg })
           p.rule(top, x0, x0 + contentW, t.tableBorder, 0.5)
           let cx = x0
           for (let ci = 0; ci < cols; ci++) {

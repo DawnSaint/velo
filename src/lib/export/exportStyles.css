@@ -55,7 +55,7 @@ html, body {
 .velo-editor {
   max-width: var(--md-max-width, 880px);
   margin: 0 auto;
-  padding: 2em 1.5em 4em;
+  padding: var(--md-padding-y, 2em) var(--md-padding-x, 1.5em) var(--md-padding-y, 4em);
 }
 
 /* 任务列表项:导出 walker 给 task <li> 挂 class="velo-task-item",去默认 disc */

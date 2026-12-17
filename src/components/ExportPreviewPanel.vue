@@ -48,10 +48,12 @@ const engine = ref<Engine | null>(null)
 const build = ref<PdfBuild | null>(null)
 const doc = ref<PdfDocument | null>(null)
 const pagesRef = ref<HTMLElement | null>(null)
+const pdfLoading = ref(false)
 const pdfExporting = ref(false)
 const buildMs = ref(0)
 const layoutMs = ref(0)
 const renderMs = ref(0)
+let pdfBuildSeq = 0
 /** 构建 / 重排 / 绘制耗时仅 dev 环境展示 */
 const isDev = import.meta.env.DEV
 
@@ -59,6 +61,7 @@ const isDev = import.meta.env.DEV
 const webPreviewHtml = ref('')
 const webPreviewHeight = ref(600)
 const webPreviewLoading = ref(false)
+const webPreviewReady = ref(false)
 const webIframeRef = ref<HTMLIFrameElement | null>(null)
 let webPreviewSeq = 0
 
@@ -99,20 +102,28 @@ const htmlOpts = reactive({
 const imageOpts = reactive<{
   format: ImageExportFormat
   width: number
+  paddingX: number
+  paddingY: number
   fontSize: number
   lineHeight: number
   colorScheme: ImageColorScheme
 }>({
   format: 'png',
   width: 880,
+  paddingX: 40,
+  paddingY: 40,
   fontSize: defaultEditorFontSizePx(),
   lineHeight: 1.75,
   colorScheme: 'auto',
 })
 
-const DEFAULT_WEB_PREVIEW_WIDTH = 880
+const DEFAULT_WEB_PREVIEW_WIDTH = 760
+const WEB_SKELETON_HEIGHT = 680
 const IMAGE_WIDTH_MIN = 480
 const IMAGE_WIDTH_MAX = 1200
+const IMAGE_PADDING_MIN = 16
+const IMAGE_PADDING_MAX = 96
+const DEFAULT_IMAGE_PADDING = 40
 
 const webPreviewWidth = computed(() => (activeType.value === 'image' ? imageOpts.width : DEFAULT_WEB_PREVIEW_WIDTH))
 const webPreviewDark = computed(() => {
@@ -162,14 +173,33 @@ const PAGE_GAP = 24
 const REDRAW_DEBOUNCE_MS = 120
 
 const zoom = ref(DEFAULT_ZOOM)
+/** 用户手动缩放后保持其倍率；切换格式或重新打开时恢复按视口自适应。 */
+const userZoomed = ref(false)
 /** PDF 专用：当前 pagesRef 已按此倍率渲染；交互期靠 CSS scale 跟随，停顿后重绘回矢量锐利。 */
 const renderedScale = ref(DEFAULT_ZOOM)
 const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
-const hasPreviewContent = computed(() => (isPdf.value ? Boolean(doc.value) : Boolean(webPreviewHtml.value)))
+const showPdfSkeleton = computed(() => isPdf.value && pdfLoading.value)
+const showWebSkeleton = computed(() => (
+  !isPdf.value && !webPreviewReady.value && (webPreviewLoading.value || Boolean(webPreviewHtml.value))
+))
+
+const hasPreviewContent = computed(() => (
+  isPdf.value
+    ? Boolean(doc.value) && !pdfLoading.value
+    : Boolean(webPreviewHtml.value) && webPreviewReady.value
+))
+
+const pdfPaperSpec = computed(() => PDF_PAPER_SIZES[pdfOpts.paperSize ?? 'a4'])
 
 const stageSizerStyle = computed(() => {
   if (isPdf.value) {
+    if (showPdfSkeleton.value) {
+      return {
+        width: `${pdfPaperSpec.value.width * zoom.value}px`,
+        height: `${pdfPaperSpec.value.height * zoom.value}px`,
+      }
+    }
     const d = doc.value
     if (!d || d.pages.length === 0) return {}
     const n = d.pages.length
@@ -178,11 +208,26 @@ const stageSizerStyle = computed(() => {
       height: `${(n * d.pageHeight + Math.max(0, n - 1) * PAGE_GAP) * zoom.value}px`,
     }
   }
+  const h = showWebSkeleton.value ? WEB_SKELETON_HEIGHT : webPreviewHeight.value
   return {
     width: `${webPreviewWidth.value * zoom.value}px`,
-    height: `${webPreviewHeight.value * zoom.value}px`,
+    height: `${h * zoom.value}px`,
   }
 })
+
+const pdfSkeletonStyle = computed(() => ({
+  width: `${pdfPaperSpec.value.width}px`,
+  height: `${pdfPaperSpec.value.height}px`,
+  transform: Math.abs(zoom.value - 1) > 0.0005 ? `scale(${zoom.value})` : undefined,
+  transformOrigin: '0 0',
+}))
+
+const webSkeletonStyle = computed(() => ({
+  width: `${webPreviewWidth.value}px`,
+  height: `${WEB_SKELETON_HEIGHT}px`,
+  transform: Math.abs(zoom.value - 1) > 0.0005 ? `scale(${zoom.value})` : undefined,
+  transformOrigin: '0 0',
+}))
 
 const pagesStyle = computed(() => {
   const ratio = zoom.value / renderedScale.value
@@ -218,7 +263,8 @@ const exportButtonLabel = computed(() => {
     case 'pdf': return t('export.pdfPreview.exportPdf')
     case 'docx': return t('export.preview.exportDocx')
     case 'html': return t('export.preview.exportHtml')
-    case 'image': return t('export.preview.exportImage')
+    case 'image':
+    default: return t('export.preview.exportImage')
   }
 })
 
@@ -327,6 +373,20 @@ const imageWidthSlider = reactive(useSlider(
   IMAGE_WIDTH_MAX,
   20,
 ))
+const imagePaddingXSlider = reactive(useSlider(
+  () => imageOpts.paddingX,
+  v => { imageOpts.paddingX = v },
+  IMAGE_PADDING_MIN,
+  IMAGE_PADDING_MAX,
+  4,
+))
+const imagePaddingYSlider = reactive(useSlider(
+  () => imageOpts.paddingY,
+  v => { imageOpts.paddingY = v },
+  IMAGE_PADDING_MIN,
+  IMAGE_PADDING_MAX,
+  4,
+))
 
 // ---- 缩放逻辑（所有格式共用） ----
 let raf = 0
@@ -389,15 +449,35 @@ function setZoom(target: number, clientX?: number, clientY?: number) {
   })
 }
 
+function computeFitZoom(): number {
+  const canvas = canvasRef.value
+  const contentWidth = isPdf.value ? (doc.value?.pageWidth ?? pdfPaperSpec.value.width) : webPreviewWidth.value
+  if (!canvas || !contentWidth) return DEFAULT_ZOOM
+  const cs = getComputedStyle(canvas)
+  const innerW = canvas.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
+  if (innerW <= 0 || innerW >= contentWidth) return DEFAULT_ZOOM
+  const fitted = Math.floor((innerW / contentWidth) * 100) / 100
+  return Math.min(DEFAULT_ZOOM, Math.max(MIN_ZOOM, fitted))
+}
+
+function applyFitZoom() {
+  const fit = computeFitZoom()
+  zoom.value = fit
+  if (isPdf.value) renderedScale.value = fit
+}
+
 function zoomIn() {
+  userZoomed.value = true
   setZoom((Math.floor(zoom.value * 10 + 1e-6) + 1) / 10)
 }
 
 function zoomOut() {
+  userZoomed.value = true
   setZoom((Math.ceil(zoom.value * 10 - 1e-6) - 1) / 10)
 }
 
 function resetZoom() {
+  userZoomed.value = true
   setZoom(DEFAULT_ZOOM)
 }
 
@@ -406,6 +486,7 @@ function onWheel(e: WheelEvent) {
   e.preventDefault()
   e.stopPropagation()
   if (!hasPreviewContent.value) return
+  userZoomed.value = true
   let dy = e.deltaY
   if (e.deltaMode === 1) dy *= 16
   else if (e.deltaMode === 2) dy *= 320
@@ -427,19 +508,26 @@ async function drawPdf() {
 }
 
 async function rebuildPdf() {
-  const mod = engine.value
-  if (!mod || !open.value || !isPdf.value) return
+  if (!open.value || !isPdf.value) return
+  const seq = ++pdfBuildSeq
+  pdfLoading.value = true
   errorText.value = ''
   try {
+    const mod = await ensurePdfEngine()
+    if (seq !== pdfBuildSeq || !open.value || !isPdf.value) return
     const b = await mod.buildPdf(pdfSource(), pdfOpts)
+    if (seq !== pdfBuildSeq || !open.value || !isPdf.value) return
     build.value = b
     doc.value = b.doc
     buildMs.value = b.buildMs
     layoutMs.value = b.layoutMs
     await drawPdf()
   } catch (e) {
+    if (seq !== pdfBuildSeq) return
     errorText.value = formatError(e)
     console.error('PDF 预览构建失败', e)
+  } finally {
+    if (seq === pdfBuildSeq) pdfLoading.value = false
   }
 }
 
@@ -493,6 +581,8 @@ async function rebuildWebPreview() {
       fontSize,
       lineHeight,
       maxWidth: type === 'image' ? imageOpts.width : undefined,
+      paddingX: type === 'image' ? imageOpts.paddingX : undefined,
+      paddingY: type === 'image' ? imageOpts.paddingY : undefined,
       wrapCodeBlocks: type === 'image',
       currentFilePath: documentStore.currentFilePath,
       lang: currentLocale.value,
@@ -540,6 +630,7 @@ function onWebIframeLoad() {
     if (h > 0) webPreviewHeight.value = h
   }
   update()
+  webPreviewReady.value = true
   void idoc.fonts?.ready.then(update).catch(() => {})
   for (const img of Array.from(idoc.images)) {
     if (!img.complete) {
@@ -561,7 +652,6 @@ function scheduleWebRebuild(delay = 60) {
 async function refreshActivePreview() {
   if (!open.value) return
   if (isPdf.value) {
-    await ensurePdfEngine()
     await rebuildPdf()
   } else {
     await rebuildWebPreview()
@@ -604,21 +694,50 @@ watch(() => [editorStore.fontFamily, editorStore.fontMono, editorStore.darkMode,
 watch(activeType, async () => {
   if (!open.value) return
   errorText.value = ''
+  userZoomed.value = false
   if (canvasRef.value) {
     canvasRef.value.scrollTop = 0
     canvasRef.value.scrollLeft = 0
   }
+  if (!isPdf.value) {
+    webPreviewHtml.value = ''
+    webPreviewReady.value = false
+  }
+  applyFitZoom()
   await refreshActivePreview()
+})
+
+watch(() => imageOpts.width, () => {
+  if (!open.value || activeType.value !== 'image' || userZoomed.value) return
+  zoom.value = computeFitZoom()
+})
+
+watch(() => pdfOpts.paperSize, () => {
+  if (!open.value || !isPdf.value || userZoomed.value) return
+  zoom.value = computeFitZoom()
+  scheduleZoomRedraw()
 })
 
 watch(open, async (v) => {
   if (!v) {
+    pdfBuildSeq++
+    webPreviewSeq++
+    pdfLoading.value = false
+    webPreviewLoading.value = false
+    if (contentTimer) { clearTimeout(contentTimer); contentTimer = null }
     if (zoomRedrawTimer) { clearTimeout(zoomRedrawTimer); zoomRedrawTimer = null }
     if (webRebuildTimer) { clearTimeout(webRebuildTimer); webRebuildTimer = null }
     return
   }
+  userZoomed.value = false
   zoom.value = DEFAULT_ZOOM
   renderedScale.value = DEFAULT_ZOOM
+  doc.value = null
+  build.value = null
+  webPreviewHtml.value = ''
+  webPreviewReady.value = false
+  await nextTick()
+  applyFitZoom()
   await refreshActivePreview()
 })
 
@@ -643,9 +762,21 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-onMounted(() => document.addEventListener('keydown', onKeydown, true))
+function onWindowResize() {
+  if (!open.value || userZoomed.value) return
+  const fit = computeFitZoom()
+  if (Math.abs(fit - zoom.value) < 0.005) return
+  zoom.value = fit
+  scheduleZoomRedraw()
+}
+
+onMounted(() => {
+  document.addEventListener('keydown', onKeydown, true)
+  window.addEventListener('resize', onWindowResize)
+})
 onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown, true)
+  window.removeEventListener('resize', onWindowResize)
   if (contentTimer) clearTimeout(contentTimer)
   if (zoomRedrawTimer) clearTimeout(zoomRedrawTimer)
   if (webRebuildTimer) clearTimeout(webRebuildTimer)
@@ -668,6 +799,8 @@ function resetCurrentOpts() {
   } else if (activeType.value === 'image') {
     imageOpts.format = 'png'
     imageOpts.width = 880
+    imageOpts.paddingX = DEFAULT_IMAGE_PADDING
+    imageOpts.paddingY = DEFAULT_IMAGE_PADDING
     imageOpts.fontSize = defaultEditorFontSizePx()
     imageOpts.lineHeight = 1.75
     imageOpts.colorScheme = 'auto'
@@ -690,6 +823,8 @@ async function doExport() {
           lineHeight: imageOpts.lineHeight,
           imageFormat: imageOpts.format,
           imageWidth: imageOpts.width,
+          imagePaddingX: imageOpts.paddingX,
+          imagePaddingY: imageOpts.paddingY,
           imageColorScheme: imageOpts.colorScheme,
         }
   const ok = await exportStore.exportDocument(
@@ -739,7 +874,7 @@ async function doExportPdf() {
         @wheel="onWheel"
       >
         <div
-          class="flex h-[94%] w-[min(1440px,96vw)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-3)] shadow-[var(--shadow-popover)]"
+          class="flex h-[94%] w-[min(1120px,92vw)] flex-col overflow-hidden rounded-2xl border border-[var(--surface-border)] bg-[var(--surface-3)] shadow-[var(--shadow-popover)]"
           role="dialog"
           aria-modal="true"
           :aria-label="t('export.preview.dialogAria')"
@@ -748,13 +883,23 @@ async function doExportPdf() {
           <div class="flex h-14 shrink-0 items-center gap-3 border-b border-[var(--surface-border)] px-5">
             <span class="shrink-0 whitespace-nowrap text-base font-semibold text-[var(--chrome-text-active)]">{{ t('export.preview.title') }}</span>
             <span
-              v-if="isPdf"
+              v-if="showPdfSkeleton"
+              class="h-5 w-12 shrink-0 animate-pulse rounded-md bg-[var(--surface-hover)]"
+              aria-hidden="true"
+            />
+            <span
+              v-else-if="isPdf && doc"
               class="shrink-0 whitespace-nowrap rounded-md bg-[var(--surface-hover)] px-2 py-0.5 text-xs text-[var(--chrome-text-secondary)]"
             >
               {{ t('export.pdfPreview.pageCount', { count: pageCount }) }}
             </span>
             <span
-              v-else-if="activeType === 'image' && webPreviewHtml"
+              v-else-if="activeType === 'image' && showWebSkeleton"
+              class="h-5 w-20 shrink-0 animate-pulse rounded-md bg-[var(--surface-hover)]"
+              aria-hidden="true"
+            />
+            <span
+              v-else-if="activeType === 'image' && webPreviewHtml && webPreviewReady"
               class="shrink-0 whitespace-nowrap rounded-md bg-[var(--surface-hover)] px-2 py-0.5 text-xs tabular-nums text-[var(--chrome-text-secondary)]"
             >
               {{ webPreviewWidth }} × {{ webPreviewHeight }} px
@@ -870,7 +1015,7 @@ async function doExportPdf() {
                   />
                 </div>
 
-                <div class="mb-5 space-y-3.5">
+                <div class="mb-3 space-y-3">
                   <div>
                     <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
                       <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.marginH') }}</span>
@@ -929,7 +1074,7 @@ async function doExportPdf() {
                   </div>
                 </div>
 
-                <div class="mb-5 space-y-3.5">
+                <div class="mb-3 space-y-3">
                   <div>
                     <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
                       <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.fontSize') }}</span>
@@ -1021,38 +1166,96 @@ async function doExportPdf() {
                   />
                 </div>
 
-                <!-- 图片宽度 -->
-                <div v-if="activeType === 'image'" class="mb-5">
-                  <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
-                    <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.preview.imageWidth') }}</span>
-                    <span class="shrink-0 tabular-nums text-[var(--chrome-text-primary)]">{{ imageWidthSlider.active }} px</span>
+                <!-- 图片宽度 + 水平/垂直边距 -->
+                <div v-if="activeType === 'image'" class="mb-3 space-y-3">
+                  <div>
+                    <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                      <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.preview.imageWidth') }}</span>
+                      <span class="shrink-0 tabular-nums text-[var(--chrome-text-primary)]">{{ imageWidthSlider.active }} px</span>
+                    </div>
+                    <div
+                      :ref="imageWidthSlider.attach"
+                      class="velo-slider-track relative h-6 w-full touch-none select-none"
+                      :class="{ 'is-dragging': imageWidthSlider.draggingRatio !== null }"
+                      role="slider"
+                      :aria-label="t('export.preview.imageWidth')"
+                      :aria-valuenow="imageWidthSlider.active"
+                      :aria-valuemin="IMAGE_WIDTH_MIN"
+                      :aria-valuemax="IMAGE_WIDTH_MAX"
+                      :aria-valuetext="t('export.preview.imageWidthValueText', { width: imageWidthSlider.active })"
+                      tabindex="0"
+                      @pointerdown="imageWidthSlider.onDown"
+                      @pointermove="imageWidthSlider.onMove"
+                      @pointerup="imageWidthSlider.onUp"
+                      @pointercancel="imageWidthSlider.onUp"
+                    >
+                      <span class="velo-slider-line absolute inset-x-0 top-1/2 block h-0.5 -translate-y-1/2 rounded-full bg-gray-200 dark:bg-gray-700" />
+                      <span
+                        class="velo-slider-knob absolute top-1/2 block h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-md"
+                        :style="{ left: `${imageWidthSlider.ratio * 100}%` }"
+                      />
+                    </div>
                   </div>
-                  <div
-                    :ref="imageWidthSlider.attach"
-                    class="velo-slider-track relative h-6 w-full touch-none select-none"
-                    :class="{ 'is-dragging': imageWidthSlider.draggingRatio !== null }"
-                    role="slider"
-                    :aria-label="t('export.preview.imageWidth')"
-                    :aria-valuenow="imageWidthSlider.active"
-                    :aria-valuemin="IMAGE_WIDTH_MIN"
-                    :aria-valuemax="IMAGE_WIDTH_MAX"
-                    :aria-valuetext="t('export.preview.imageWidthValueText', { width: imageWidthSlider.active })"
-                    tabindex="0"
-                    @pointerdown="imageWidthSlider.onDown"
-                    @pointermove="imageWidthSlider.onMove"
-                    @pointerup="imageWidthSlider.onUp"
-                    @pointercancel="imageWidthSlider.onUp"
-                  >
-                    <span class="velo-slider-line absolute inset-x-0 top-1/2 block h-0.5 -translate-y-1/2 rounded-full bg-gray-200 dark:bg-gray-700" />
-                    <span
-                      class="velo-slider-knob absolute top-1/2 block h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-md"
-                      :style="{ left: `${imageWidthSlider.ratio * 100}%` }"
-                    />
+                  <div>
+                    <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                      <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.preview.imagePaddingH') }}</span>
+                      <span class="shrink-0 tabular-nums text-[var(--chrome-text-primary)]">{{ imagePaddingXSlider.active }} px</span>
+                    </div>
+                    <div
+                      :ref="imagePaddingXSlider.attach"
+                      class="velo-slider-track relative h-6 w-full touch-none select-none"
+                      :class="{ 'is-dragging': imagePaddingXSlider.draggingRatio !== null }"
+                      role="slider"
+                      :aria-label="t('export.preview.imagePaddingHAria')"
+                      :aria-valuenow="imagePaddingXSlider.active"
+                      :aria-valuemin="IMAGE_PADDING_MIN"
+                      :aria-valuemax="IMAGE_PADDING_MAX"
+                      :aria-valuetext="t('export.preview.imagePaddingHValueText', { value: imagePaddingXSlider.active })"
+                      tabindex="0"
+                      @pointerdown="imagePaddingXSlider.onDown"
+                      @pointermove="imagePaddingXSlider.onMove"
+                      @pointerup="imagePaddingXSlider.onUp"
+                      @pointercancel="imagePaddingXSlider.onUp"
+                    >
+                      <span class="velo-slider-line absolute inset-x-0 top-1/2 block h-0.5 -translate-y-1/2 rounded-full bg-gray-200 dark:bg-gray-700" />
+                      <span
+                        class="velo-slider-knob absolute top-1/2 block h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-md"
+                        :style="{ left: `${imagePaddingXSlider.ratio * 100}%` }"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
+                      <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.preview.imagePaddingV') }}</span>
+                      <span class="shrink-0 tabular-nums text-[var(--chrome-text-primary)]">{{ imagePaddingYSlider.active }} px</span>
+                    </div>
+                    <div
+                      :ref="imagePaddingYSlider.attach"
+                      class="velo-slider-track relative h-6 w-full touch-none select-none"
+                      :class="{ 'is-dragging': imagePaddingYSlider.draggingRatio !== null }"
+                      role="slider"
+                      :aria-label="t('export.preview.imagePaddingVAria')"
+                      :aria-valuenow="imagePaddingYSlider.active"
+                      :aria-valuemin="IMAGE_PADDING_MIN"
+                      :aria-valuemax="IMAGE_PADDING_MAX"
+                      :aria-valuetext="t('export.preview.imagePaddingVValueText', { value: imagePaddingYSlider.active })"
+                      tabindex="0"
+                      @pointerdown="imagePaddingYSlider.onDown"
+                      @pointermove="imagePaddingYSlider.onMove"
+                      @pointerup="imagePaddingYSlider.onUp"
+                      @pointercancel="imagePaddingYSlider.onUp"
+                    >
+                      <span class="velo-slider-line absolute inset-x-0 top-1/2 block h-0.5 -translate-y-1/2 rounded-full bg-gray-200 dark:bg-gray-700" />
+                      <span
+                        class="velo-slider-knob absolute top-1/2 block h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 shadow-md"
+                        :style="{ left: `${imagePaddingYSlider.ratio * 100}%` }"
+                      />
+                    </div>
                   </div>
                 </div>
 
                 <!-- 字号 + 行距（Word / HTML / 图片 共用控件，各自独立状态） -->
-                <div class="mb-5 space-y-3.5">
+                <div class="mb-3 space-y-3">
                   <div>
                     <div class="mb-1 flex items-center justify-between gap-2 text-[11px]">
                       <span class="truncate text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.fontSize') }}</span>
@@ -1127,15 +1330,94 @@ async function doExportPdf() {
             <main ref="canvasRef" v-velo-scroll class="relative min-w-0 flex-1 overflow-auto bg-[var(--surface-2)] p-6">
               <!-- PDF 分页画布 -->
               <div v-if="isPdf" class="mx-auto" :style="stageSizerStyle">
-                <div ref="pagesRef" class="flex w-max flex-col items-center" :style="pagesStyle" />
+                <div
+                  v-if="showPdfSkeleton"
+                  role="status"
+                  :aria-label="t('export.preview.rendering')"
+                  class="velo-export-web-sheet flex flex-col justify-between bg-white px-12 py-14"
+                  :style="pdfSkeletonStyle"
+                >
+                  <div class="animate-pulse space-y-6" aria-hidden="true">
+                    <div class="space-y-3">
+                      <div class="h-7 w-3/5 rounded-md bg-neutral-200/85" />
+                      <div class="h-3.5 w-2/5 rounded bg-neutral-200/60" />
+                    </div>
+                    <div class="space-y-2.5 pt-2">
+                      <div class="h-3.5 w-full rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-11/12 rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-full rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-4/5 rounded bg-neutral-200/75" />
+                    </div>
+                    <div class="h-5 w-1/3 rounded bg-neutral-200/85 pt-2" />
+                    <div class="space-y-2.5">
+                      <div class="h-3.5 w-full rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-10/12 rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-9/12 rounded bg-neutral-200/75" />
+                    </div>
+                    <div class="h-36 w-full rounded-lg bg-neutral-100" />
+                    <div class="space-y-2.5">
+                      <div class="h-3.5 w-full rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-11/12 rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-3/4 rounded bg-neutral-200/75" />
+                    </div>
+                  </div>
+                  <div v-if="pdfOpts.showFooter" class="flex justify-center pt-6" aria-hidden="true">
+                    <div class="h-3 w-8 animate-pulse rounded bg-neutral-200/70" />
+                  </div>
+                </div>
+                <div
+                  v-show="!showPdfSkeleton && Boolean(doc)"
+                  ref="pagesRef"
+                  class="flex w-max flex-col items-center"
+                  :style="pagesStyle"
+                />
               </div>
 
               <!-- Word / HTML / 图片 连续流式画布 -->
-              <div v-else class="mx-auto" :style="stageSizerStyle">
+              <div v-else class="relative mx-auto" :style="stageSizerStyle">
+                <div
+                  v-if="showWebSkeleton"
+                  role="status"
+                  :aria-label="t('export.preview.rendering')"
+                  class="velo-export-web-sheet overflow-hidden rounded-lg px-10 py-10"
+                  :class="[
+                    webPreviewDark ? 'bg-neutral-900' : 'bg-white',
+                    webPreviewHtml ? 'absolute inset-x-0 top-0 z-10' : '',
+                  ]"
+                  :style="webSkeletonStyle"
+                >
+                  <div class="animate-pulse space-y-6" aria-hidden="true">
+                    <div class="space-y-3">
+                      <div class="h-7 w-3/5 rounded-md" :class="webPreviewDark ? 'bg-neutral-800' : 'bg-neutral-200/85'" />
+                      <div class="h-3.5 w-2/5 rounded" :class="webPreviewDark ? 'bg-neutral-800/70' : 'bg-neutral-200/60'" />
+                    </div>
+                    <div class="space-y-2.5 pt-2">
+                      <div class="h-3.5 w-full rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-11/12 rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-full rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-4/5 rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                    </div>
+                    <div class="h-5 w-1/3 rounded" :class="webPreviewDark ? 'bg-neutral-800' : 'bg-neutral-200/85'" />
+                    <div class="space-y-2.5">
+                      <div class="h-3.5 w-full rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-10/12 rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-9/12 rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                    </div>
+                    <div class="h-32 w-full rounded-lg" :class="webPreviewDark ? 'bg-neutral-800/50' : 'bg-neutral-100'" />
+                    <div class="space-y-2.5">
+                      <div class="h-3.5 w-full rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-11/12 rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-3/4 rounded" :class="webPreviewDark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                    </div>
+                  </div>
+                </div>
                 <div
                   v-if="webPreviewHtml"
-                  class="velo-export-web-sheet overflow-hidden rounded-lg"
-                  :class="webPreviewDark ? 'bg-neutral-900' : 'bg-white'"
+                  class="velo-export-web-sheet overflow-hidden rounded-lg transition-opacity duration-150"
+                  :class="[
+                    webPreviewDark ? 'bg-neutral-900' : 'bg-white',
+                    showWebSkeleton ? 'pointer-events-none opacity-0' : 'opacity-100',
+                  ]"
                   :style="webFrameWrapperStyle"
                 >
                   <iframe
@@ -1148,12 +1430,6 @@ async function doExportPdf() {
                     :title="t('export.preview.title')"
                     @load="onWebIframeLoad"
                   />
-                </div>
-                <div
-                  v-else-if="webPreviewLoading"
-                  class="flex h-64 items-center justify-center text-[var(--chrome-text-secondary)]"
-                >
-                  <Loader2 class="h-5 w-5 animate-spin" />
                 </div>
               </div>
             </main>

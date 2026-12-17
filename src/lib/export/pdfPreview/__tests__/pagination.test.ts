@@ -85,6 +85,32 @@ describe('relayout multi-page pagination', () => {
     expect(allText).toContain(`line_${lineCount - 1}`)
   })
 
+  it('starts code block on current page and slices across pages when it exceeds remaining page height', () => {
+    const fillerParas: BlockIR['blocks'] = Array.from({ length: 12 }, (_, i) => ({
+      kind: 'para',
+      runs: [sans(`Intro paragraph ${i}`)],
+    }))
+    const codeLineCount = 30
+    const ir: BlockIR = {
+      blocks: [
+        ...fillerParas,
+        {
+          kind: 'code',
+          codeLines: Array.from({ length: codeLineCount }, (_, i) => [mono(`code_${String(i).padStart(2, '0')}`)]),
+        },
+      ],
+      headings: [],
+    }
+    const doc = relayout(ir, {}, OPTS)
+    expect(doc.pages.length).toBe(2)
+    for (const page of doc.pages) assertWithinMargins(page.ops)
+    // 代码块应从第 1 页起排并截断到第 2 页，而不是整块推到第 2 页
+    expect(textOf(doc.pages[0].ops)).toContain('code_00')
+    expect(doc.pages[0].ops.some(o => o.op === 'rect')).toBe(true)
+    expect(textOf(doc.pages[1].ops)).toContain(`code_${codeLineCount - 1}`)
+    expect(doc.pages[1].ops.some(o => o.op === 'rect')).toBe(true)
+  })
+
   it('splits over-tall TOC across pages without losing entries or overflowing margins', () => {
     const headings = Array.from({ length: 70 }, (_, i) => ({
       level: 2,

@@ -249,6 +249,10 @@ describe('versionHistory store', () => {
   })
 
   describe('未保存虚拟条目', () => {
+    beforeEach(() => {
+      useDocumentStore().saveMode = 'manual'
+    })
+
     it('dirty 时 displayEntries 头部插入未保存条目', async () => {
       const docStore = useDocumentStore()
       vi.mocked(readTextFile).mockResolvedValue('hello')

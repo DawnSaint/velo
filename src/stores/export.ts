@@ -49,6 +49,10 @@ export interface ExportDocumentOverrides {
   imageFormat?: ImageExportFormat
   /** 图片导出画布宽度（px，默认 880） */
   imageWidth?: number
+  /** 图片导出水平边距（px） */
+  imagePaddingX?: number
+  /** 图片导出垂直边距（px） */
+  imagePaddingY?: number
   /** 图片导出配色方案（默认 auto 跟随应用主题） */
   imageColorScheme?: ImageColorScheme
 }
@@ -301,6 +305,8 @@ export const useExportStore = defineStore('export', () => {
       inlineAssets: true,
       forceColorScheme,
       maxWidth: imageWidth,
+      paddingX: overrides?.imagePaddingX,
+      paddingY: overrides?.imagePaddingY,
       wrapCodeBlocks: true,
     })
     const lower = target.toLowerCase()
