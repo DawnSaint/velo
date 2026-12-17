@@ -94,16 +94,6 @@ const BUNDLED_FONTS: readonly BundledFont[] = [
     ],
   },
   {
-    family: 'DejaVu Sans Mono',
-    dir: 'dejavu',
-    entries: [
-      { family: 'DejaVu Sans Mono', filename: 'DejaVuSansMono-Regular.woff2', weight: 400, style: 'normal' },
-      { family: 'DejaVu Sans Mono', filename: 'DejaVuSansMono-Bold.woff2', weight: 700, style: 'normal' },
-      { family: 'DejaVu Sans Mono', filename: 'DejaVuSansMono-Italic.woff2', weight: 400, style: 'italic' },
-      { family: 'DejaVu Sans Mono', filename: 'DejaVuSansMono-BoldItalic.woff2', weight: 700, style: 'italic' },
-    ],
-  },
-  {
     family: 'Noto Sans SC',
     dir: 'notosanssc',
     entries: [

@@ -150,6 +150,33 @@ export async function resolveAndSubsetSystemFont(
   }
 }
 
+export interface SystemFontInfo {
+  /** 规范字体族名（写入 CSS font-family 与持久化 key） */
+  family: string
+  /** 可选中文/本地化族名（如 Windows 中文字体的中文名称），供中文界面展示与搜索 */
+  localizedName?: string
+  hasLatin: boolean
+  hasCjk: boolean
+  isMono: boolean
+}
+
+let cachedSystemFontsPromise: Promise<SystemFontInfo[]> | null = null
+
+/**
+ * 枚举本机已安装的系统字体（进程级缓存）。
+ * 非 Tauri 环境静默返回空数组。
+ */
+export function listSystemFonts(): Promise<SystemFontInfo[]> {
+  if (!tauriOnly()) return Promise.resolve([])
+  if (!cachedSystemFontsPromise) {
+    cachedSystemFontsPromise = invoke<SystemFontInfo[]>('list_system_fonts').catch(() => {
+      cachedSystemFontsPromise = null
+      return []
+    })
+  }
+  return cachedSystemFontsPromise
+}
+
 /**
  * 为主字体栈均未覆盖的剩余字符(及多码点 emoji 序列)查找系统兜底字体并子集化。
  * 非 Tauri 环境返回空数组。

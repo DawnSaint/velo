@@ -165,36 +165,6 @@
   src: url('../fonts/sourcecodepro/SourceCodePro-BoldItalic.woff2') format('woff2');
 }
 
-/* ── DejaVu Sans Mono (4 woff2, ~440KB) ── */
-@font-face {
-  font-family: 'DejaVu Sans Mono';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url('../fonts/dejavu/DejaVuSansMono-Regular.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'DejaVu Sans Mono';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url('../fonts/dejavu/DejaVuSansMono-Bold.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'DejaVu Sans Mono';
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-  src: url('../fonts/dejavu/DejaVuSansMono-Italic.woff2') format('woff2');
-}
-@font-face {
-  font-family: 'DejaVu Sans Mono';
-  font-style: italic;
-  font-weight: 700;
-  font-display: swap;
-  src: url('../fonts/dejavu/DejaVuSansMono-BoldItalic.woff2') format('woff2');
-}
-
 /* ── Noto Sans SC / 思源黑体 (2 woff2, ~2.3MB) — 简体中文字形,无斜体字形,浏览器自动合成 ── */
 /* Source Han Sans SC = Noto Sans SC(Google 发布版同名),fontsource 子集化后的 chinese-simplified 子集。 */
 @font-face {
@@ -270,6 +240,20 @@
   font-weight: 700;
   font-display: swap;
   src: url('../fonts/googlesanscode/GoogleSansCode-BoldItalic.woff2') format('woff2');
+}
+
+/* ── Windows 宋体 / 楷体视觉字号归一化 ── */
+/* Windows SimSun / KaiTi 字面率明显小于黑体，用 size-adjust 轻微放大使其与黑体、西文视觉齐平；
+ * 仅命中本地 SimSun / KaiTi，不影响 macOS 华文宋体/楷体与思源宋体。 */
+@font-face {
+  font-family: 'Velo SimSun';
+  src: local('SimSun'), local('宋体');
+  size-adjust: 106%;
+}
+@font-face {
+  font-family: 'Velo KaiTi';
+  src: local('KaiTi'), local('楷体'), local('KaiTi_GB2312');
+  size-adjust: 110%;
 }
 
 :root {

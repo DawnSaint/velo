@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
-import { useI18n } from '@/i18n'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { currentLocale, useI18n } from '@/i18n'
 import { useEditorStore } from '@/stores/editor'
 import {
   BUNDLED_THEMES,
@@ -9,8 +9,16 @@ import {
   findCodeThemePair,
 } from '@/lib/codeHighlight/codeBlockLangs'
 import { THEME_PALETTES } from '@/lib/codeHighlight/themePalettes'
-import { fontStacks, getDefaultFontKeys, isFontAvailableOnPlatform } from '@/utils/fontStacks'
+import {
+  extractSystemFontFamily,
+  fontStacks,
+  getDefaultFontKeys,
+  isFontAvailableOnPlatform,
+  makeSystemFontKey,
+  quoteFontFamily,
+} from '@/utils/fontStacks'
 import { currentPlatform } from '@/utils/platform'
+import { listSystemFonts, type SystemFontInfo } from '@/tauri/fonts'
 import SettingsItem from '../SettingsItem.vue'
 import SettingsSection from '../SettingsSection.vue'
 import VeloSelect, { type VeloSelectOption } from '../VeloSelect.vue'
@@ -40,26 +48,107 @@ const shellLayoutOptions: {
 
 /* ---------- 字体选配 ---------- */
 // 三类字体独立选择：拉丁（西文正文）/ 中日韩 / 等宽（代码）。
-// 按平台过滤:只显示当前平台原生可用的字体,开源/内嵌字体跨平台可见。
+// 上半部分为跨平台精选预设，下半部分按槽位特征（latin / cjk / mono）过滤挂载本机系统字体。
 const DEFAULT_FONT_KEYS = getDefaultFontKeys(currentPlatform)
+const systemFonts = ref<SystemFontInfo[]>([])
+
+onMounted(() => {
+  void listSystemFonts().then((list) => {
+    systemFonts.value = list
+  })
+})
+
+/** 预设条目在各平台上对应的系统字体族名（用于系统字体分组去重，避免推荐项与系统项重复出现）。 */
+const PRESET_EQUIVALENT_FAMILIES: Record<string, readonly string[]> = {
+  songti: ['songti sc', 'stsong', 'simsun', 'nsimsun'],
+  kaiti: ['kaiti sc', 'stkaiti', 'kaiti'],
+  yahei: ['microsoft yahei'],
+  pingfang: ['pingfang sc', 'pingfang tc'],
+  sourcehans: ['noto sans sc', 'source han sans sc', 'noto sans cjk sc'],
+}
+
+function collectPresetFamilies(category: 'latin' | 'cjk' | 'mono', keys: string[]): Set<string> {
+  const set = new Set<string>()
+  const stacks = fontStacks[category] as Record<string, { stack: string }>
+  for (const key of keys) {
+    const aliases = PRESET_EQUIVALENT_FAMILIES[key]
+    if (aliases) {
+      for (const a of aliases) set.add(a)
+    }
+    const primary = stacks[key]?.stack.split(',')[0]?.trim().replace(/^["']|["']$/g, '').toLowerCase()
+    if (primary) set.add(primary)
+  }
+  return set
+}
 
 function buildFontOptions(
   category: 'latin' | 'cjk' | 'mono',
   labels: Record<string, string>,
+  currentValue: string,
 ): VeloSelectOption[] {
   const stacks = fontStacks[category]
   const defaultKey = DEFAULT_FONT_KEYS[category]
-  return Object.entries(stacks)
+  const presetEntries = Object.entries(stacks)
     .filter(([key]) => key !== 'system' && isFontAvailableOnPlatform(category, key, currentPlatform))
-    .map(([key, entry]) => ({
-      value: key,
-      label: labels[key] ?? key,
-      fontFamily: entry.stack,
-    }))
-    .sort((a, b) => (a.value === defaultKey ? -1 : b.value === defaultKey ? 1 : 0))
+    .sort(([a], [b]) => (a === defaultKey ? -1 : b === defaultKey ? 1 : 0))
+
+  const dedupeFamilies = collectPresetFamilies(category, presetEntries.map(([k]) => k))
+  const isZh = currentLocale.value.startsWith('zh')
+
+  const matchedSystem = systemFonts.value.filter((f) => {
+    if (dedupeFamilies.has(f.family.toLowerCase())) return false
+    if (category === 'cjk') return f.hasCjk
+    if (category === 'mono') return f.isMono
+    // 西文字体槽位排除含 CJK 字形与等宽字体，防止中文字体混入西文栈截胡后续中文设置
+    return f.hasLatin && !f.hasCjk && !f.isMono
+  })
+
+  const systemOptions: VeloSelectOption[] = matchedSystem.map((f) => {
+    const displayLabel = isZh && f.localizedName ? f.localizedName : f.family
+    const extraSearch = isZh && f.localizedName ? f.family : f.localizedName
+    const quoted = quoteFontFamily(f.family)
+    return {
+      value: makeSystemFontKey(f.family),
+      label: displayLabel,
+      fontFamily: category === 'cjk'
+        ? `${quoted}, sans-serif`
+        : category === 'mono'
+          ? `${quoted}, monospace`
+          : `${quoted}, sans-serif`,
+      searchText: extraSearch,
+    }
+  })
+
+  // 当前已选中的 sys:<Family> 若尚未在列表中（异步加载前或跨机配置），兜底补一条防止回显错位
+  const currentSysFamily = extractSystemFontFamily(currentValue)
+  if (currentSysFamily && !systemOptions.some(o => o.value === currentValue)) {
+    systemOptions.unshift({
+      value: currentValue,
+      label: currentSysFamily,
+      fontFamily: quoteFontFamily(currentSysFamily),
+    })
+  }
+
+  const hasGroups = systemOptions.length > 0
+  const recGroup = hasGroups ? t('settings.appearance.fontGroupRecommended') : undefined
+  const sysGroup = hasGroups ? t('settings.appearance.fontGroupSystem') : undefined
+
+  const presetOptions: VeloSelectOption[] = presetEntries.map(([key, entry]) => ({
+    value: key,
+    label: labels[key] ?? key,
+    fontFamily: entry.stack,
+    group: recGroup,
+    searchText: entry.stack,
+  }))
+
+  if (sysGroup) {
+    for (const opt of systemOptions) opt.group = sysGroup
+  }
+
+  return [...presetOptions, ...systemOptions]
 }
 
-const latinFontOptions = buildFontOptions('latin', {
+const latinFontOptions = computed(() => buildFontOptions('latin', {
   googlesans: 'Google Sans',
   georgia: 'Georgia',
   palatino: 'Palatino',
@@ -71,7 +160,7 @@ const latinFontOptions = buildFontOptions('latin', {
   ubuntu: 'Ubuntu',
   notoserif: 'Noto Serif',
   dejavuserif: 'DejaVu Serif',
-})
+}, store.latinFont))
 
 const cjkFontOptions = computed(() => buildFontOptions('cjk', {
   pingfang: 'PingFang SC',
@@ -79,9 +168,9 @@ const cjkFontOptions = computed(() => buildFontOptions('cjk', {
   kaiti: t('settings.appearance.cjkFontKaiti'),
   yahei: t('settings.appearance.cjkFontYahei'),
   sourcehans: t('settings.appearance.cjkFontSourceHans'),
-}))
+}, store.cjkFont))
 
-const monoFontOptions = buildFontOptions('mono', {
+const monoFontOptions = computed(() => buildFontOptions('mono', {
   googlesanscode: 'Google Sans Code',
   jetbrains: 'JetBrains Mono',
   consolas: 'Consolas',
@@ -94,8 +183,9 @@ const monoFontOptions = buildFontOptions('mono', {
   ibmplexmono: 'IBM Plex Mono',
   inconsolata: 'Inconsolata',
   sourcecodepro: 'Source Code Pro',
-  dejavu: 'DejaVu Sans Mono',
-})
+}, store.monoFont))
+
+const hasSystemFonts = computed(() => systemFonts.value.length > 0)
 
 /* ---------- 代码块主题 ---------- */
 // 从主题色板提取 4 个代表色(keyword / string / func / comment)作为色块预览
@@ -334,6 +424,9 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
         <VeloSelect
           v-model="store.latinFont"
           :options="latinFontOptions"
+          :searchable="hasSystemFonts"
+          :search-placeholder="t('settings.appearance.fontSearchPlaceholder')"
+          :empty-text="t('settings.appearance.fontSearchEmpty')"
           :aria-label="t('settings.appearance.latinFont')"
         />
       </SettingsItem>
@@ -346,6 +439,9 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
         <VeloSelect
           v-model="store.cjkFont"
           :options="cjkFontOptions"
+          :searchable="hasSystemFonts"
+          :search-placeholder="t('settings.appearance.fontSearchPlaceholder')"
+          :empty-text="t('settings.appearance.fontSearchEmpty')"
           :aria-label="t('settings.appearance.cjkFont')"
         />
       </SettingsItem>
@@ -353,11 +449,14 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
       <SettingsItem
         :label="t('settings.appearance.monoFont')"
         :hint="t('settings.appearance.monoFontHint')"
-        :keywords="['font', '字体', 'mono', '等宽', '代码', 'code', 'google', 'jetbrains', 'consolas', 'firacode', 'source', 'dejavu']"
+        :keywords="['font', '字体', 'mono', '等宽', '代码', 'code', 'google', 'jetbrains', 'consolas', 'firacode', 'source']"
       >
         <VeloSelect
           v-model="store.monoFont"
           :options="monoFontOptions"
+          :searchable="hasSystemFonts"
+          :search-placeholder="t('settings.appearance.fontSearchPlaceholder')"
+          :empty-text="t('settings.appearance.fontSearchEmpty')"
           :aria-label="t('settings.appearance.monoFont')"
         />
       </SettingsItem>

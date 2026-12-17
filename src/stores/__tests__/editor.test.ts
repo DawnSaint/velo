@@ -78,6 +78,33 @@ describe('editor store 默认值', () => {
     }
   })
 
+  it('macOS 支持宋体与楷体，且 Windows 宋体/楷体栈包含 size-adjust 别名', () => {
+    expect(isFontAvailableOnPlatform('cjk', 'songti', 'macos')).toBe(true)
+    expect(isFontAvailableOnPlatform('cjk', 'kaiti', 'macos')).toBe(true)
+
+    const { sans: songtiSans } = buildFontStack('cambria', 'songti', 'consolas')
+    expect(songtiSans.indexOf('"Velo SimSun"')).toBeGreaterThan(-1)
+    expect(songtiSans.indexOf('"Velo SimSun"')).toBeLessThan(songtiSans.indexOf('"SimSun"'))
+
+    const { sans: kaitiSans } = buildFontStack('cambria', 'kaiti', 'consolas')
+    expect(kaitiSans.indexOf('"Velo KaiTi"')).toBeGreaterThan(-1)
+    expect(kaitiSans.indexOf('"Velo KaiTi"')).toBeLessThan(kaitiSans.indexOf('"KaiTi"'))
+  })
+
+  it('buildFontStack 支持 sys:<Family> 系统字体 key 且全平台可用', () => {
+    expect(isFontAvailableOnPlatform('cjk', 'sys:LXGW WenKai', 'linux')).toBe(true)
+    expect(isFontAvailableOnPlatform('latin', 'sys:Arial', 'windows')).toBe(true)
+    expect(isFontAvailableOnPlatform('mono', 'sys:Sarasa Mono SC', 'macos')).toBe(true)
+
+    const { sans, mono } = buildFontStack('sys:Arial', 'sys:LXGW WenKai', 'sys:Sarasa Mono SC')
+    expect(sans).toContain('"Arial"')
+    expect(sans).toContain('"LXGW WenKai"')
+    expect(sans).toContain('"PingFang SC"') // 保留 CJK system 兜底
+    expect(mono).toContain('"Sarasa Mono SC"')
+    expect(mono).toContain('"LXGW WenKai"')
+    expect(mono).toContain('ui-monospace')
+  })
+
   it('fontMono 默认是等宽字体栈且拼接了 CJK 字体 fallback', () => {
     const store = useEditorStore()
     expect(store.fontMono).toContain('ui-monospace')

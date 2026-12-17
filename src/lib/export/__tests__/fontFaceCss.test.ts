@@ -55,8 +55,8 @@ describe('resolveBundledFamilies', () => {
   })
 
   it('不带引号的族名也能解析', () => {
-    expect(resolveBundledFamilies('DejaVu Sans Mono, monospace')).toEqual([
-      'DejaVu Sans Mono',
+    expect(resolveBundledFamilies('Source Code Pro, monospace')).toEqual([
+      'Source Code Pro',
     ])
   })
 

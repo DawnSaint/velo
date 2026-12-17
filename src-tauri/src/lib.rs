@@ -379,6 +379,7 @@ pub fn run() {
             workspace::replace_workspace,
             fonts::resolve_and_subset_system_font,
             fonts::fallback_subset_system_fonts,
+            fonts::list_system_fonts,
         ])
         .setup(|app| {
             // 首次启动:argv 解析后按 main label 暂存,等前端 onMounted 主动来拉

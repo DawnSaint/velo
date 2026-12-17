@@ -20,6 +20,25 @@ use crate::color_fonts::{self, Type3FontData, Type3ResourceCollector};
 /// 进程内共享的系统字体数据库（首次调用扫描一次，后续查询 <0.1ms）。
 static FONT_DB: OnceLock<Database> = OnceLock::new();
 
+/// 进程内缓存的系统字体清单（首次打开字体设置扫描一次，后续 0ms）。
+static SYSTEM_FONT_LIST: OnceLock<Vec<SystemFontInfo>> = OnceLock::new();
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemFontInfo {
+    /// 规范字体族名（写入 CSS font-family 与持久化 key）
+    pub family: String,
+    /// 可选中文/本地化族名（如 "方正小标宋简体"），供中文界面展示与搜索
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub localized_name: Option<String>,
+    /// 是否包含常规拉丁字母与数字
+    pub has_latin: bool,
+    /// 是否包含常用汉字（用于过滤中文字体槽位，避免 Windows 列表过长）
+    pub has_cjk: bool,
+    /// 是否等宽字体（用于过滤等宽字体槽位）
+    pub is_mono: bool,
+}
+
 fn font_db() -> &'static Database {
     FONT_DB.get_or_init(|| {
         let mut db = Database::new();
@@ -708,6 +727,203 @@ pub async fn fallback_subset_system_fonts(
     .map_err(|e| format!("ERR_FONT_FALLBACK_TASK: {e}"))
 }
 
+fn is_ignored_system_family(family: &str) -> bool {
+    let trimmed = family.trim();
+    if trimmed.is_empty() || trimmed.starts_with('@') || trimmed.starts_with('.') {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    const IGNORED_EXACT: &[&str] = &[
+        "symbol",
+        "marlett",
+        "webdings",
+        "wingdings",
+        "wingdings 2",
+        "wingdings 3",
+        "mt extra",
+        "cambria math",
+        "apple symbols",
+        "apple color emoji",
+        "segoe ui emoji",
+        "segoe ui symbol",
+        "segoe mdl2 assets",
+        "segoe fluent icons",
+        "holomdl2 assets",
+        "noto color emoji",
+        "noto emoji",
+        "noto sans symbols",
+        "noto sans symbols 2",
+        // Windows 系统界面专用紧凑变体（与正文版重复，不适合正文排版）
+        "microsoft yahei ui",
+        "microsoft jhenghei ui",
+        "ms ui gothic",
+        "yu gothic ui",
+    ];
+    if IGNORED_EXACT.contains(&lower.as_str()) {
+        return true;
+    }
+    lower.contains("wingdings")
+        || lower.contains("webdings")
+        || lower.contains("bookshelf symbol")
+        || lower.contains("color emoji")
+        || lower.contains("-extb")
+        || lower.contains("-extg")
+        || lower.contains("_extb")
+        || lower.ends_with(" symbols")
+        || lower.ends_with(" mdl2 assets")
+        || lower.ends_with(" fluent icons")
+}
+
+/// 东亚字体默认不当作编程等宽字体（Windows 幼圆/隶书/新宋体/MS Gothic 的 post.isFixedPitch=1），
+/// 仅明确带编程等宽命名的东亚字体（如 Sarasa Mono SC / 等距更纱黑体）允许进入等宽列表。
+fn is_explicit_cjk_mono_family(family: &str) -> bool {
+    let lower = family.to_ascii_lowercase();
+    lower.contains("mono")
+        || lower.contains("code")
+        || lower.contains("console")
+        || lower.contains("sarasa")
+        || family.contains("等宽")
+        || family.contains("等距")
+        || family.contains("更纱")
+}
+
+fn has_visible_glyph(ttf: &ttf_parser::Face<'_>, ch: char) -> bool {
+    ttf.glyph_index(ch)
+        .and_then(|gid| ttf.glyph_bounding_box(gid))
+        .is_some()
+}
+
+/// 枚举本机已安装字体并按拉丁 / CJK / 等宽分类，供设置页字体下拉使用。
+fn collect_system_fonts(db: &Database) -> Vec<SystemFontInfo> {
+    struct Entry {
+        family: String,
+        localized_name: Option<String>,
+        is_mono: bool,
+        rep_id: ID,
+        rep_score: u16,
+    }
+
+    let mut by_key: HashMap<String, Entry> = HashMap::new();
+
+    for face in db.faces() {
+        let Some((primary, _)) = face.families.first() else {
+            continue;
+        };
+        if is_ignored_system_family(primary) {
+            continue;
+        }
+        let key = primary.to_ascii_lowercase();
+        // 优先挑选 Normal / 400 的 face 做 cmap 采样
+        let score = if face.style == Style::Normal {
+            face.weight.0.abs_diff(400)
+        } else {
+            1000 + face.weight.0.abs_diff(400)
+        };
+        // 提取中文/非 ASCII 别名作为本地化显示名（如 Windows 中文字体的中文名称）
+        let localized = face.families.iter().skip(1).find_map(|(name, _)| {
+            let trimmed = name.trim();
+            if !trimmed.is_empty()
+                && !trimmed.is_ascii()
+                && !trimmed.starts_with('@')
+                && trimmed != primary
+            {
+                Some(trimmed.to_string())
+            } else {
+                None
+            }
+        });
+
+        match by_key.get_mut(&key) {
+            Some(existing) => {
+                existing.is_mono |= face.monospaced;
+                if existing.localized_name.is_none() && localized.is_some() {
+                    existing.localized_name = localized;
+                }
+                if score < existing.rep_score {
+                    existing.rep_id = face.id;
+                    existing.rep_score = score;
+                }
+            }
+            None => {
+                by_key.insert(
+                    key,
+                    Entry {
+                        family: primary.clone(),
+                        localized_name: localized,
+                        is_mono: face.monospaced,
+                        rep_id: face.id,
+                        rep_score: score,
+                    },
+                );
+            }
+        }
+    }
+
+    let mut result: Vec<SystemFontInfo> = Vec::with_capacity(by_key.len());
+    for entry in by_key.into_values() {
+        let coverage = db.with_face_data(entry.rep_id, |data, face_index| {
+            let Ok(ttf) = ttf_parser::Face::parse(data, face_index) else {
+                return (false, false, false);
+            };
+            // 同时校验通用汉字与高频简体特有字及可见轮廓，筛掉纯日/韩字体与空白占位字体
+            let has_cjk = has_visible_glyph(&ttf, '中')
+                && has_visible_glyph(&ttf, '为')
+                && ttf.glyph_index('永').is_some()
+                && ttf.glyph_index('这').is_some()
+                && ttf.glyph_index('说').is_some();
+            let has_east_asian = has_cjk
+                || ttf.glyph_index('中').is_some()
+                || ttf.glyph_index('あ').is_some()
+                || ttf.glyph_index('가').is_some();
+            let has_visible_latin = has_visible_glyph(&ttf, 'A')
+                && has_visible_glyph(&ttf, 'a')
+                && has_visible_glyph(&ttf, '0');
+            // 西文标记排除东亚字体，避免日/韩/中文字体混入西文字体下拉
+            let has_latin = !has_east_asian && has_visible_latin;
+            // 真等宽校验：拉丁可见 + 半角 'i' 与 'W' 等宽，且排除老式中文/日文非编程字体（幼圆/隶书/新宋体/MS Gothic）
+            let true_latin_mono = entry.is_mono
+                && has_visible_latin
+                && match (
+                    ttf.glyph_index('i').and_then(|g| ttf.glyph_hor_advance(g)),
+                    ttf.glyph_index('W').and_then(|g| ttf.glyph_hor_advance(g)),
+                ) {
+                    (Some(wi), Some(ww)) => wi > 0 && wi == ww,
+                    _ => false,
+                }
+                && (!has_east_asian || is_explicit_cjk_mono_family(&entry.family));
+            (has_latin, has_cjk, true_latin_mono)
+        });
+        let (has_latin, has_cjk, is_mono) = coverage.unwrap_or((false, false, false));
+        if !has_latin && !has_cjk && !is_mono {
+            continue;
+        }
+        result.push(SystemFontInfo {
+            family: entry.family,
+            localized_name: entry.localized_name,
+            has_latin,
+            has_cjk,
+            is_mono,
+        });
+    }
+
+    result.sort_by(|a, b| a.family.to_ascii_lowercase().cmp(&b.family.to_ascii_lowercase()));
+    result
+}
+
+/// 枚举本机已安装的系统字体清单（带进程级缓存，不阻塞主线程）。
+#[tauri::command]
+pub async fn list_system_fonts() -> Result<Vec<SystemFontInfo>, String> {
+    if let Some(cached) = SYSTEM_FONT_LIST.get() {
+        return Ok(cached.clone());
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        let list = SYSTEM_FONT_LIST.get_or_init(|| collect_system_fonts(font_db()));
+        list.clone()
+    })
+    .await
+    .map_err(|e| format!("ERR_LIST_SYSTEM_FONTS: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -809,5 +1025,44 @@ mod tests {
         assert_eq!(segoe_subs.len(), 1);
         let kern_map = segoe_subs[0].meta.kern.as_ref().expect("Segoe UI should have kerning pairs for AV/To/Wa");
         assert!(kern_map.values().any(|&v| v < 0), "expected negative kerning: {kern_map:?}");
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn windows_list_system_fonts_filters_and_classifies() {
+        let list = collect_system_fonts(font_db());
+        assert!(!list.is_empty());
+        // 不应包含 @ 竖排字体、符号字体、ExtB/ExtG 补字库或 Windows UI 紧凑变体
+        assert!(!list.iter().any(|f| f.family.starts_with('@')));
+        assert!(!list.iter().any(|f| f.family.eq_ignore_ascii_case("Wingdings")));
+        assert!(!list.iter().any(|f| f.family.eq_ignore_ascii_case("Microsoft YaHei UI")));
+        assert!(!list.iter().any(|f| f.family.eq_ignore_ascii_case("MS UI Gothic")));
+        assert!(!list.iter().any(|f| f.family.to_ascii_lowercase().contains("-extb")));
+        assert!(!list.iter().any(|f| f.family.to_ascii_lowercase().contains("-extg")));
+
+        // 老式中文/日文字体不应被归类为等宽代码字体
+        for name in ["YouYuan", "LiSu", "NSimSun", "MS Gothic"] {
+            if let Some(f) = list.iter().find(|f| f.family.eq_ignore_ascii_case(name)) {
+                assert!(!f.is_mono, "{name} should not be classified as monospace code font");
+            }
+        }
+
+        // 纯日文字体（如 MS Gothic）不应被归类为 has_cjk 简体中文字体
+        if let Some(ms_gothic) = list.iter().find(|f| f.family.eq_ignore_ascii_case("MS Gothic")) {
+            assert!(!ms_gothic.has_cjk, "MS Gothic should not be classified as simplified CJK");
+        }
+
+        let yahei = list
+            .iter()
+            .find(|f| f.family.eq_ignore_ascii_case("Microsoft YaHei"))
+            .expect("Windows should list Microsoft YaHei");
+        assert!(yahei.has_cjk);
+
+        let consolas = list
+            .iter()
+            .find(|f| f.family.eq_ignore_ascii_case("Consolas"))
+            .expect("Windows should list Consolas");
+        assert!(consolas.is_mono);
+        assert!(consolas.has_latin);
     }
 }

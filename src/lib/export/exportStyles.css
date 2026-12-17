@@ -32,6 +32,18 @@ html, body {
   padding: 0;
 }
 
+/* Windows 宋体 / 楷体视觉字号归一化（与 src/styles/fonts.css 同步，纯 local() 零体积开销） */
+@font-face {
+  font-family: 'Velo SimSun';
+  src: local('SimSun'), local('宋体');
+  size-adjust: 106%;
+}
+@font-face {
+  font-family: 'Velo KaiTi';
+  src: local('KaiTi'), local('楷体'), local('KaiTi_GB2312');
+  size-adjust: 110%;
+}
+
 /* 等宽字体栈:与编辑器 _fonts.scss 的 --font-mono 定义同步。 */
 /* 导出 HTML 的 @font-face 由 lib/export/fontFaceCss.ts 在 JS 层注入 base64 data URI, */
 /* 不从 _fonts.scss 重复 Forward(那里 url() 指向 bundled 资源,外部浏览器解析不到)。 */

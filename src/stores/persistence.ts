@@ -128,11 +128,11 @@ export async function migrateSettingsIfNeeded(): Promise<void> {
       changed = true
     }
 
-    // 'system' 字体值 → 平台默认 key
+    // 'system' 或已移除的 'dejavu' 字体值 → 平台默认 key
     const { latin: defaultLatin, cjk: defaultCjk, mono: defaultMono } = getDefaultFontKeys()
     if (e.latinFont === 'system') { e.latinFont = defaultLatin; changed = true }
     if (e.cjkFont === 'system') { e.cjkFont = defaultCjk; changed = true }
-    if (e.monoFont === 'system') { e.monoFont = defaultMono; changed = true }
+    if (e.monoFont === 'system' || e.monoFont === 'dejavu') { e.monoFont = defaultMono; changed = true }
 
     if (changed) {
       await writeTextFile(path, JSON.stringify(parsed, null, 2))

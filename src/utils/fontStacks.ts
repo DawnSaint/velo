@@ -62,8 +62,8 @@ export const fontStacks = {
   cjk: {
     system: { stack: '"PingFang SC", "Microsoft YaHei", "Noto Sans SC", "Hiragino Sans GB", sans-serif', platforms: 'all' },
     pingfang: { stack: '"PingFang SC", "PingFang TC", sans-serif', platforms: ['macos'] },
-    songti: { stack: '"Songti SC", "STSong", "SimSun", "NSimSun", "Noto Serif CJK SC", "Source Han Serif SC", "Noto Serif SC", "AR PL UMing CN", serif', platforms: ['windows', 'linux'] },
-    kaiti: { stack: '"Kaiti SC", "STKaiti", "KaiTi", "LXGW WenKai", "AR PL UKai CN", "FZKai-Z03", cursive, serif', platforms: ['windows'] },
+    songti: { stack: '"Songti SC", "STSong", "Velo SimSun", "SimSun", "NSimSun", "Noto Serif CJK SC", "Source Han Serif SC", "Noto Serif SC", "AR PL UMing CN", serif', platforms: ['macos', 'windows', 'linux'] },
+    kaiti: { stack: '"Kaiti SC", "STKaiti", "Velo KaiTi", "KaiTi", "LXGW WenKai", "AR PL UKai CN", "FZKai-Z03", cursive, serif', platforms: ['macos', 'windows'] },
     yahei: { stack: '"Microsoft YaHei", "PingFang SC", sans-serif', platforms: ['windows'] },
     sourcehans: { stack: '"Noto Sans SC", "Source Han Sans SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif', platforms: 'all' },
   },
@@ -81,7 +81,6 @@ export const fontStacks = {
     ibmplexmono: { stack: '"IBM Plex Mono", "JetBrains Mono", Consolas, ui-monospace, monospace', platforms: 'all' },
     inconsolata: { stack: 'Inconsolata, "JetBrains Mono", Consolas, ui-monospace, monospace', platforms: 'all' },
     sourcecodepro: { stack: '"Source Code Pro", "JetBrains Mono", Consolas, Menlo, ui-monospace, monospace', platforms: 'all' },
-    dejavu: { stack: '"DejaVu Sans Mono", "JetBrains Mono", Consolas, Menlo, ui-monospace, monospace', platforms: 'all' },
   },
 } as const satisfies FontStackMap
 
@@ -99,11 +98,33 @@ export function getDefaultFontKeys(platform: Platform = currentPlatform) {
   return DEFAULT_FONT_KEYS_BY_PLATFORM[platform]
 }
 
+/** 系统字体 key 前缀（如 `sys:LXGW WenKai`），与预定义 key 区分。 */
+export const SYSTEM_FONT_PREFIX = 'sys:'
+
+export function isSystemFontKey(key: string): boolean {
+  return key.startsWith(SYSTEM_FONT_PREFIX) && key.length > SYSTEM_FONT_PREFIX.length
+}
+
+export function makeSystemFontKey(family: string): string {
+  return `${SYSTEM_FONT_PREFIX}${family}`
+}
+
+export function extractSystemFontFamily(key: string): string | null {
+  return isSystemFontKey(key) ? key.slice(SYSTEM_FONT_PREFIX.length) : null
+}
+
+/** 安全包裹 CSS font-family 名称，转义反斜杠与双引号。 */
+export function quoteFontFamily(family: string): string {
+  const escaped = family.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  return `"${escaped}"`
+}
+
 export function isFontAvailableOnPlatform(
   category: keyof typeof fontStacks,
   key: string,
   platform: Platform = currentPlatform,
 ): boolean {
+  if (isSystemFontKey(key)) return true
   const entry = (fontStacks[category] as Record<string, FontEntry>)[key]
   if (!entry) return false
   return entry.platforms === 'all' || entry.platforms.includes(platform)
@@ -164,26 +185,34 @@ export interface FontStackResult {
  * @param monoKey - mono 字体 key（fontStacks.mono 的键）
  * @returns { sans, mono } 两个 CSS font-family 字符串
  */
+function resolveCategoryStack(category: keyof typeof fontStacks, key: string): string {
+  const sysFamily = extractSystemFontFamily(key)
+  if (sysFamily) {
+    const quoted = quoteFontFamily(sysFamily)
+    if (category === 'cjk') return `${quoted}, ${fontStacks.cjk.system.stack}`
+    if (category === 'mono') return `${quoted}, ui-monospace, monospace`
+    return quoted
+  }
+  const entry =
+    (fontStacks[category] as Record<string, FontEntry>)[key] ??
+    fontStacks[category].system
+  return entry.stack
+}
+
 export function buildFontStack(
   latinKey: string,
   cjkKey: string,
   monoKey: string,
 ): FontStackResult {
-  const latinEntry =
-    fontStacks.latin[latinKey as keyof typeof fontStacks.latin] ??
-    fontStacks.latin.system
-  const cjkEntry =
-    fontStacks.cjk[cjkKey as keyof typeof fontStacks.cjk] ??
-    fontStacks.cjk.system
-  const monoEntry =
-    fontStacks.mono[monoKey as keyof typeof fontStacks.mono] ??
-    fontStacks.mono.system
+  const latinStack = resolveCategoryStack('latin', latinKey)
+  const cjkStack = resolveCategoryStack('cjk', cjkKey)
+  const monoStack = resolveCategoryStack('mono', monoKey)
 
-  const cjkNamed = stripNonFallbackFamilies(cjkEntry.stack)
+  const cjkNamed = stripNonFallbackFamilies(cjkStack)
 
   return {
-    sans: `${stripNonFallbackFamilies(latinEntry.stack)}, ${cjkEntry.stack}`,
-    mono: `${stripNonFallbackFamilies(monoEntry.stack)}, ${cjkNamed}, ui-monospace, monospace`,
+    sans: `${stripNonFallbackFamilies(latinStack)}, ${cjkStack}`,
+    mono: `${stripNonFallbackFamilies(monoStack)}, ${cjkNamed}, ui-monospace, monospace`,
   }
 }
 
