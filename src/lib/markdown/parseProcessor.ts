@@ -61,9 +61,10 @@ export function createParseProcessor() {
     .use(remarkTrackEscapes)
     .use(remarkPreserveEmptyLine)
     .use(remarkEncodeLinkUrls)
-    // remarkGfm 配 singleTilde:false —— gfm 删除线只匹配双 `~~`,单 `~` 留作下标。
+    // remarkGfm 配 singleTilde:false（单 `~` 留作下标）与 tablePipeAlign:false：
+    // 关闭跨行空格对齐，避免删改某行或 emoji UTF-16 长度差异连带改写整表其他行的空格与分隔线。
     .use(remarkSupSub)
-    .use(remarkGfm, { singleTilde: false })
+    .use(remarkGfm, { singleTilde: false, tablePipeAlign: false })
     // 严格版要求块级围栏必须有独占一行的闭合 `$$`,否则开围栏当普通文本。
     // 同时它不再注册 `$` 的 unsafe 规则,段落里的 `$` 不会被转义成 `\$`
     // (因为严格解析下裸 `$` 已经不会造成吞并,转义不再是必需的安全措施)。

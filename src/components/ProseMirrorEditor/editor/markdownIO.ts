@@ -1329,6 +1329,32 @@ function pmTableToMdast(table: PMNode): Table {
   }
 }
 
+/**
+ * 序列化单个表格行节点（复用主 processor 的 tableCell 转义与全部行内 handler）。
+ * 依赖 remarkGfm 的 tablePipeAlign: false，输出与整表序列化单行字节一致且不跨行补空格。
+ */
+export function serializeTableRow(row: PMNode): string {
+  const cells: PhrasingContent[][] = []
+  row.forEach(cell => {
+    const para = cell.firstChild
+    cells.push((para ? pmInlineToMdast(para) : []) as PhrasingContent[])
+  })
+  const tree: Root = {
+    type: 'root',
+    children: [{
+      type: 'table',
+      align: [],
+      children: [{
+        type: 'tableRow',
+        children: cells.map(c => ({ type: 'tableCell', children: c })),
+      }],
+    }],
+  }
+  const out = processor.stringify(tree).toString().replace(/\u0001/g, '\\\\')
+  const nl = out.indexOf('\n')
+  return nl >= 0 ? out.slice(0, nl) : out
+}
+
 // ============================================================
 //  PM 行内 → mdast(text + marks → emphasis/strong/.../inlineCode 树)
 // ============================================================

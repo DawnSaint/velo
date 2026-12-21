@@ -373,6 +373,110 @@ export function extractHunks(lines: DiffLine[]): DiffHunk[] {
   return hunks
 }
 
+// ========== Hunk 内不等长行配对（相似度最大单调对齐）==========
+
+/** 基于 bigram Dice 系数估算两行文本相似度（0..1），O(|a|+|b|)。 */
+function lineSimilarity(a: string, b: string): number {
+  if (a === b) return 1
+  if (a.length < 2 || b.length < 2) return 0
+  const bigramsA = new Map<string, number>()
+  for (let i = 0; i < a.length - 1; i++) {
+    const bg = a.slice(i, i + 2)
+    bigramsA.set(bg, (bigramsA.get(bg) ?? 0) + 1)
+  }
+  let overlap = 0
+  for (let i = 0; i < b.length - 1; i++) {
+    const bg = b.slice(i, i + 2)
+    const count = bigramsA.get(bg)
+    if (count && count > 0) {
+      overlap++
+      bigramsA.set(bg, count - 1)
+    }
+  }
+  return (2 * overlap) / (a.length - 1 + b.length - 1)
+}
+
+type HunkAction =
+  | { kind: 'pair'; di: number; ii: number }
+  | { kind: 'delete'; di: number }
+  | { kind: 'insert'; ii: number }
+
+const MAX_HUNK_ALIGN_CELLS = 4000
+
+/**
+ * 为同一 hunk 内的 delete / insert 行序列计算单调配对方案。
+ * - 等长或超大 hunk 走原有按序逐对配对；
+ * - 不等长（如外部格式化导致整表微改 + 中间删/增 1 行）用 DP 最大化相似度之和，
+ *   让真正被删/增的那一行单独呈现，避免后续所有行错位配对成乱码 diff。
+ */
+function alignHunkActions(deletedTexts: string[], insertedTexts: string[]): HunkAction[] {
+  const D = deletedTexts.length
+  const I = insertedTexts.length
+  if (D === I || D * I > MAX_HUNK_ALIGN_CELLS) {
+    const actions: HunkAction[] = []
+    const pairCount = Math.min(D, I)
+    for (let idx = 0; idx < pairCount; idx++) actions.push({ kind: 'pair', di: idx, ii: idx })
+    for (let idx = pairCount; idx < D; idx++) actions.push({ kind: 'delete', di: idx })
+    for (let idx = pairCount; idx < I; idx++) actions.push({ kind: 'insert', ii: idx })
+    return actions
+  }
+
+  // pairBonus > min(D, I) 严格保证选满 min(D, I) 对，同时在所有合法单调配对中取总相似度最大者。
+  const pairBonus = Math.min(D, I) + 1
+  const cols = I + 1
+  const dp = new Float64Array((D + 1) * cols)
+  // 0 = pair, 1 = delete, 2 = insert
+  const choice = new Uint8Array((D + 1) * cols)
+
+  for (let i = 1; i <= D; i++) choice[i * cols] = 1
+  for (let j = 1; j <= I; j++) choice[j] = 2
+
+  for (let i = 1; i <= D; i++) {
+    const rowOff = i * cols
+    const prevRowOff = (i - 1) * cols
+    for (let j = 1; j <= I; j++) {
+      const scorePair = dp[prevRowOff + (j - 1)] + pairBonus + lineSimilarity(deletedTexts[i - 1], insertedTexts[j - 1])
+      const scoreDel = dp[prevRowOff + j]
+      const scoreIns = dp[rowOff + (j - 1)]
+      // 平局时优先跳过尾部多余行（与等长按序配对保持一致），仅当相似度严格更优时才错位配对。
+      if (scoreDel >= scorePair && scoreDel >= scoreIns) {
+        dp[rowOff + j] = scoreDel
+        choice[rowOff + j] = 1
+      }
+      else if (scoreIns >= scorePair) {
+        dp[rowOff + j] = scoreIns
+        choice[rowOff + j] = 2
+      }
+      else {
+        dp[rowOff + j] = scorePair
+        choice[rowOff + j] = 0
+      }
+    }
+  }
+
+  const actions: HunkAction[] = []
+  let i = D
+  let j = I
+  while (i > 0 || j > 0) {
+    const c = choice[i * cols + j]
+    if (c === 0) {
+      actions.push({ kind: 'pair', di: i - 1, ii: j - 1 })
+      i--
+      j--
+    }
+    else if (c === 1) {
+      actions.push({ kind: 'delete', di: i - 1 })
+      i--
+    }
+    else {
+      actions.push({ kind: 'insert', ii: j - 1 })
+      j--
+    }
+  }
+  actions.reverse()
+  return actions
+}
+
 // ========== 主函数 ==========
 
 /**
@@ -427,59 +531,55 @@ export function diffLines(oldText: string, newText: string): DiffLine[] {
         opIdx++
       }
 
-      // 有配对的 insert → 修改场景:逐行做字符级 inline diff
+      // 有配对的 insert → 修改场景:单调对齐后逐对做字符级 inline diff
       if (insertedTexts.length > 0) {
-        const pairCount = Math.min(deletedTexts.length, insertedTexts.length)
-        const refNewNum = insertedNewNums[0]
-        const refOldNum = deletedOldNums[0]
+        const actions = alignHunkActions(deletedTexts, insertedTexts)
+        let curOldNum = deletedOldNums[0]
+        let curNewNum = insertedNewNums[0]
 
-        // 预计算所有配对的字符级 diff,避免重复计算
-        const inlineDiffs: InlineDiffSegment[][] = []
-        for (let idx = 0; idx < pairCount; idx++) {
-          inlineDiffs.push(diffChars(deletedTexts[idx], insertedTexts[idx]))
-        }
-
-        // 交替输出配对的 removed + added 行(同 VSCode inline diff 语义:
-        // 先 removed 第 1 行,再 added 第 1 行,然后 removed 第 2 行...
-        // 用户可逐行对比而非"整块删除 + 整块新增")
-        // 同时附加合并渲染信息:removed 行标 mergedIntoNext,
-        // added 行带完整 mergedInlineDiff,供单行合并视图使用
-        for (let idx = 0; idx < pairCount; idx++) {
-          result.push({
-            type: 'removed',
-            text: deletedTexts[idx],
-            oldLineNumber: deletedOldNums[idx],
-            newLineNumber: insertedNewNums[idx],
-            inlineDiff: inlineDiffs[idx].filter(s => s.type !== 'added'),
-            mergedIntoNext: true,
-          })
-          result.push({
-            type: 'added',
-            text: insertedTexts[idx],
-            oldLineNumber: deletedOldNums[idx],
-            newLineNumber: insertedNewNums[idx],
-            inlineDiff: inlineDiffs[idx].filter(s => s.type !== 'removed'),
-            mergedInlineDiff: inlineDiffs[idx],
-          })
-        }
-
-        // 多余的 removed 行(删除多于新增)
-        for (let idx = pairCount; idx < deletedTexts.length; idx++) {
-          result.push({
-            type: 'removed',
-            text: deletedTexts[idx],
-            oldLineNumber: deletedOldNums[idx],
-            newLineNumber: refNewNum,
-          })
-        }
-        // 多余的 added 行(新增多于删除)
-        for (let idx = pairCount; idx < insertedTexts.length; idx++) {
-          result.push({
-            type: 'added',
-            text: insertedTexts[idx],
-            oldLineNumber: refOldNum,
-            newLineNumber: insertedNewNums[idx],
-          })
+        for (const action of actions) {
+          if (action.kind === 'pair') {
+            const { di, ii } = action
+            const segs = diffChars(deletedTexts[di], insertedTexts[ii])
+            result.push({
+              type: 'removed',
+              text: deletedTexts[di],
+              oldLineNumber: deletedOldNums[di],
+              newLineNumber: insertedNewNums[ii],
+              inlineDiff: segs.filter(s => s.type !== 'added'),
+              mergedIntoNext: true,
+            })
+            result.push({
+              type: 'added',
+              text: insertedTexts[ii],
+              oldLineNumber: deletedOldNums[di],
+              newLineNumber: insertedNewNums[ii],
+              inlineDiff: segs.filter(s => s.type !== 'removed'),
+              mergedInlineDiff: segs,
+            })
+            curOldNum = deletedOldNums[di] + 1
+            curNewNum = insertedNewNums[ii] + 1
+          }
+          else if (action.kind === 'delete') {
+            const { di } = action
+            result.push({
+              type: 'removed',
+              text: deletedTexts[di],
+              oldLineNumber: deletedOldNums[di],
+              newLineNumber: curNewNum,
+            })
+            curOldNum = deletedOldNums[di] + 1
+          }
+          else {
+            const { ii } = action
+            result.push({
+              type: 'added',
+              text: insertedTexts[ii],
+              oldLineNumber: curOldNum,
+              newLineNumber: insertedNewNums[ii],
+            })
+            curNewNum = insertedNewNums[ii] + 1
+          }
         }
       }
       else {

@@ -36,12 +36,27 @@
 
   table {
     border-collapse: collapse;
-    /* 默认 / 测量态:首个可见态就是内容自适应,不存在「先均分再跳变」的一帧。 */
+    /* 默认 / 回退态:首个可见态即内容自适应,不存在「先均分再跳变」的一帧。 */
     table-layout: auto;
     width: 100%;
     overflow: hidden;
     margin: 0; /* 由 .tableWrapper 接管 margin */
-    word-break: break-word;
+    overflow-wrap: break-word;
+  }
+
+  /* 测量态(仅在 rAF flush 同步读写期间瞬时挂载,paint 前立即切回 locked): */
+  /* 放开表格宽度并禁止软折行(white-space: pre 保留硬换行与连续空格),测出每列完整 */
+  /* 展示单行内容所需的固有宽度,避免多列表格在 100% 容器内被预先挤成单字竖排。 */
+  table[data-velo-widths='measuring'] {
+    table-layout: auto;
+    width: max-content;
+  }
+
+  table[data-velo-widths='measuring'] th,
+  table[data-velo-widths='measuring'] td {
+    white-space: pre;
+    word-break: normal;
+    overflow-wrap: normal;
   }
 
   /* 锁定态:colgroup 里全是 px 列宽(按 auto 实测宽度加权算出)。 */
@@ -140,10 +155,9 @@
   }
 }
 
-/* ============ 行列插入浮层(挂编辑器滚动容器内,position:absolute) ============ */
-/* 飞书风格:鼠标在表格内时,每条行/列分割线外侧显示灰色小圆点; */
-/* hover 圆点时圆点变蓝放大 + 显示 "+" 图标 + 高亮引导线。 */
-/* 圆点 20px 命中区(固定),内含 6px 灰点(::before) + "+" SVG(默认隐藏)。 */
+/* ============ 行列插入圆点与胶囊拾取条(挂编辑器滚动容器内,position:absolute) ============ */
+/* 仅在 hover / focus 某单元格时显示当前行与当前列的短胶囊拾取条及两侧插入圆点, */
+/* 拾取条与圆点共用同一水平/垂直中心线(由 tableInsertHandle.ts 的 TRACK_OFFSET 对齐)。 */
 
 /* 浮层容器:零尺寸 + pointer-events:none,不占布局空间、不拦截事件; */
 /* 子元素(dot/handle)各自设 pointer-events:auto 接收交互。 */
@@ -162,13 +176,13 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   cursor: pointer;
   pointer-events: auto;
 
-  /* 灰色小圆点(6px) — 默认形态 */
+  /* 灰色小圆点(4px) — 默认形态 */
   &::before {
     content: "";
     width: 4px;
@@ -190,8 +204,8 @@
 
   /* hover:圆点变主题色放大 + 显示 "+" */
   &:hover::before {
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     background: var(--md-doc-primary-color, #3370ff);
     box-shadow: 0 1px 4px color-mix(in srgb, var(--md-doc-primary-color, #3370ff) 35%, transparent);
   }
@@ -209,55 +223,69 @@
   background: var(--md-doc-primary-color, #3370ff);
 }
 
-/* ============ 行列拾取条(飞书风格,挂编辑器滚动容器内) ============ */
-/* 行条:紧贴表格左外边框,高度 = 整行高;列条:紧贴表格顶外边框,宽度 = 整列宽。 */
-/* 中间条矩形贴合(无圆角);只有首/末条在靠表格外侧的一侧加圆角(整齐+柔和)。 */
-/* hover 仅微深(不变大、不变蓝);当前被选中行/列才把对应条主题色实色高亮(.is-active)。 */
+/* ============ 行列胶囊拾取条(Typora v2 风格,与插入圆点共线) ============ */
+/* 外层 div 提供易点按的命中区(14px 宽/高),::before 居中绘 4px 粗的短圆角胶囊; */
+/* hover 加深,选中(.is-active)或拖选区间(.is-active-range)切主题色。 */
 .velo-t-pick-handle {
   position: absolute;
   z-index: 999; /* 低于 .velo-t-insert-dot 的 1000,hover 时 "+" 圆点完整浮在拾取条之上 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
   pointer-events: auto;
-  /* 底色取 header 背景色(和表头视觉一致),::before 默认形态(无 border-radius,矩形贴合) */
+
   &::before {
     content: "";
-    position: absolute;
-    inset: 0;
-    background: var(--velo-table-header-bg, #f7f8fa);
+    border-radius: 999px;
+    background: #c0c4cc;
     transition: background-color 0.15s ease;
   }
-  /* 行条:首个加左上圆角,末个加左下圆角(左外侧圆角) */
-  &.velo-t-pick-handle-row[data-edge="first"]::before {
-    border-top-left-radius: 3px;
+
+  &.velo-t-pick-handle-row::before {
+    width: 4px;
+    height: 100%;
   }
-  &.velo-t-pick-handle-row[data-edge="last"]::before {
-    border-bottom-left-radius: 3px;
+
+  &.velo-t-pick-handle-col::before {
+    width: 100%;
+    height: 4px;
   }
-  /* 列条:首个加左上圆角,末个加右上圆角(顶外侧圆角) */
-  &.velo-t-pick-handle-col[data-edge="first"]::before {
-    border-top-left-radius: 3px;
-  }
-  &.velo-t-pick-handle-col[data-edge="last"]::before {
-    border-top-right-radius: 3px;
-  }
-  /* hover:换成交互按压灰,不变大不变蓝(选中态才蓝)。 */
+
+  /* hover:加深中性灰(选中态才变主题色) */
   &:hover::before {
-    background: var(--surface-pressed);
+    background: var(--chrome-text-secondary);
   }
-  /* 当前整行/整列选中:主题色实色(取 activity 主题色),无外圈光晕 */
+
+  /* 当前整行/整列选中:主题色实色 */
   &.is-active::before {
     background: var(--md-doc-primary-color, #3370ff);
   }
-  /* 拖拽扩展选区区间高亮:比 is-active 稍浅的主题色实色(取 activity 主题色), */
-  /* 覆盖在 is-active 之上,给瞬时扩展态视觉反馈。 */
+
+  /* 拖拽扩展选区区间高亮:半透明主题色 */
   &.is-active-range::before {
     background: color-mix(in srgb, var(--md-doc-primary-color, #3370ff) 65%, transparent);
   }
-  /* 拖拽中的拾取条:仅提升 z-index 浮在 insert dot(1000) 之上,不加 ring/光晕, */
-  /* 视觉高亮统一由 `.is-active-range` 承载(起点在 pointerdown 时即加入选区), */
-  /* 让拖拽过程中起点与命中条始终保持同一种风格。 */
+
   &.is-dragging {
     z-index: 1001;
+  }
+}
+
+/* 相邻单元格切换时的平滑滑动动效（仅在同表切换活动格时挂载，滚动/缩放/初次显现时移除避免拖影） */
+.velo-t-insert-dots.velo-t-sliding .velo-t-pick-handle,
+.velo-t-insert-dots.velo-t-sliding .velo-t-insert-dot {
+  transition:
+    left 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .velo-t-insert-dots.velo-t-sliding .velo-t-pick-handle,
+  .velo-t-insert-dots.velo-t-sliding .velo-t-insert-dot {
+    transition: none;
   }
 }
 
@@ -279,9 +307,7 @@
   --velo-table-resize-handle: #4d8eff;
 }
 
-/* 暗色模式:浮层现在挂在编辑器滚动容器内,可读取 .velo-editor 的 CSS 变量, */
-/* 但 dark class 在 .velo-editor 上,浮层是它的兄弟(在滚动容器内而非 .velo-editor 内), */
-/* 仍需全局 .dark 选择器覆盖。 */
+/* 暗色模式:浮层挂在编辑器滚动容器内(与 .velo-editor 为兄弟),需走全局 .dark 覆盖。 */
 :is(.dark) .velo-t-insert-dot::before {
   background: #5c6066;
 }
@@ -294,13 +320,12 @@
   background: var(--md-doc-primary-color, #4d8eff);
 }
 
-/* 拾取条暗色:hover 换成表格分隔线暗色(#3a3a3a);active / active-range / dragging 仍为主题色。 */
 :is(.dark) .velo-t-pick-handle {
   &::before {
-    background: var(--surface-1);
+    background: #5c6066;
   }
   &:hover::before {
-    background: var(--surface-pressed);
+    background: var(--chrome-text-secondary);
   }
   &.is-active::before {
     background: var(--md-doc-primary-color, #4d8eff);
@@ -310,5 +335,22 @@
   }
   &.is-dragging {
     z-index: 1001;
+  }
+}
+
+/* 相邻单元格切换时的平滑滑动动效（仅在同表切换活动格时挂载，滚动/缩放/初次显现时移除避免拖影） */
+.velo-t-insert-dots.velo-t-sliding .velo-t-pick-handle,
+.velo-t-insert-dots.velo-t-sliding .velo-t-insert-dot {
+  transition:
+    left 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .velo-t-insert-dots.velo-t-sliding .velo-t-pick-handle,
+  .velo-t-insert-dots.velo-t-sliding .velo-t-insert-dot {
+    transition: none;
   }
 }

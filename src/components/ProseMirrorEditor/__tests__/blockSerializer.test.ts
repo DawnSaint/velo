@@ -330,4 +330,174 @@ describe('块级原文切片保真 (parseMarkdownForDoc)', () => {
     const out = serializeDocIncremental(deleted.doc, 'split-delete-doc')
     expect(out).toBe('* 星号列表 (128*-1)\n\n| 未对齐表 | 列 |\n|---|---|\n| 1 | 2 |\n')
   })
+
+  it('表格删行不改动其它行的对齐空格与分隔线（含 emoji UTF-16 长度差异），diff 严格 -1/+0', () => {
+    const raw = [
+      '| 模块名称    | 负责人 | 优先级 |  当前状态  |   预计完成时间   |',
+      '| ------- | :-: | :-: | :----: | :--------: |',
+      '| 用户登录与鉴权 |  张三 |  高  |  ✅ 已完成 | 2026-12-18 |',
+      '| 数据看板页面  |  李四 |  高  | 🔄 进行中 | 2026-12-23 |',
+      '| 导出报表功能  |  王五 |  中  |  ⏳ 待开始 | 2026-12-25 |',
+      '| 性能优化与压测 |  赵六 |  低  |  ⏳ 待开始 | 2026-12-28 |',
+      '',
+    ].join('\n')
+
+    const doc = parseMarkdownForDoc(raw, schema, 'table-del-row')
+    const table = doc.child(0)
+    // 删除第 2 条数据行（「数据看板页面」，即 table.child(2)）
+    const nextRows: PMNode[] = []
+    table.forEach((row, _off, idx) => {
+      if (idx !== 2) nextRows.push(row)
+    })
+    const nextTable = table.type.create(table.attrs, nextRows)
+    const state = EditorState.create({ schema, doc })
+    const next = state.apply(state.tr.replaceWith(0, table.nodeSize, nextTable))
+    const out = serializeDocIncremental(next.doc, 'table-del-row')
+
+    const expected = [
+      '| 模块名称    | 负责人 | 优先级 |  当前状态  |   预计完成时间   |',
+      '| ------- | :-: | :-: | :----: | :--------: |',
+      '| 用户登录与鉴权 |  张三 |  高  |  ✅ 已完成 | 2026-12-18 |',
+      '| 导出报表功能  |  王五 |  中  |  ⏳ 待开始 | 2026-12-25 |',
+      '| 性能优化与压测 |  赵六 |  低  |  ⏳ 待开始 | 2026-12-28 |',
+      '',
+    ].join('\n')
+    expect(out).toBe(expected)
+
+    const diff = diffLines(raw, out)
+    const added = diff.filter(l => l.type === 'added')
+    const removed = diff.filter(l => l.type === 'removed')
+    expect(added).toHaveLength(0)
+    expect(removed).toHaveLength(1)
+    expect(removed[0].text).toBe('| 数据看板页面  |  李四 |  高  | 🔄 进行中 | 2026-12-23 |')
+  })
+
+  it('表格原地修改单个单元格时，其余行与同行未改单元格均保留原始空格（含转义管道符）', () => {
+    const raw = [
+      '| 模块名称    | 负责人 | 备注       |',
+      '| ------- | :-: | -------- |',
+      '| 导出报表功能  |  王五 |  a \\| b  |',
+      '| 性能优化与压测 |  赵六 |  ⏳ 待开始 |',
+      '',
+    ].join('\n')
+
+    const doc = parseMarkdownForDoc(raw, schema, 'table-edit-cell')
+    let targetPos = -1
+    doc.descendants((node, pos) => {
+      if (node.isText && node.text === '王五') targetPos = pos
+    })
+    expect(targetPos).toBeGreaterThan(0)
+    const state = EditorState.create({ schema, doc })
+    const edited = state.apply(state.tr.insertText('六', targetPos + 2, targetPos + 2))
+    const out = serializeDocIncremental(edited.doc, 'table-edit-cell')
+
+    expect(out).toBe([
+      '| 模块名称    | 负责人 | 备注       |',
+      '| ------- | :-: | -------- |',
+      '| 导出报表功能  | 王五六 |  a \\| b  |',
+      '| 性能优化与压测 |  赵六 |  ⏳ 待开始 |',
+      '',
+    ].join('\n'))
+  })
+
+  it('表格移动行 / 拖拽列宽 / 改列对齐时最大限度复用原始行切片', () => {
+    const raw = [
+      '| A   | B   |',
+      '| --- | :-: |',
+      '|  1  |  x  |',
+      '|  2  |  y  |',
+      '',
+    ].join('\r\n')
+
+    const doc = parseMarkdownForDoc(raw, schema, 'table-ops')
+    const table = doc.child(0)
+
+    // 1) 交换两行数据：两行均保留原空格与 CRLF
+    const swapped = table.type.create(table.attrs, [table.child(0), table.child(2), table.child(1)])
+    const s1 = EditorState.create({ schema, doc }).apply(
+      EditorState.create({ schema, doc }).tr.replaceWith(0, table.nodeSize, swapped),
+    )
+    expect(serializeDocIncremental(s1.doc, 'table-ops')).toBe([
+      '| A   | B   |',
+      '| --- | :-: |',
+      '|  2  |  y  |',
+      '|  1  |  x  |',
+      '',
+    ].join('\r\n'))
+
+    // 2) 仅修改 cell colwidth（列宽拖拽）：不改写任何字节
+    const resizedRows: PMNode[] = []
+    table.forEach(row => {
+      const cells: PMNode[] = []
+      row.forEach((cell, _off, colIdx) => {
+        cells.push(colIdx === 0
+          ? cell.type.create({ ...cell.attrs, colwidth: [180] }, cell.content)
+          : cell)
+      })
+      resizedRows.push(row.type.create(row.attrs, cells))
+    })
+    const resized = table.type.create(table.attrs, resizedRows)
+    const s2 = EditorState.create({ schema, doc }).apply(
+      EditorState.create({ schema, doc }).tr.replaceWith(0, table.nodeSize, resized),
+    )
+    expect(serializeDocIncremental(s2.doc, 'table-ops')).toBe(raw)
+
+    // 3) 仅把第 0 列改为右对齐：仅第 0 列分隔符改变，表头、数据行与第 1 列 `:-:` 均保留
+    const alignedRows: PMNode[] = []
+    table.forEach(row => {
+      const cells: PMNode[] = []
+      row.forEach((cell, _off, colIdx) => {
+        cells.push(colIdx === 0
+          ? cell.type.create({ ...cell.attrs, alignment: 'right' }, cell.content)
+          : cell)
+      })
+      alignedRows.push(row.type.create(row.attrs, cells))
+    })
+    const aligned = table.type.create(table.attrs, alignedRows)
+    const s3 = EditorState.create({ schema, doc }).apply(
+      EditorState.create({ schema, doc }).tr.replaceWith(0, table.nodeSize, aligned),
+    )
+    expect(serializeDocIncremental(s3.doc, 'table-ops')).toBe([
+      '| A   | B   |',
+      '| -: | :-: |',
+      '|  1  |  x  |',
+      '|  2  |  y  |',
+      '',
+    ].join('\r\n'))
+  })
+
+  it('在表格前插入新段落的同时删除表格行，表格剩余行仍逐字节保留原文', () => {
+    const raw = [
+      '前段',
+      '',
+      '| 模块名称    |  当前状态  |',
+      '| ------- | :----: |',
+      '| 用户登录与鉴权 |  ✅ 已完成 |',
+      '| 数据看板页面  | 🔄 进行中 |',
+      '| 导出报表功能  |  ⏳ 待开始 |',
+      '',
+    ].join('\n')
+
+    const doc = parseMarkdownForDoc(raw, schema, 'table-and-para')
+    const p0 = doc.child(0)
+    const table = doc.child(1)
+    const nextTable = table.type.create(table.attrs, [table.child(0), table.child(1), table.child(3)])
+    const newDoc = schema.topNodeType.create(null, [
+      p0,
+      schema.node('paragraph', null, [schema.text('新增段')]),
+      nextTable,
+    ])
+    const out = serializeDocIncremental(newDoc, 'table-and-para')
+    expect(out).toBe([
+      '前段',
+      '',
+      '新增段',
+      '',
+      '| 模块名称    |  当前状态  |',
+      '| ------- | :----: |',
+      '| 用户登录与鉴权 |  ✅ 已完成 |',
+      '| 导出报表功能  |  ⏳ 待开始 |',
+      '',
+    ].join('\n'))
+  })
 })

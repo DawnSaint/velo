@@ -178,6 +178,31 @@ describe('markdownIO round-trip', () => {
     expect(aligns2).toEqual(aligns1)
   })
 
+  it('无基线直接序列化表格时关闭跨行空格对齐：删除含 astral emoji 行不改写其它行', () => {
+    const md = [
+      '| 模块名称 | 负责人 | 优先级 | 当前状态 | 预计完成时间 |',
+      '| - | :-: | :-: | :-: | :-: |',
+      '| 用户登录与鉴权 | 张三 | 高 | ✅ 已完成 | 2026-12-18 |',
+      '| 数据看板页面 | 李四 | 高 | 🔄 进行中 | 2026-12-23 |',
+      '| 导出报表功能 | 王五 | 中 | ⏳ 待开始 | 2026-12-25 |',
+    ].join('\n')
+    const doc = fromMarkdown(md, schema)
+    const full = toMarkdown(doc).trim()
+    expect(full).toBe(md)
+
+    // 删除含 🔄 的第 2 条数据行，其余行字符串完全不变
+    const table = doc.child(0)
+    const nextTable = table.type.create(table.attrs, [table.child(0), table.child(1), table.child(3)])
+    const nextDoc = schema.topNodeType.create(null, [nextTable])
+    const after = toMarkdown(nextDoc).trim()
+    expect(after).toBe([
+      '| 模块名称 | 负责人 | 优先级 | 当前状态 | 预计完成时间 |',
+      '| - | :-: | :-: | :-: | :-: |',
+      '| 用户登录与鉴权 | 张三 | 高 | ✅ 已完成 | 2026-12-18 |',
+      '| 导出报表功能 | 王五 | 中 | ⏳ 待开始 | 2026-12-25 |',
+    ].join('\n'))
+  })
+
   // v0.5.11:WYSIWYG 代码块行号是纯视觉装饰(Decoration.widget),不进
   // schema attrs、不进 markdown 序列化。round-trip 必须严格 idempotent。
   it('v0.5.11:code_block 行号不污染 markdown 文本', () => {

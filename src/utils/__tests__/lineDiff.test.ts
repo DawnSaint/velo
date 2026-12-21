@@ -387,6 +387,59 @@ describe('diffLines — 修改配对合并渲染', () => {
     const unchanged = diffLines('a', 'a')
     expect(unchanged.every(l => l.mergedIntoNext == null && l.mergedInlineDiff == null)).toBe(true)
   })
+
+  it('不等长 hunk 按相似度单调配对：中间删行 + 其余行空格微调时不把后续行错位配对', () => {
+    const oldMd = [
+      '| 模块名称    | 负责人 | 优先级 |  当前状态  |   预计完成时间   |',
+      '| ------- | :-: | :-: | :----: | :--------: |',
+      '| 用户登录与鉴权 |  张三 |  高  |  ✅ 已完成 | 2026-12-18 |',
+      '| 数据看板页面  |  李四 |  高  | 🔄 进行中 | 2026-12-23 |',
+      '| 导出报表功能  |  王五 |  中  |  ⏳ 待开始 | 2026-12-25 |',
+      '| 性能优化与压测 |  赵六 |  低  |  ⏳ 待开始 | 2026-12-28 |',
+    ].join('\n')
+    const newMd = [
+      '| 模块名称    | 负责人 | 优先级 |  当前状态 |   预计完成时间   |',
+      '| ------- | :-: | :-: | :---: | :--------: |',
+      '| 用户登录与鉴权 |  张三 |  高  | ✅ 已完成 | 2026-12-18 |',
+      '| 导出报表功能  |  王五 |  中  | ⏳ 待开始 | 2026-12-25 |',
+      '| 性能优化与压测 |  赵六 |  低  | ⏳ 待开始 | 2026-12-28 |',
+    ].join('\n')
+
+    const result = diffLines(oldMd, newMd)
+    const displayRows = result.filter(l => !l.mergedIntoNext)
+
+    // 被删除的「数据看板页面」应作为独立的纯 removed 行出现，而不是与「导出报表功能」混拼成 + 行
+    const pureDeleted = displayRows.filter(l => l.type === 'removed')
+    expect(pureDeleted).toHaveLength(1)
+    expect(pureDeleted[0].text).toContain('数据看板页面')
+
+    // 其余 5 行均与自身配对且全为纯字符删除（无任何伪造的新增内容）
+    const pairedAdded = displayRows.filter(l => l.type === 'added')
+    expect(pairedAdded).toHaveLength(5)
+    expect(pairedAdded.every(l => isPureCharRemoval(l))).toBe(true)
+  })
+
+  it('不等长 hunk 按相似度单调配对：中间插行 + 其余行微调时新行落在真实位置', () => {
+    const oldMd = [
+      '| 用户登录与鉴权 | 张三 | 2026-12-18 |',
+      '| 导出报表功能 | 王五 | 2026-12-25 |',
+    ].join('\n')
+    const newMd = [
+      '| 用户登录与鉴权  | 张三 | 2026-12-18 |',
+      '| 数据看板页面 | 李四 | 2026-12-23 |',
+      '| 导出报表功能  | 王五 | 2026-12-25 |',
+    ].join('\n')
+
+    const result = diffLines(oldMd, newMd)
+    const displayRows = result.filter(l => !l.mergedIntoNext)
+    expect(displayRows).toHaveLength(3)
+    expect(displayRows[0].text).toContain('用户登录与鉴权')
+    expect(displayRows[0].mergedInlineDiff).toBeDefined()
+    expect(displayRows[1].text).toContain('数据看板页面')
+    expect(displayRows[1].mergedInlineDiff).toBeUndefined()
+    expect(displayRows[2].text).toContain('导出报表功能')
+    expect(displayRows[2].mergedInlineDiff).toBeDefined()
+  })
 })
 
 // ========== isPureCharRemoval(纯字符删除判定) ==========

@@ -14,6 +14,7 @@ import {
   finalizeMarkdown,
   fromMarkdownAsyncWithBaseline,
   fromMarkdownWithBaseline,
+  serializeTableRow,
   toMarkdown,
   type RawDocBaseline,
 } from './markdownIO'
@@ -172,6 +173,267 @@ function serializeBlockWithEol(
   return eol === '\r\n' ? lf.replace(/\n/g, '\r\n') : lf
 }
 
+// ---- 表格行级 / 单元格级原文切片保真 ----
+// 仅在编辑已有磁盘表格且列数不变时启用：未改动的表头、分隔行、数据行（含原始对齐空格与
+// `-------` / `:----:` 形态）逐字节复用原文；原地修改单行时未触碰的单元格同样保留原空格。
+
+type TableAlign = 'center' | 'right' | null
+
+interface ParsedRawTableRow {
+  lead: string
+  cells: string[]
+  trail: string
+}
+
+/** 按 GFM 规则（前面连续反斜杠为偶数的 `|`）切分双侧封口表格行。 */
+function splitTableRowRaw(line: string): ParsedRawTableRow | null {
+  const pipePositions: number[] = []
+  let backslashes = 0
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i]
+    if (ch === '\\') {
+      backslashes++
+    }
+    else {
+      if (ch === '|' && (backslashes & 1) === 0) {
+        pipePositions.push(i)
+      }
+      backslashes = 0
+    }
+  }
+  if (pipePositions.length < 2) return null
+  const firstPipe = pipePositions[0]
+  const lastPipe = pipePositions[pipePositions.length - 1]
+  if (/[^ \t]/.test(line.slice(0, firstPipe)) || /[^ \t]/.test(line.slice(lastPipe + 1))) {
+    return null
+  }
+  const cells: string[] = []
+  for (let i = 0; i < pipePositions.length - 1; i++) {
+    cells.push(line.slice(pipePositions[i] + 1, pipePositions[i + 1]))
+  }
+  return {
+    lead: line.slice(0, firstPipe + 1),
+    cells,
+    trail: line.slice(lastPipe),
+  }
+}
+
+function readTableAlign(table: PMNode): TableAlign[] {
+  const header = table.firstChild
+  if (!header) return []
+  const out: TableAlign[] = []
+  header.forEach(cell => {
+    const a = cell.attrs.alignment as string | undefined
+    out.push(a === 'center' ? 'center' : a === 'right' ? 'right' : null)
+  })
+  return out
+}
+
+/** 比较两行各单元格内容是否等价（忽略 colwidth / alignment 等不影响行内容的 attrs）。 */
+function rowsContentEqual(a: PMNode, b: PMNode): boolean {
+  if (a.childCount !== b.childCount) return false
+  for (let i = 0; i < a.childCount; i++) {
+    if (!a.child(i).content.eq(b.child(i).content)) return false
+  }
+  return true
+}
+
+function serializeEditedTableRow(
+  curRow: PMNode,
+  origRow: PMNode | null,
+  origRawLine: string | null,
+): string {
+  if (origRow && origRawLine != null) {
+    if (rowsContentEqual(curRow, origRow)) return origRawLine
+    const parsedOrig = splitTableRowRaw(origRawLine)
+    const serRow = serializeTableRow(curRow)
+    const parsedSer = splitTableRowRaw(serRow)
+    if (
+      parsedOrig && parsedSer
+      && parsedOrig.cells.length === curRow.childCount
+      && parsedSer.cells.length === curRow.childCount
+      && origRow.childCount === curRow.childCount
+    ) {
+      const merged = parsedOrig.cells.map((rawCell, c) => (
+        curRow.child(c).content.eq(origRow.child(c).content) ? rawCell : parsedSer.cells[c]
+      ))
+      return parsedOrig.lead + merged.join('|') + parsedOrig.trail
+    }
+    return serRow
+  }
+  return serializeTableRow(curRow)
+}
+
+function formatAlignDelimiterCell(align: TableAlign): string {
+  if (align === 'center') return ' :-: '
+  if (align === 'right') return ' -: '
+  return ' - '
+}
+
+function serializeTableWithBaseline(
+  curTable: PMNode,
+  origTable: { node: PMNode; raw: string },
+  eol: '\r\n' | '\n',
+): string | null {
+  if (curTable.childCount < 1 || origTable.node.childCount < 1) return null
+  const origLines = origTable.raw.split(/\r?\n/)
+  // GFM 顶层表格严格每行对应 1 行文本（表头 + 分隔行 + N 条数据行 = childCount + 1）。
+  if (origLines.length !== origTable.node.childCount + 1) return null
+
+  const colCount = curTable.child(0).childCount
+  if (colCount === 0 || origTable.node.child(0).childCount !== colCount) return null
+  for (let r = 1; r < curTable.childCount; r++) {
+    if (curTable.child(r).childCount !== colCount) return null
+  }
+  for (let r = 1; r < origTable.node.childCount; r++) {
+    if (origTable.node.child(r).childCount !== colCount) return null
+  }
+
+  const headerLine = serializeEditedTableRow(
+    curTable.child(0),
+    origTable.node.child(0),
+    origLines[0],
+  )
+
+  const origAlign = readTableAlign(origTable.node)
+  const curAlign = readTableAlign(curTable)
+  const alignUnchanged = origAlign.length === curAlign.length
+    && origAlign.every((a, i) => a === curAlign[i])
+  let delimLine: string
+  if (alignUnchanged) {
+    delimLine = origLines[1]
+  }
+  else {
+    const parsedDelim = splitTableRowRaw(origLines[1])
+    if (parsedDelim && parsedDelim.cells.length === colCount) {
+      const mergedDelim = parsedDelim.cells.map((rawCell, c) => (
+        curAlign[c] === origAlign[c] ? rawCell : formatAlignDelimiterCell(curAlign[c])
+      ))
+      delimLine = parsedDelim.lead + mergedDelim.join('|') + parsedDelim.trail
+    }
+    else {
+      delimLine = `|${curAlign.map(formatAlignDelimiterCell).join('|')}|`
+    }
+  }
+
+  const curBodyCount = curTable.childCount - 1
+  const origBodyCount = origTable.node.childCount - 1
+  const curBody: PMNode[] = []
+  for (let r = 0; r < curBodyCount; r++) curBody.push(curTable.child(r + 1))
+  const origBody: PMNode[] = []
+  for (let r = 0; r < origBodyCount; r++) origBody.push(origTable.node.child(r + 1))
+
+  const matchedOrigRow = new Int32Array(curBodyCount).fill(-1)
+  const usedOrig = new Uint8Array(origBodyCount)
+
+  // Pass 1：PM 引用相等（单调快路径）
+  let minOrig = 0
+  for (let r = 0; r < curBodyCount; r++) {
+    for (let oi = minOrig; oi < origBodyCount; oi++) {
+      if (!usedOrig[oi] && curBody[r] === origBody[oi]) {
+        matchedOrigRow[r] = oi
+        usedOrig[oi] = 1
+        minOrig = oi + 1
+        break
+      }
+    }
+  }
+
+  // Pass 2：锚点间隙内按内容等价单调匹配（覆盖整表 replaceWith / 删行 / Undo）
+  let prevR = -1
+  let prevOi = -1
+  for (let r = 0; r <= curBodyCount; r++) {
+    const isEnd = r === curBodyCount
+    const anchorOi = isEnd ? origBodyCount : matchedOrigRow[r]
+    if (!isEnd && anchorOi < 0) continue
+    if (r - prevR > 1 && anchorOi - prevOi > 1) {
+      let curMinOi = prevOi + 1
+      for (let cr = prevR + 1; cr < r && curMinOi < anchorOi; cr++) {
+        for (let oi = curMinOi; oi < anchorOi; oi++) {
+          if (!usedOrig[oi] && rowsContentEqual(curBody[cr], origBody[oi])) {
+            matchedOrigRow[cr] = oi
+            usedOrig[oi] = 1
+            curMinOi = oi + 1
+            break
+          }
+        }
+      }
+    }
+    prevR = r
+    prevOi = anchorOi
+  }
+
+  // Pass 3：非单调兜底（覆盖拖拽移动行 / 交换行）
+  for (let r = 0; r < curBodyCount; r++) {
+    if (matchedOrigRow[r] >= 0) continue
+    for (let oi = 0; oi < origBodyCount; oi++) {
+      if (!usedOrig[oi] && rowsContentEqual(curBody[r], origBody[oi])) {
+        matchedOrigRow[r] = oi
+        usedOrig[oi] = 1
+        break
+      }
+    }
+  }
+
+  // Pass 4：同长间隙槽位对齐（原地修改单格时定位到对应原始行以做单元格级保真）
+  const slotOrigRow = new Int32Array(curBodyCount).fill(-1)
+  prevR = -1
+  prevOi = -1
+  for (let r = 0; r <= curBodyCount; r++) {
+    const isEnd = r === curBodyCount
+    const anchorOi = isEnd ? origBodyCount : matchedOrigRow[r]
+    if (!isEnd && anchorOi < 0) continue
+    const spanLen = r - prevR - 1
+    if (spanLen > 0 && spanLen === anchorOi - prevOi - 1) {
+      let allUnused = true
+      for (let k = 1; k <= spanLen; k++) {
+        if (usedOrig[prevOi + k]) {
+          allUnused = false
+          break
+        }
+      }
+      if (allUnused) {
+        for (let k = 1; k <= spanLen; k++) {
+          slotOrigRow[prevR + k] = prevOi + k
+        }
+      }
+    }
+    prevR = r
+    prevOi = anchorOi
+  }
+
+  const lines: string[] = [headerLine, delimLine]
+  for (let r = 0; r < curBodyCount; r++) {
+    const oi = matchedOrigRow[r]
+    if (oi >= 0) {
+      lines.push(origLines[2 + oi])
+    }
+    else {
+      const slotOi = slotOrigRow[r]
+      lines.push(
+        slotOi >= 0
+          ? serializeEditedTableRow(curBody[r], origBody[slotOi], origLines[2 + slotOi])
+          : serializeTableRow(curBody[r]),
+      )
+    }
+  }
+  return lines.join(eol)
+}
+
+/** 判两张表是否共享至少一行内容（供间隙块数变化时把被编辑的表格回配到原始表格基线）。 */
+function tablesShareRow(a: PMNode, b: PMNode): boolean {
+  if (a.childCount < 1 || b.childCount < 1) return false
+  if (a.child(0).childCount !== b.child(0).childCount) return false
+  if (rowsContentEqual(a.child(0), b.child(0))) return true
+  for (let i = 1; i < a.childCount; i++) {
+    const rowA = a.child(i)
+    for (let j = 1; j < b.childCount; j++) {
+      if (rowsContentEqual(rowA, b.child(j))) return true
+    }
+  }
+  return false
+}
+
 function serializeWithRawBaseline(
   doc: PMNode,
   baseline: IndexedRawBaseline,
@@ -270,6 +532,41 @@ function serializeWithRawBaseline(
     }
   }
 
+  // Pass 3b：间隙内块数有增删时（例如在表格旁增删段落的同时又删改表格行），
+  // slotOrig 为 -1；单独为被改动的 table 在同间隙内按共享行回配原始 table 基线。
+  const tableOrig = new Int32Array(slotOrig)
+  if (R > 0) {
+    const usedTableOrig = new Uint8Array(R)
+    for (let j = 0; j < M; j++) {
+      if (tableOrig[j] >= 0) usedTableOrig[tableOrig[j]] = 1
+    }
+    let prevJ = -1
+    let prevOrig = -1
+    for (let j = 0; j <= M; j++) {
+      const isEnd = j === M
+      const anchorOrig = isEnd ? R : matchedOrig[j]
+      if (!isEnd && anchorOrig < 0) continue
+      if (j - prevJ > 1 && anchorOrig - prevOrig > 1) {
+        for (let cj = prevJ + 1; cj < j; cj++) {
+          if (tableOrig[cj] >= 0 || curReal[cj].type.name !== 'table') continue
+          for (let oi = prevOrig + 1; oi < anchorOrig; oi++) {
+            if (
+              !usedTableOrig[oi]
+              && origReal[oi].node.type.name === 'table'
+              && tablesShareRow(curReal[cj], origReal[oi].node)
+            ) {
+              tableOrig[cj] = oi
+              usedTableOrig[oi] = 1
+              break
+            }
+          }
+        }
+      }
+      prevJ = j
+      prevOrig = anchorOrig
+    }
+  }
+
   // 3. 判定各原始空白间隙是否原样保留
   const leadPreserved = R > 0 && slotOrig[0] === 0 && curEmptyCount[0] === gaps[0].emptyCount
 
@@ -298,7 +595,7 @@ function serializeWithRawBaseline(
     && slotOrig[M - 1] === R - 1
     && curEmptyCount[M] === gaps[R].emptyCount
 
-  // 4. 拼接全文：净块与净间隙逐字节复用原文切片，脏块单独走 toMarkdown
+  // 4. 拼接全文：净块与净间隙逐字节复用原文切片，脏块单独走 toMarkdown（表格优先走行级保真）
   let out = leadPreserved ? gaps[0].raw : eol.repeat(curEmptyCount[0])
   for (let j = 0; j < M; j++) {
     const oi = matchedOrig[j]
@@ -306,7 +603,11 @@ function serializeWithRawBaseline(
       out += origReal[oi].raw
     }
     else {
-      out += serializeBlockWithEol(doc, curReal[j], eol, useWeakCache)
+      const tOi = curReal[j].type.name === 'table' ? tableOrig[j] : -1
+      const preservedTable = tOi >= 0 && origReal[tOi].node.type.name === 'table'
+        ? serializeTableWithBaseline(curReal[j], origReal[tOi], eol)
+        : null
+      out += preservedTable ?? serializeBlockWithEol(doc, curReal[j], eol, useWeakCache)
     }
     if (j < M - 1) {
       const gapOi = interGapOrig[j]

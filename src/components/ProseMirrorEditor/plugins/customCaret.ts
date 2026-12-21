@@ -137,6 +137,8 @@ class CaretView {
   private el: HTMLDivElement
   private raf: number | null = null
   private ro: ResizeObserver | null = null
+  private onTableLayout: () => void
+  private onInnerScroll: () => void
 
   constructor(private readonly view: EditorView) {
     this.el = document.createElement('div')
@@ -150,6 +152,14 @@ class CaretView {
       this.ro = new ResizeObserver(() => this.schedule())
       this.ro.observe(view.dom)
     }
+    // 插入/删除列时 CaretView 的 rAF 可能先于 AutoWidthTableView.flush() 执行，
+    // 导致自绘光标停留在锁定列宽前的旧坐标（如新列右侧）；收到布局锁定事件后在
+    // 同一帧 paint 前同步重算，避免光标先偏右、点击后再跳回左侧。
+    this.onTableLayout = () => this.sync()
+    view.dom.addEventListener('velo:table-layout-change', this.onTableLayout)
+    // 宽表 .tableWrapper 横向滚动时同步更新空单元格内自绘光标位置
+    this.onInnerScroll = () => this.schedule()
+    view.dom.addEventListener('scroll', this.onInnerScroll, { passive: true, capture: true })
     caretViews.set(view, this)
     this.schedule()
   }
@@ -265,6 +275,8 @@ class CaretView {
     this.raf = null
     this.ro?.disconnect()
     this.ro = null
+    this.view.dom.removeEventListener('velo:table-layout-change', this.onTableLayout)
+    this.view.dom.removeEventListener('scroll', this.onInnerScroll, true)
     this.hide()
     this.el.remove()
     caretViews.delete(this.view)
