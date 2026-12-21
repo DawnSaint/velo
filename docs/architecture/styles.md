@@ -61,7 +61,7 @@
 - **`components`**：跨组件共享语义类（`context-menu.css`、`settings.css`、`.velo-scroll*`、`.velo-splitter*`），位于 `utilities` 之下，允许组件侧 Tailwind 工具类直接覆盖尺寸/间距
 - **`editor`**：ProseMirror 编辑器内容样式，位于 `base` 之上避免被 Preflight 重置，位于 `utilities` 之下允许容器外壳工具类生效
 - **`utilities`**：Tailwind v4 工具类
-- **无层（高于所有 `@layer`）**：`editor-cm.css`（对抗 CM6 `style-mod` 运行时注入的无层 `<style>`）、`body.velo-dragging-sidebar .velo-editor` 与 Vue `<style scoped>`
+- **无层（高于所有 `@layer`）**：`editor-cm.css`（对抗 CM6 `style-mod` 运行时注入的无层 `<style>`）、`body.velo-dragging-sidebar .velo-editor`、`html.theme-switching` 主题瞬切锁与 `::view-transition-*(root)`，以及 Vue `<style scoped>`
 
 命名：编辑器 DOM 用 `editor-<功能>.css`，独立组件（math / mermaid / footnote / context-menu / settings）不带前缀，由 `index.css` 通过 `@import './xxx.css' layer(...);` 引入。
 
@@ -125,7 +125,8 @@
 
 - **三态**：`editorStore.themeMode` = `'system'`（默认）/ `'light'` / `'dark'`；`darkMode` 是 computed，不直接持久化。旧设置文件的 `darkMode: boolean` 在 hydrate 时迁移。
 - **首屏定色**：`themeMode` 与 `shellLayout` 各有一份 localStorage 镜像（`src/utils/themeBoot.ts`），供 `index.html` 的同步脚本 `public/theme-boot.js` 在外部 CSS 之前按 `dark × layout` 定下 `.dark`、`data-layout` 与兜底背景色；store 初值也读镜像，磁盘 hydrate 后回写。三者同源，避免异步读盘导致整页翻面。改 KEY / 枚举 / 色值必须同步 `public/theme-boot.js`（纯 JS，不能 import TS；CSP 只允许 `'self'`）。
-- **两种触发源**：Vue 组件 UI 用全局 `<html class="dark">` / 根 div `.dark`（Tailwind `dark:`）；编辑器内容用 `.velo-editor.dark`（SCSS 三路选择器，`_editor-dark.scss` 用 `:is(.dark .velo-editor, .velo-editor.dark)` 折叠）。
+- **两种触发源**：Vue 组件 UI 用全局 `<html class="dark">` / 根 div `.dark`（Tailwind `dark:`）；编辑器内容用 `.velo-editor.dark`（三路选择器，`editor-dark.css` 用 `:is(.dark .velo-editor, .velo-editor.dark)` 折叠）。
+- **无闪烁切换（瞬切锁 + View Transitions 渐进增强）**：明暗切换统一经 `editorStore.setThemeMode` / `setSystemDarkMode` → `src/utils/themeTransition.ts`（`runThemeTransition`），并由 `App.vue` 的 `darkMode` sync watcher 兜底 `suppressThemeTransitions`。切换窗口内挂无层 `html.theme-switching`（`transition: none !important`）阻止带 hover transition 的控件慢半拍变色闪烁，待 Vue `nextTick` patch 与样式 flush 完成后由 `document.startViewTransition` 对前后整页快照执行统一 180ms cross-fade；不支持 View Transitions 或开启 `prefers-reduced-motion` 时自动降级为零闪烁瞬切。
 - **导出 HTML** 无运行时 class 切换，走 `@media (prefers-color-scheme: dark)`。
 
 ### CSS 变量

@@ -91,7 +91,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 
 ### 源码编辑 session 七件套
 
-`imageEdit` / `linkClick` / `markSourceEdit` / `htmlSourceEdit` / `emojiSourceEdit` / `charRefSourceEdit` / `escapeSourceEdit` 共享同一状态机：进入 = 把渲染节点临时替换成源码纯文本；用户键入 = 普通事务（state 随位置平移）；移出 / Escape = commit 或还原。共用辅助在 `editor/sourceEditSession.ts`（`getSourceEditRanges` 供 `toMarkdown` 用占位符绕开转义）；瞬时视图切换事务挂 `editor/transactionMeta.ts` 的 `SKIP_CONTENT_EMIT`。其中 `markSourceEdit` / `linkClick` 展开态通过 `editor/inlineSourceDecorations.ts` 在 `props.decorations` 实时叠加 Typora / Obsidian 风格装饰（定界符与链接 URL 挂浅灰 `.velo-md-syntax` / `.velo-md-link-url`，内容区复用 `.velo-md-*` 保持原排版样式，语法改坏时装饰实时撤回），不改动底层纯文本 session 状态机。
+`imageEdit` / `linkClick` / `markSourceEdit` / `htmlSourceEdit` / `emojiSourceEdit` / `charRefSourceEdit` / `escapeSourceEdit` 共享同一状态机：进入 = 把渲染节点临时替换成源码纯文本；用户键入 = 普通事务（state 随位置平移）；移出 / Escape = commit 或还原。共用辅助在 `editor/sourceEditSession.ts`（`getSourceEditRanges` 供 `toMarkdown` 用占位符绕开转义）；瞬时视图切换事务挂 `editor/transactionMeta.ts` 的 `SKIP_CONTENT_EMIT`。其中 `markSourceEdit` / `linkClick` 展开态通过 `editor/inlineSourceDecorations.ts` 在 `props.decorations` 实时叠加 Typora / Obsidian 风格装饰（定界符与链接 URL 挂浅灰 `.velo-md-syntax` / `.velo-md-link-url`，内容区复用 `.velo-md-*` 保持原排版样式，语法改坏时装饰实时撤回），不改动底层纯文本 session 状态机。凡可能与 `.velo-md-code` 重叠的独立 `Decoration.inline` 插件（`cjkLetterSpacing` / `escapeSourceEdit` / `charRefSourceEdit`）须通过 `getInlineCodeSourceRanges` 避让行内代码内容区，否则 ProseMirror 拍平重叠装饰会把单枚代码胶囊（如 `` `__粗体__` ``）按内层边界拆裂成多段带 padding/圆角的独立胶囊。
 
 ## 关键取舍
 

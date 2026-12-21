@@ -180,9 +180,9 @@
   .cjk-spacing {
     letter-spacing: 0.06em;
   }
-  pre, code, .velo-md-code {
-    .cjk-spacing {
-      letter-spacing: 0;
-    }
+  pre .cjk-spacing,
+  code .cjk-spacing,
+  .velo-md-code.cjk-spacing {
+    letter-spacing: 0;
   }
 }

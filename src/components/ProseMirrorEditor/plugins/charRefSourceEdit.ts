@@ -26,6 +26,7 @@ import {
   getCharRefSegments,
 } from '../editor/charRef'
 import type { CharRefSegment } from '../editor/charRef'
+import { getInlineCodeSourceRanges } from '../editor/inlineSourceDecorations'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { findHighlightKey, isFindReplaceActive } from '../findreplace/findHighlight'
 import type { FindHighlight } from '../findreplace/findHighlight'
@@ -196,13 +197,33 @@ export function recheckCharRefReveal(view: EditorView): void {
 let lastDoc: PMNode | null = null
 let lastDecos: DecorationSet | null = null
 let lastFindHl: FindHighlight | null = null
+let lastHadCodeSession = false
 
 const RAW_LITERAL_EXCLUDED_BLOCKS = new Set([
   'code_block', 'math_block', 'frontmatter', 'html_block',
 ])
 
+function collectExpandedInlineCodeRanges(state: EditorState): Array<[number, number]> {
+  const ranges: Array<[number, number]> = []
+  const markSession = markSourceEditKey.getState(state)?.session
+  if (markSession && markSession.editTo > markSession.editFrom) {
+    const source = state.doc.textBetween(markSession.editFrom, markSession.editTo, '\n', '\n')
+    for (const [f, t] of getInlineCodeSourceRanges(source, 'mark')) {
+      ranges.push([markSession.editFrom + f, markSession.editFrom + t])
+    }
+  }
+  const linkSession = linkClickPluginKey.getState(state)?.session
+  if (linkSession && linkSession.editTo > linkSession.editFrom) {
+    const source = state.doc.textBetween(linkSession.editFrom, linkSession.editTo, '\n', '\n')
+    for (const [f, t] of getInlineCodeSourceRanges(source, 'link')) {
+      ranges.push([linkSession.editFrom + f, linkSession.editFrom + t])
+    }
+  }
+  return ranges
+}
+
 /** doc 里已经是字面量的实体(mark/emoji 源码编辑态、代码块外的裸串)上浅灰色。 */
-function collectRawLiteralDecorations(doc: PMNode): Decoration[] {
+function collectRawLiteralDecorations(doc: PMNode, excludedCodeRanges: Array<[number, number]>): Decoration[] {
   const decos: Decoration[] = []
   doc.descendants((node, pos, parent) => {
     if (!node.isText || !node.text || !node.text.includes('&')) return
@@ -211,7 +232,10 @@ function collectRawLiteralDecorations(doc: PMNode): Decoration[] {
     CHAR_REF_RE.lastIndex = 0
     let m: RegExpExecArray | null
     while ((m = CHAR_REF_RE.exec(node.text)) !== null) {
-      decos.push(Decoration.inline(pos + m.index, pos + m.index + m[0].length, {
+      const from = pos + m.index
+      const to = from + m[0].length
+      if (excludedCodeRanges.some(([ef, et]) => from < et && to > ef)) continue
+      decos.push(Decoration.inline(from, to, {
         class: 'velo-char-ref-source',
       }))
     }
@@ -271,12 +295,24 @@ export const charRefSourceEditPlugin = new Plugin<CharRefSourceEditState>({
     decorations(state) {
       const hl = findHighlightKey.getState(state)
       const activeHl = hl?.active && hl.matches.length ? hl : null
-      // 面板没开时纯按 doc 引用 memo;面板打开时 match 坐标会随导航变化,重算。
-      if (state.doc === lastDoc && lastDecos && !activeHl && !lastFindHl) return lastDecos
-      const decos = collectRawLiteralDecorations(state.doc)
+      const codeRanges = collectExpandedInlineCodeRanges(state)
+      const hasCodeSession = codeRanges.length > 0
+      // 面板没开且无活跃行内代码展开态时纯按 doc 引用 memo;否则重算。
+      if (
+        state.doc === lastDoc
+        && lastDecos
+        && !activeHl
+        && !lastFindHl
+        && !hasCodeSession
+        && !lastHadCodeSession
+      ) {
+        return lastDecos
+      }
+      const decos = collectRawLiteralDecorations(state.doc, codeRanges)
       if (activeHl) decos.push(...collectFindMatchDecorations(state.doc, activeHl))
       lastDoc = state.doc
       lastFindHl = activeHl
+      lastHadCodeSession = hasCodeSession
       lastDecos = DecorationSet.create(state.doc, decos)
       return lastDecos
     },

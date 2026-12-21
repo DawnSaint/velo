@@ -26,6 +26,7 @@ import {
   expandedOffsetFor,
   hasEscapeMark,
 } from '../editor/escape'
+import { getInlineCodeSourceRanges } from '../editor/inlineSourceDecorations'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { findHighlightKey, isFindReplaceActive } from '../findreplace/findHighlight'
 import type { FindHighlight } from '../findreplace/findHighlight'
@@ -279,14 +280,21 @@ export function recheckEscapeReveal(view: EditorView): void {
   view.dispatch(view.state.tr.setMeta(escapeSourceEditKey, { type: 'check' } as EscapeMeta))
 }
 
-function collectSlashDecorationsInRange(doc: PMNode, from: number, to: number): Decoration[] {
+function collectSlashDecorationsInRange(
+  doc: PMNode,
+  from: number,
+  to: number,
+  excludeRelativeRanges: Array<[number, number]> = [],
+): Decoration[] {
   const decos: Decoration[] = []
   if (to <= from) return decos
   const text = doc.textBetween(from, to, '\n', '\n')
   ESCAPE_PAIR_RE.lastIndex = 0
   let m: RegExpExecArray | null
   while ((m = ESCAPE_PAIR_RE.exec(text)) !== null) {
-    decos.push(Decoration.inline(from + m.index, from + m.index + 1, {
+    const idx = m.index
+    if (excludeRelativeRanges.some(([ef, et]) => idx >= ef && idx < et)) continue
+    decos.push(Decoration.inline(from + idx, from + idx + 1, {
       class: 'velo-escape-slash',
     }))
   }
@@ -336,10 +344,12 @@ export const escapeSourceEditPlugin = new Plugin<EscapeSourceEditState>({
       for (const r of revealed) {
         decos.push(...collectSlashDecorationsInRange(state.doc, r.from, r.to))
       }
-      // markSourceEdit 展开态中的 `\*` / `\[` 同步给 `\` 挂浅灰提示色。
+      // markSourceEdit 展开态中的 `\*` / `\[` 同步给 `\` 挂浅灰提示色（跳过行内代码区，防误染与拆分胶囊）。
       const markSession = markSourceEditKey.getState(state)?.session
-      if (markSession) {
-        decos.push(...collectSlashDecorationsInRange(state.doc, markSession.editFrom, markSession.editTo))
+      if (markSession && markSession.editTo > markSession.editFrom) {
+        const source = state.doc.textBetween(markSession.editFrom, markSession.editTo, '\n', '\n')
+        const codeRanges = getInlineCodeSourceRanges(source, 'mark')
+        decos.push(...collectSlashDecorationsInRange(state.doc, markSession.editFrom, markSession.editTo, codeRanges))
       }
       const hl = findHighlightKey.getState(state)
       if (hl?.active && hl.matches.length) {

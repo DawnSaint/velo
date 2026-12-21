@@ -63,6 +63,22 @@ export function scanLinkSourceSpans(source: string): InlineDecoSpan[] {
   return spans
 }
 
+/** 返回源码字符串中所有行内代码内容区（`.velo-md-code`）的相对区间 `[from, to]`。 */
+export function getInlineCodeSourceRanges(
+  source: string,
+  mode: 'mark' | 'link',
+): Array<[number, number]> {
+  if (!source.includes('`')) return []
+  const spans = mode === 'link' ? scanLinkSourceSpans(source) : scanInlineMarkSpans(source)
+  const ranges: Array<[number, number]> = []
+  for (const s of spans) {
+    if (s.className === 'velo-md-code') {
+      ranges.push([s.from, s.to])
+    }
+  }
+  return ranges
+}
+
 /** 将相对区间转成 ProseMirror Decoration.inline 列表，并按 [editFrom, editTo] 边界钳位。 */
 export function buildInlineSourceDecorations(
   source: string,

@@ -186,7 +186,7 @@ export function useCommandPaletteItems(opts: {
         title: editorStore.darkMode ? t('commands.palette.switchToLight') : t('commands.palette.switchToDark'),
         group: 'app',
         keywords: ['theme', 'dark', 'light', '暗色', '浅色', '主题', '深色', '夜间', '日间'],
-        run: () => { editorStore.themeMode = editorStore.darkMode ? 'light' : 'dark' },
+        run: () => { editorStore.setThemeMode(editorStore.darkMode ? 'light' : 'dark') },
       },
       {
         id: 'editor.toggleShellLayout',

@@ -18,6 +18,7 @@ import {
   writeSidebarOpenMirror,
   type ShellLayout,
 } from '@/utils/themeBoot'
+import { runThemeTransition } from '@/utils/themeTransition'
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { currentLocale, localePreference, setLocalePreference, type LocalePreference } from '@/i18n'
 
@@ -112,6 +113,31 @@ export const useEditorStore = defineStore('editor', () => {
   const darkMode = computed(() =>
     themeMode.value === 'system' ? systemDarkMode.value : themeMode.value === 'dark',
   )
+  /** 切换主题模式：仅在实际发生明暗翻面时走 View Transitions / 瞬切锁，避免无意义整页快照。 */
+  function setThemeMode(mode: ThemeMode): void {
+    if (themeMode.value === mode) return
+    const nextDark = mode === 'system' ? systemDarkMode.value : mode === 'dark'
+    if (nextDark !== darkMode.value) {
+      runThemeTransition(() => {
+        themeMode.value = mode
+      })
+    }
+    else {
+      themeMode.value = mode
+    }
+  }
+  /** 响应系统深浅色变更：处于跟随系统且实际明暗变化时走同一过渡管线。 */
+  function setSystemDarkMode(isDark: boolean): void {
+    if (systemDarkMode.value === isDark) return
+    if (themeMode.value === 'system' && isDark !== darkMode.value) {
+      runThemeTransition(() => {
+        systemDarkMode.value = isDark
+      })
+    }
+    else {
+      systemDarkMode.value = isDark
+    }
+  }
   /** 界面语言偏好：'system' | 'zh-CN' | 'en-US'。双向桥接 src/i18n，驱动热切换、localStorage 镜像与磁盘持久化。 */
   const locale = computed<LocalePreference>({
     get: () => localePreference.value,
@@ -326,9 +352,11 @@ export const useEditorStore = defineStore('editor', () => {
     fontFamily,
     fontMono,
     themeMode,
+    setThemeMode,
     locale,
     shellLayout,
     systemDarkMode,
+    setSystemDarkMode,
     darkMode,
     codeLightTheme,
     codeDarkTheme,

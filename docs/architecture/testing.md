@@ -38,13 +38,13 @@
 
 ### 测试分层与规模
 
-148 个测试文件，按「越便宜越优先」分布：
+149 个测试文件，按「越便宜越优先」分布：
 
 | 位置 | 数量 | 覆盖重点 |
 | --- | --- | --- |
 | `src/i18n/__tests__/` | 2 | 国际化核心引擎（翻译、插值、复数、回落、系统探测、格式化器）与中英词条键/占位符完整性 |
 | `src/components/ProseMirrorEditor/__tests__/` | 62 | 编辑器核心：markdownIO round-trip / 块级增量序列化 / 语法实时转换 / Enter·Backspace·Shift+Enter 键位链 / 数学·emoji·char_ref·escape·HTML 图片源码会话与行内展开态装饰 / 表格 CellSelection 与剪贴板 / 折叠占位符 / CJK 排版三件套 / diff 语义化装饰 / 代码高亮 |
-| `src/utils/__tests__/` | 18 | 纯函数：fuzzy / outline / quickCommand / commandPalette / quickOpenIndex / workspaceSearch(JS + Rust) / lineDiff / diffAnchors / imageSrc / imagePath / markdownPath / documentStats / statusPath / breadcrumbs / revealHeading / shortcuts / formatError |
+| `src/utils/__tests__/` | 19 | 纯函数：fuzzy / outline / quickCommand / commandPalette / quickOpenIndex / workspaceSearch(JS + Rust) / lineDiff / diffAnchors / imageSrc / imagePath / markdownPath / documentStats / statusPath / breadcrumbs / revealHeading / shortcuts / formatError / themeTransition |
 | `src/components/__tests__/` | 18 | 组件：QuickCommandPanel / WorkspaceSearchPanel / FileTree / Sidebar / SidebarSegmentedNav / StatusCapsule / SourceModeEditor / DiffView / DiffOverviewRuler / VeloConfirmDialog / TabContextMenu / FileMenuButton / crossModeSync / treeUtils / MermaidContextMenu / ImagePreviewLightbox / TableSizePicker / ShortcutsGroup |
 | `src/stores/__tests__/` | 11 | Pinia：document（多标签 + 自动保存快照下沉）/ workspace / migration（settings v1→vN、workspaces v1→v5）/ recentFiles / versionHistory / system / editor / export / confirm / notify / shortcuts |
 | `ProseMirrorEditor/plugins/__tests__/` | 11 | 插件：resolvePlugins / remarkAlert / preserveEmptyLine / charRefSourceEdit / escapeSourceEdit / focusMode / linkClick / linkSyntax / sessionRetreat / slashCommand / typewriterMode |

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 import {
   buildFontStack,
@@ -511,5 +511,60 @@ describe('clampZoomLevel', () => {
     expect(clampZoomLevel(Number.NaN)).toBe(ZOOM_LEVEL_DEFAULT)
     expect(clampZoomLevel(Number.POSITIVE_INFINITY)).toBe(ZOOM_LEVEL_MAX)
     expect(clampZoomLevel(Number.NEGATIVE_INFINITY)).toBe(ZOOM_LEVEL_MIN)
+  })
+})
+
+describe('editor store setThemeMode / setSystemDarkMode 过渡门控', () => {
+  const originalStartViewTransitionDesc = Object.getOwnPropertyDescriptor(document, 'startViewTransition')
+
+  beforeEach(() => {
+    setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    document.documentElement.classList.remove('theme-switching')
+    if (originalStartViewTransitionDesc) {
+      Object.defineProperty(document, 'startViewTransition', originalStartViewTransitionDesc)
+    }
+    else {
+      Reflect.deleteProperty(document, 'startViewTransition')
+    }
+  })
+
+  it('仅在实际发生明暗翻面时触发 View Transition，无视觉翻面的切换直接更新', () => {
+    const startViewTransition = vi.fn((cb: () => void) => {
+      cb()
+      return { finished: Promise.resolve() }
+    })
+    Object.defineProperty(document, 'startViewTransition', {
+      configurable: true,
+      writable: true,
+      value: startViewTransition,
+    })
+
+    const store = useEditorStore()
+    store.themeMode = 'light'
+    store.systemDarkMode = false
+
+    // light → system（系统同为浅色）：darkMode 不变，不触发 View Transition
+    store.setThemeMode('system')
+    expect(store.themeMode).toBe('system')
+    expect(store.darkMode).toBe(false)
+    expect(startViewTransition).not.toHaveBeenCalled()
+
+    // system 下系统变为深色：darkMode 翻面，触发 View Transition
+    store.setSystemDarkMode(true)
+    expect(store.darkMode).toBe(true)
+    expect(startViewTransition).toHaveBeenCalledTimes(1)
+
+    // system(暗) → dark(暗)：darkMode 不变，不触发 View Transition
+    store.setThemeMode('dark')
+    expect(store.themeMode).toBe('dark')
+    expect(startViewTransition).toHaveBeenCalledTimes(1)
+
+    // dark → light：darkMode 翻面，触发 View Transition
+    store.setThemeMode('light')
+    expect(store.darkMode).toBe(false)
+    expect(startViewTransition).toHaveBeenCalledTimes(2)
   })
 })

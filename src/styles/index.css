@@ -287,3 +287,27 @@ body.velo-dragging-sidebar .velo-editor {
   max-width: var(--velo-drag-editor-width, auto) !important;
   flex-shrink: 0;
 }
+
+/* 主题明暗切换瞬切锁 + View Transitions 整页统一淡入淡出（无层以高于全部 @layer）：
+ * 切主题瞬间全局禁用 CSS transition，防止带 hover transition 的控件慢半拍变色闪烁；
+ * 支持 View Transitions 的 WebView 由浏览器对前后整页快照做统一 180ms cross-fade，
+ * 不支持或开启减少动效时自动降级为零闪烁瞬切。 */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0.01ms !important;
+  }
+}

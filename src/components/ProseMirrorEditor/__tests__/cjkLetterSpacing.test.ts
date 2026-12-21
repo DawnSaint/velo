@@ -10,23 +10,26 @@
 // 7. 增量更新:删除 CJK 段部分字符 → 装饰正确更新
 
 import { afterEach, describe, expect, it } from 'vitest'
-import { EditorState } from 'prosemirror-state'
+import { EditorState, TextSelection } from 'prosemirror-state'
+import type { Plugin } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import { schema } from '../editor/schema'
 import { fromMarkdown } from '../editor/markdownIO'
 import { cjkLetterSpacingPlugin } from '../plugins/cjkLetterSpacing'
+import { markSourceEditPlugin } from '../plugins/markSourceEdit'
+import { linkClickPlugin } from '../plugins/linkClick'
 
 // ============================================================
 //  工具
 // ============================================================
 
-function makeView(initialMd: string): EditorView {
+function makeView(initialMd: string, extraPlugins: Plugin[] = []): EditorView {
   const container = document.createElement('div')
   document.body.appendChild(container)
   const state = EditorState.create({
     schema,
     doc: fromMarkdown(initialMd, schema),
-    plugins: [cjkLetterSpacingPlugin],
+    plugins: [...extraPlugins, cjkLetterSpacingPlugin],
   })
   return new EditorView(container, { state })
 }
@@ -123,6 +126,69 @@ describe('cjkLetterSpacingPlugin', () => {
     const spans = cjkSpans(view)
     expect(spans.length).toBe(1)
     expect(spans[0]!.textContent).toBe('你界')
+    view.destroy()
+  })
+
+  it('8. 行内代码内 CJK（折叠态）→ 不添加 .cjk-spacing 装饰', () => {
+    const view = makeView('或 `__粗体__`。')
+    const spans = cjkSpans(view).map(el => el.textContent)
+    expect(spans).toEqual(['或', '。'])
+    expect(view.dom.querySelectorAll('code .cjk-spacing')).toHaveLength(0)
+    view.destroy()
+  })
+
+  it('9. 行内代码展开态（markSourceEdit）→ .velo-md-code 不被 .cjk-spacing 拆成三段', () => {
+    const view = makeView('或 `__粗体__`。', [markSourceEditPlugin])
+    // 光标落入行内代码 `__粗体__` 内部，触发 markSourceEdit 展开
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 5)))
+    expect(view.state.doc.textContent).toBe('或 `__粗体__`。')
+
+    const codeSpans = Array.from(view.dom.querySelectorAll('.velo-md-code'))
+    expect(codeSpans).toHaveLength(1)
+    expect(codeSpans[0]!.textContent).toBe('__粗体__')
+    expect(codeSpans[0]!.classList.contains('cjk-spacing')).toBe(false)
+
+    // 外部正文 CJK 仍保留字间距
+    expect(cjkSpans(view).map(el => el.textContent)).toEqual(['或', '。'])
+    view.destroy()
+  })
+
+  it('10. 嵌套粗体与行内代码展开态 → 仅行内代码区跳过 .cjk-spacing，外层中文保留', () => {
+    const view = makeView('**中文 `__粗体__` 中文**', [markSourceEditPlugin])
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3)))
+
+    const codeSpans = Array.from(view.dom.querySelectorAll('.velo-md-code'))
+    expect(codeSpans).toHaveLength(1)
+    expect(codeSpans[0]!.textContent).toBe('__粗体__')
+    expect(cjkSpans(view).map(el => el.textContent)).toEqual(['中文', '中文'])
+    view.destroy()
+  })
+
+  it('11. 链接内含行内代码展开态（linkClick）→ .velo-md-code 保持单段胶囊', () => {
+    const view = makeView('前 [`__粗体__`](./a.md) 后', [linkClickPlugin])
+    const anchor = view.dom.querySelector('a')!
+    anchor.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+    const codeSpans = Array.from(view.dom.querySelectorAll('.velo-md-code'))
+    expect(codeSpans).toHaveLength(1)
+    expect(codeSpans[0]!.textContent).toBe('__粗体__')
+    expect(cjkSpans(view).map(el => el.textContent)).toEqual(['前', '后'])
+    view.destroy()
+  })
+
+  it('12. 边界删除（删首字）与切换 code mark → 增量更新正确', () => {
+    const view = makeView('你好')
+    // 删除首字「你」(pos 1..2)
+    view.dispatch(view.state.tr.delete(1, 2))
+    expect(cjkSpans(view).map(el => el.textContent)).toEqual(['好'])
+
+    // 添加 code mark → 移除 .cjk-spacing；移除 code mark → 恢复 .cjk-spacing
+    const codeMark = schema.marks.code.create()
+    view.dispatch(view.state.tr.addMark(1, 2, codeMark))
+    expect(cjkSpans(view)).toHaveLength(0)
+
+    view.dispatch(view.state.tr.removeMark(1, 2, schema.marks.code))
+    expect(cjkSpans(view).map(el => el.textContent)).toEqual(['好'])
     view.destroy()
   })
 })

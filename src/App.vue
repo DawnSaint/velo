@@ -63,6 +63,7 @@ import {
   type CliArgsPayload,
 } from '@/tauri/window'
 import { writeThemeModeMirror, writeShellLayoutMirror } from '@/utils/themeBoot'
+import { isThemeTransitionActive, suppressThemeTransitions } from '@/utils/themeTransition'
 
 import { isMacOS as isMacOSPlatform } from '@/utils/platform'
 const tauri = isTauri()
@@ -509,13 +510,21 @@ watch(
 // matchMedia listener 维护），否则由 themeMode 直接决定。
 watch(
   () => store.darkMode,
-  (val) => {
-    document.documentElement.classList.toggle('dark', val)
+  (val, oldVal) => {
+    if (oldVal === undefined || isThemeTransitionActive()) {
+      document.documentElement.classList.toggle('dark', val)
+      return
+    }
+    // 兜底：若由 hydrate 或其他路径直接改动 darkMode（未经过 setThemeMode），
+    // 仍用瞬切锁压住各控件的 hover transition，避免闪烁。
+    suppressThemeTransitions(() => {
+      document.documentElement.classList.toggle('dark', val)
+    })
     // mermaid(pele)图表的 SVG 颜色全部走 --pele-* CSS 变量(_mermaid.scss
     // .dark 规则),类名切换即完成明暗翻面 —— 无需再派发 velo:theme-change
     // 通知重渲染(原 mermaid.js 需要删缓存重渲,pele 零重渲染)。
   },
-  { immediate: true },
+  { immediate: true, flush: 'sync' },
 )
 
 // 主题色 CSS 变量同步到 <html>。**必须在 setup 顶层注册(不能放 onMounted 内)**:
@@ -552,7 +561,7 @@ watch(
 const darkMediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
 store.systemDarkMode = darkMediaQuery.matches
 const onSystemThemeChange = (e: MediaQueryListEvent) => {
-  store.systemDarkMode = e.matches
+  store.setSystemDarkMode(e.matches)
 }
 darkMediaQuery.addEventListener('change', onSystemThemeChange)
 

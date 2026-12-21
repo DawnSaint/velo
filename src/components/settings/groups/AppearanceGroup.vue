@@ -376,7 +376,7 @@ const darkThemeOptions = computed<VeloSelectOption[]>(() => [
             :class="store.themeMode === opt.value
               ? 'bg-[var(--surface-2)] font-medium text-[var(--chrome-text-active)] shadow-xs dark:bg-[var(--surface-3)]'
               : 'text-[var(--chrome-text-secondary)] hover:text-[var(--chrome-text-active)]'"
-            @click="store.themeMode = opt.value"
+            @click="store.setThemeMode(opt.value)"
           >
             {{ opt.label }}
           </button>

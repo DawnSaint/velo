@@ -269,4 +269,15 @@ describe('字符实体源码态', () => {
     expect(charRefSourceEditKey.getState(view.state)?.revealed).toHaveLength(0)
     view.destroy()
   })
+
+  it('行内代码展开态含 `&nbsp;` 时不挂 .velo-char-ref-source，不拆断 .velo-md-code 胶囊', () => {
+    const view = mountView('前 `a &nbsp; b` 后', [markSourceEditPlugin])
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 5)))
+    expect(view.state.doc.textContent).toBe('前 `a &nbsp; b` 后')
+    expect(view.dom.querySelectorAll('.velo-char-ref-source')).toHaveLength(0)
+    const codeSpans = Array.from(view.dom.querySelectorAll('.velo-md-code'))
+    expect(codeSpans).toHaveLength(1)
+    expect(codeSpans[0]!.textContent).toBe('a &nbsp; b')
+    view.destroy()
+  })
 })
