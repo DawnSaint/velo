@@ -23,6 +23,7 @@ export default {
   frontmatter: {
     formatTitle: 'Current format: {current}. Click to switch to {next}',
     formatAria: 'Current format {current}, click to switch',
+    copy: 'Copy Front Matter',
   },
   html: {
     editSource: 'Edit HTML source',

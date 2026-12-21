@@ -1,159 +1,223 @@
-/* YAML / TOML Front Matter — Typora 风格 styled code block。 */
+/* YAML / TOML Front Matter — 统一为代码块形态（悬浮胶囊 + 左侧 gutter 折叠 + 折叠态预览卡片）。 */
 /* */
 /* NodeView 结构(见 FrontmatterNodeView.ts): */
 /*   <div class="velo-frontmatter" data-type="frontmatter" data-lang="yaml|toml"> */
-/*     <div class="velo-frontmatter-header"> */
-/*       <button velo-frontmatter-fold-btn ▼>折叠 chevron</button> */
-/*       <span class="velo-frontmatter-title">Front Matter</span> */
-/*       <button velo-frontmatter-lang data-lang="yaml|toml">YAML / TOML</button> */
+/*     <div class="velo-frontmatter-header" data-fold-state="expanded|collapsed"> */
+/*       <button class="velo-icon-btn velo-frontmatter-fold-btn">左侧 gutter 折叠 chevron</button> */
+/*       <div class="velo-code-fold-summary">首行高亮预览 + YAML/TOML · N 行</div> */
+/*       <div class="velo-frontmatter-capsule"> */
+/*         [icon + YAML/TOML 切换 | 复制] */
+/*       </div> */
 /*     </div> */
 /*     <pre><code>...YAML / TOML content...</code></pre> */
 /*   </div> */
 /* */
-/* 与 code_block 视觉区分:不同背景色 + 标题栏 + 等宽字体。 */
-/* pre 不继承 .velo-editor pre 的 shiki 变量(无高亮),用自己的色板。 */
+/* <pre> / <code> / shiki token / 暗色翻面与滚动条直接复用 editor-code.css 的 `.velo-editor pre` 规则。 */
 /* 导出 HTML 剥离 frontmatter(walker case 'yaml'/'toml' → ''),不需要导出样式。 */
 
-.velo-editor {
-  .velo-frontmatter {
-    margin: 1em 0;
-    border: 1px solid var(--surface-border);
-    border-radius: 8px;
-    background: var(--shiki-light-bg, #f7f8fa);
-    overflow: hidden;
+.velo-editor .velo-frontmatter {
+  position: relative;
+  margin: 1em 0;
+  overflow: visible;
 
-    /* header 标题栏 —— flex 行:chevron(绝对定位左) | title(撑满) | lang(右) */
-    .velo-frontmatter-header {
-      position: relative; /* chevron 绝对定位锚点 */
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 8px 6px 28px; /* 左侧让出 chevron 宽度;右侧留给 lang 呼吸 */
-      font-size: 0.8em;
-      font-weight: 600;
-      color: var(--chrome-text-secondary, #6b7280);
+  > .velo-frontmatter-header {
+    position: relative;
+    box-sizing: border-box;
+    height: 0;
+    margin: 0;
+    padding: 0;
+    z-index: 4;
+    pointer-events: none;
+
+    /* 左侧 gutter 折叠 chevron(对齐 .velo-code-fold-btn / .velo-fold-toggle) */
+    > .velo-frontmatter-fold-btn {
+      position: absolute;
+      left: -28px;
+      top: 1.55em;
+      transform: translateY(-50%);
+      width: 28px;
+      height: 28px;
+      padding: 0 4px 0 0;
+      box-sizing: border-box;
+      justify-content: center;
+      color: var(--editor-text-muted);
       background: transparent;
-      border-bottom: 1px solid var(--surface-border);
-      user-select: none;
-      -webkit-user-select: none;
+      opacity: 0;
+      pointer-events: auto;
+      transition: opacity 0.14s ease, color 0.12s ease;
 
-      /* 标题文本 "Front Matter" —— 占据 chevron 与 lang 之间的剩余空间 */
-      .velo-frontmatter-title {
-        flex: 1;
-        min-width: 0;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        user-select: none;
-        -webkit-user-select: none;
+      svg {
+        width: 14px;
+        height: 14px;
+        transition: transform 0.2s ease;
       }
 
-      /* 格式切换(header 右侧 "YAML"/"TOML") —— 纯文字,点击切换种类。 */
-      > .velo-frontmatter-lang {
-        flex: none;
-        padding: 0;
-        font: inherit; /* 继承 header 字号 / 字重,融入标题栏 */
-        font-family: inherit;
-        color: var(--editor-text-muted);
-        background: none;
-        border: none;
-        cursor: pointer;
-        user-select: none;
-        white-space: nowrap;
-        line-height: 1.2;
-        &:hover { color: var(--md-doc-primary-color, #3b82f6); }
-      }
-
-      /* chevron(▼),contentEditable=false(不抢 PM 光标) */
-      /* .velo-icon-btn 提供基础,这里只写差异——1.4em 尺寸 + absolute 定位 + */
-      /* dimmed 常态(opacity 0.7)hover 主色 + SVG rotate 折叠态。 */
-      > .velo-frontmatter-fold-btn {
-        position: absolute;
-        left: 6px;
-        top: 50%;
-        transform: translateY(-50%);
-        width: 1.4em;
-        height: 1.4em;
-        color: var(--editor-text-muted);
-        opacity: 0.7;
-        svg {
-          transition: transform 0.2s ease;
-        }
-        &:hover {
-          opacity: 1;
-          color: var(--md-doc-primary-color, #3b82f6);
-        }
-      }
-
-      /* 已折叠态:chevron 常驻 + svg rotate(-90deg ▼ → ▶) */
-      > .velo-frontmatter-fold-btn[data-fold-state='collapsed'] {
+      &:hover {
+        background: transparent;
+        color: var(--md-doc-primary-color, #3b82f6);
         opacity: 1;
-        svg { transform: rotate(-90deg); }
       }
     }
 
-    /* 折叠态:pre display:none,header 独立卡片(全圆角) */
-    &.is-collapsed {
-      > pre { display: none; }
-      /* 去掉 header 的 border-bottom:展开时它是 header/pre 分隔线, */
-      /* 折叠时 pre 已隐,这条线会和 wrapper 底边重合 → "两层下边框"。 */
-      > .velo-frontmatter-header { border-bottom: none; }
+    /* 折叠态摘要行:展开态隐藏 */
+    > .velo-code-fold-summary {
+      display: none;
+      align-items: center;
+      gap: 0.75em;
+      width: 100%;
+      min-height: 1.6em;
+      min-width: 0;
+      user-select: none;
     }
 
-    /* contentDOM — YAML 语法高亮复用 shiki dual-theme 机制(codeHighlightPlugin */
-    /* 对 frontmatter 节点写 --shiki-light/dark inline 变量,token span 由 */
-    /* `.velo-editor pre span { color: var(--shiki-light) }` 从 */
-    /* _editor-code.scss 接管)。pre 背景/边框自管以区分普通代码块, */
-    /* 文本基础色走 shiki 变量,与 code_block 同一套切色路径。 */
-    > pre {
-      margin: 0;
-      padding: 0.75em 1em;
-      border: none;
-      border-radius: 0;
-      background: transparent;
-      overflow-x: auto;
+    /* 右上角跨骑顶边悬浮胶囊(与 .velo-code-capsule 同几何与海拔) */
+    > .velo-frontmatter-capsule {
+      position: absolute;
+      top: 0;
+      right: 12px;
+      transform: translateY(-65%) translateY(2px);
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 2.4em;
+      padding: 0 7px 0 14px;
+      border-radius: 9999px;
+      background: var(--surface-3);
+      border: 1px solid var(--surface-border);
+      box-shadow: var(--shadow-popover);
+      color: var(--chrome-text-primary);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.15s ease, visibility 0.15s ease, transform 0.15s ease;
+    }
+  }
 
-      code {
-        background: none;
-        padding: 0;
-        font-size: 0.9em;
-        font-family: var(--font-mono);
-        color: var(--shiki-light, #333);
-        tab-size: 4;
-        -moz-tab-size: 4;
-      }
+  /* <pre> 复用 editor-code.css 的圆角 / 底色 / 内边距 / 滚动条 / shiki 高亮，仅收掉自身外边距 */
+  > pre {
+    margin: 0;
+  }
+}
+
+.velo-frontmatter-lang-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  color: inherit;
+  user-select: none;
+
+  > .velo-code-lang-icon {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    opacity: 0.85;
+
+    svg {
+      width: 1.05em;
+      height: 1.05em;
     }
   }
 }
 
-/* 暗色模式 */
-:is(.dark .velo-editor, .velo-editor.dark) {
-  .velo-frontmatter {
-    border-color: var(--surface-border);
-    background: var(--surface-1, #151820);
+.velo-frontmatter-lang {
+  flex: none;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 9999px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.78em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+  color: var(--chrome-text-primary);
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, color 0.12s ease;
 
-    .velo-frontmatter-header {
-      color: var(--editor-text-muted);
-      background: transparent;
-      border-bottom-color: var(--surface-border);
+  &:hover {
+    background: var(--surface-hover);
+    color: var(--md-doc-primary-color, #3b82f6);
+  }
+}
 
-      > .velo-frontmatter-lang {
-        color: var(--editor-text-muted);
-        &:hover { color: var(--md-doc-primary-color, #60a5fa); }
-      }
+/* 展开态显现条件:hover 块/胶囊、胶囊内聚焦、或光标在块内且编辑器有焦点。 */
+/* 仅 hover 左侧 gutter 折叠按钮时只显按钮本身,不误触右上悬浮胶囊。 */
+.velo-editor .velo-frontmatter:not(.is-collapsed):is(
+  :has(> pre:hover),
+  :has(.velo-frontmatter-capsule:hover),
+  :focus-within
+),
+.velo-editor .ProseMirror:focus-within .velo-frontmatter.velo-code-active:not(.is-collapsed) {
+  > .velo-frontmatter-header > .velo-frontmatter-capsule {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(-65%);
+  }
 
-      > .velo-frontmatter-fold-btn {
-        color: var(--editor-text-muted);
-        &:hover { color: var(--md-doc-primary-color, #60a5fa); }
+  > .velo-frontmatter-header > .velo-frontmatter-fold-btn {
+    opacity: 0.85;
+  }
+}
+
+/* 折叠态:pre 隐藏,header 退化为纯展示紧凑圆角横条卡片;折叠按钮保持在左侧 gutter 原位常驻 */
+.velo-editor .velo-frontmatter.is-collapsed {
+  > pre {
+    display: none;
+  }
+
+  > .velo-frontmatter-header {
+    display: flex;
+    align-items: flex-start;
+    height: auto;
+    min-height: 3.1em;
+    padding: 0.75em 1em;
+    pointer-events: auto;
+    cursor: pointer;
+    background-color: var(--shiki-light-bg);
+    border-radius: 8px;
+
+    > .velo-frontmatter-fold-btn {
+      opacity: 1;
+
+      svg {
+        transform: rotate(-90deg);
       }
     }
 
-    > pre {
-      background: transparent;
+    > .velo-code-fold-summary {
+      display: flex;
+    }
 
-      code {
-        color: var(--shiki-dark, #c9d1d9);
-      }
+    > .velo-frontmatter-capsule {
+      display: none;
     }
   }
+}
+
+/* 暗色模式(三路命中,对齐 editor-code.css) */
+html.dark .velo-editor .velo-frontmatter.is-collapsed > .velo-frontmatter-header,
+.dark .velo-editor .velo-frontmatter.is-collapsed > .velo-frontmatter-header,
+.velo-editor.dark .velo-frontmatter.is-collapsed > .velo-frontmatter-header {
+  background-color: var(--shiki-dark-bg);
+
+  .velo-code-fold-preview,
+  .velo-code-fold-preview span {
+    color: var(--shiki-dark);
+  }
+}
+
+html.dark .velo-editor .velo-frontmatter-fold-btn:hover,
+.dark .velo-editor .velo-frontmatter-fold-btn:hover,
+.velo-editor.dark .velo-frontmatter-fold-btn:hover {
+  background: transparent;
+  color: var(--md-doc-primary-color, #60a5fa);
+}
+
+html.dark .velo-editor .velo-frontmatter-lang:hover,
+.dark .velo-editor .velo-frontmatter-lang:hover,
+.velo-editor.dark .velo-frontmatter-lang:hover {
+  color: var(--md-doc-primary-color, #60a5fa);
 }

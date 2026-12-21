@@ -91,6 +91,7 @@ import { scanDoc } from './docScanCache'
 import { viewportKey } from './viewportPlugin'
 import { t } from '@/i18n'
 import { LOCALE_CHANGED_META } from '../editor/transactionMeta'
+import { cancelFoldAnimations, runSectionFoldAnimation } from './foldAnimation'
 // useFoldStore / useDocumentStore 在 view factory 内 lazy 调用 —— 模块顶层
 // 调 pinia 还没就绪,view factory 跑时已经在 component context 内。
 
@@ -431,6 +432,48 @@ function visitBlocksInRange(
 
 let currentView: EditorView | null = null
 
+/** 交互式切换 heading / list_item 折叠状态，同步 dispatch 并播放 WAAPI 过渡动效。 */
+function toggleFoldWithAnimation(view: EditorView, contentStart: number, btn?: HTMLElement): void {
+  if (view.isDestroyed) return
+  const s = foldKey.getState(view.state)
+  const currentlyCollapsed = s ? s.collapsedSet.has(contentStart) : false
+  const nextCollapsed = !currentlyCollapsed
+
+  if (btn) {
+    btn.setAttribute('data-fold-state', nextCollapsed ? 'collapsed' : 'expanded')
+    btn.title = nextCollapsed ? t('editor.fold.expand') : t('editor.fold.collapse')
+    btn.setAttribute('aria-label', btn.title)
+  }
+
+  const triggerPos = contentStart - 1
+  const triggerNode = triggerPos >= 0 && triggerPos < view.state.doc.content.size
+    ? view.state.doc.nodeAt(triggerPos)
+    : null
+  const dispatchToggle = () => {
+    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: contentStart }))
+  }
+
+  if (
+    triggerNode
+    && (triggerNode.type.name === 'heading' || triggerNode.type.name === 'list_item')
+  ) {
+    const range = computeFoldRange(triggerNode, contentStart, view.state.doc)
+    if (range && range[1] > range[0]) {
+      runSectionFoldAnimation(
+        view,
+        triggerNode.type.name as 'heading' | 'list_item',
+        triggerPos,
+        range,
+        nextCollapsed,
+        dispatchToggle,
+      )
+      return
+    }
+  }
+
+  dispatchToggle()
+}
+
 function makeToggleWidget(
   isCollapsed: boolean,
   stableKey: string,
@@ -462,21 +505,7 @@ function makeToggleWidget(
     e.stopPropagation()
     const view = currentView
     if (!view || view.isDestroyed) return
-    // **关键 1**:PM widget 在 key 不变时复用旧 DOM element,factory 不再
-    // 被调,闭包里的 `isCollapsed` 永远是初值 → 第二次点击 `!isCollapsed`
-    // 算的是初值的反,看起来"点不动"。修法:从 `view.state` 的 plugin
-    // collapsedSet 读**真实当前** fold state(每次点击都现读,不被闭包
-    // 锁住)。
-    // **关键 2**:click 立即翻 attribute(给 CSS transition 用),再 dispatch
-    // meta。PM widget 因 key 不变会复用旧 DOM,attribute 变化 → CSS
-    // transition 播放 rotate 0 ↔ -90deg。
-    const s = foldKey.getState(view.state)
-    const currentlyCollapsed = s ? s.collapsedSet.has(contentStart) : isCollapsed
-    const nextCollapsed = !currentlyCollapsed
-    btn.setAttribute('data-fold-state', nextCollapsed ? 'collapsed' : 'expanded')
-    btn.title = nextCollapsed ? t('editor.fold.expand') : t('editor.fold.collapse')
-    btn.setAttribute('aria-label', btn.title)
-    view.dispatch(view.state.tr.setMeta(foldKey, { toggle: contentStart }))
+    toggleFoldWithAnimation(view, contentStart, btn)
   })
   return btn
 }
@@ -629,26 +658,20 @@ function addCodeBlockDecos(
 }
 
 /**
- * frontmatter 折叠渲染钩子(空实现):折叠**视觉层**由 FrontmatterNodeView 的
- * `update()` 自管(dom.classList.toggle('is-collapsed', ...)),本函数仅作
- * 类型钩子保留,让 buildDecorations 的 frontmatter 分支可以无遗漏地走到。
- *
- * 为什么不走 Decoration.node:
- *   frontmatter schema content 是 'text*'(纯文本,无块子),外层由 NodeView 原子
- *   渲染。Decoration.node 要么装饰整个 NodeView wrapper(整个 header+pre
- *   一起被 velo-folded display:none,不符合"保留 header"的设计),要么因
- *   找不到对应 DOM 节点被 PM 静默丢弃。故视觉折叠由 NodeView 自管。
- *
- * foldDecoration 仍集中管理折叠状态(collapsedSet + stableKey + tr.mapping
- * 跟住 + ensureFoldExpandedAt 白名单 + file 切换灌入),本函数不做装饰推送。
+ * frontmatter 折叠装饰：给 NodeView 外层挂 `is-collapsed` class（不挂 `velo-folded`，
+ * 否则整个 header+pre 会一起被隐藏），同时驱动 PM 在非点击路径（initCollapsed /
+ * ensureFoldExpandedAt）回调 `FrontmatterNodeView.update()` 同步按钮与摘要预览。
  */
 function addFrontmatterDecos(
-  _node: PMNode,
-  _pos: number,
-  _deco: FoldState,
-  _decos: Decoration[],
+  node: PMNode,
+  pos: number,
+  deco: FoldState,
+  decos: Decoration[],
 ) {
-  // 视觉折叠由 FrontmatterNodeView.update() 通过 dom.classList 自管
+  if (!deco.collapsedSet.has(pos + 1)) return
+  decos.push(
+    Decoration.node(pos, pos + node.nodeSize, { class: 'is-collapsed' }),
+  )
 }
 
 function applyFoldRange(
@@ -975,7 +998,7 @@ const foldDecoPlugin = new Plugin<FoldState>({
         const ancestor = $pos.node(depth)
         if (isFoldable(ancestor)) {
           const contentStart = $pos.start(depth)
-          view.dispatch(view.state.tr.setMeta(foldKey, { toggle: contentStart }))
+          toggleFoldWithAnimation(view, contentStart)
           return true
         }
       }
@@ -1088,10 +1111,20 @@ const foldDecoPlugin = new Plugin<FoldState>({
     // 不丢(配合 App.vue watch → debounceSave 落盘)。
     let prevCollapsed = new Set<number>()
     return {
-      update(updatedView) {
+      update(updatedView, prevState) {
         if (updatedView.isDestroyed) return
         const s = foldKey.getState(updatedView.state)
         if (!s) return
+        // 用户在动画期间产生真实内容编辑（排除折叠自身插删 fold_placeholder 的 nodeSync）时，立即结束幕布动画
+        if (prevState && prevState.doc !== updatedView.state.doc) {
+          const prevFold = foldKey.getState(prevState)
+          const sameSet = prevFold
+            && prevFold.collapsedSet.size === s.collapsedSet.size
+            && Array.from(s.collapsedSet).every(p => prevFold.collapsedSet.has(p))
+          if (sameSet) {
+            cancelFoldAnimations(updatedView)
+          }
+        }
         // 同步 toggle 按钮的 data-fold-state 属性:toggle widget key 不含折叠状态,
         // PM 复用旧 DOM → factory 不重跑 → 属性停在初值。handleClickOn(点 `...` 展开)
         // 只 dispatch toggle meta,不像 chevron click handler 那样手动 setAttribute。
@@ -1152,6 +1185,7 @@ const foldDecoPlugin = new Plugin<FoldState>({
         // 按 stale set 渲染,gutter 飞左上角 / 展开后不重现。
       },
       destroy() {
+        cancelFoldAnimations(view)
         if (currentView === view) currentView = null
       },
     }

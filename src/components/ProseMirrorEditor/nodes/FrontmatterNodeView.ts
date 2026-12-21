@@ -1,141 +1,132 @@
-// YAML Front Matter NodeView — Typora 风格 styled code block。
+// YAML / TOML Front Matter NodeView — 统一为代码块形态（零高悬浮胶囊 + 左侧 gutter 折叠 + 折叠态预览卡片）。
 //
-// schema 给 frontmatter 节点占一槽位(content:'text*', code:true, marks:''),
-// 本文件提供 NodeView 渲染:
-//   <div class="velo-frontmatter">
-//     <div class="velo-frontmatter-header">
-//       <button velo-frontmatter-fold-btn ▼>折叠 chevron(独立 DOM,PM 不接管)</button>
-//       Front Matter
+// 结构对齐 CodeHighlightWidget:
+//   <div class="velo-frontmatter" data-type="frontmatter" data-lang="yaml|toml">
+//     <div class="velo-frontmatter-header" contenteditable="false" data-fold-state="expanded|collapsed">
+//       <button class="velo-icon-btn velo-frontmatter-fold-btn">左侧 gutter 折叠 chevron</button>
+//       <div class="velo-code-fold-summary">首行高亮预览 + Front Matter · YAML · N 行</div>
+//       <div class="velo-frontmatter-capsule">
+//         [lang icon + Front Matter + YAML/TOML 切换 | 复制]
+//       </div>
 //     </div>
-//     <pre><code>...YAML content...</code></pre>  ← contentDOM(PM 接管文本编辑)
+//     <pre><code>...YAML / TOML content...</code></pre>  ← contentDOM(PM 接管文本编辑)
 //   </div>
 //
 // 设计要点:
 // - **content:'text*' + 非 atom**:内容可直接在 WYSIWYG 编辑(同 code_block 范式),
 //   contentDOM = <code>,PM 接管文本编辑,光标自然进入。
-// - **header 不可编辑**:`contentEditable=false`,user-select:none。
-// - **code:true**:选区不可"跨"frontmatter(同 code_block / math_inline)。
-// - **fold chevron**:header 内嵌独立 <button>,click 走 foldKey 集中 toggle;
-//   立即翻 data-fold-state(attribute 驱动 CSS 过渡动画),update() 读 foldKey state
-//   兜底同步(防经 tr.mapping 等非 click 路径漏同步)。
-// - **ignoreMutation**:header(含 chevron)是静态 DOM,其 mutation 不影响 PM state;
-//   pre/code 的文本突变由 PM DOMObserver 正常处理(不能 ignore,否则用户输入不同步)。
-//   实际上 contentDOM 子树的 mutation PM 会自动放行,这里 ignore 外层 div 的
-//   非 contentDOM 突变(如 header 被外部脚本改动)。
-// - **stopEvent**:header(含 chevron)返回 true 隔离 PM 对 header 内 click/mousedown
-//   的处理(chev click 自管;防点 header 时光标跳到 contentDOM 首部)。
+// - **活跃高亮复用 codeHighlightPlugin**:光标落入 frontmatter 时由
+//   codeHighlightPlugin 挂 `.velo-code-active` 触发悬浮胶囊显现,与 code_block 完全一致。
+// - **fold 动效与同步**:点击左侧 chevron 或折叠卡片任意区域均通过 `animateBlockFold`
+//   播放 200ms WAAPI 竖向过渡;同时 `FoldDecoration.addFrontmatterDecos` 挂 `is-collapsed`
+//   保证非点击路径(initCollapsedKeys / ensureFoldExpandedAt)也会触发 update() 同步视图。
+// - **ignoreMutation / stopEvent**:根 div 的 class/attr 变动与 header 子树突变全部 ignore,
+//   header 内交互事件全部 stopEvent 隔离,避免被 PM DOMObserver 误判重建。
 
 import { Plugin, PluginKey } from 'prosemirror-state'
 import type { EditorView, NodeView, ViewMutationRecord } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
 import { foldKey } from './FoldDecoration'
-import { chevronDownSvg } from '@/components/icons/widgetIcons'
+import { codeHighlightKey, renderFoldPreview } from './CodeHighlightWidget'
+import { animateBlockFold } from './foldAnimation'
+import { checkSvg, chevronDownSvg, copySvg } from '@/components/icons/widgetIcons'
+import { langIconSvg } from '@/lib/codeHighlight/langIcons'
+import { writeClipboardText } from '@/utils/clipboard'
 import { onLocaleChange, t } from '@/i18n'
+
+function normalizeFrontmatterLang(lang: unknown): 'yaml' | 'toml' {
+  return lang === 'toml' ? 'toml' : 'yaml'
+}
+
+function formatFrontmatterFoldMeta(lang: 'yaml' | 'toml', code: string): string {
+  const lineCount = code.split('\n').length
+  return `${lang.toUpperCase()} · ${t('editor.code.lineCount', { count: lineCount })}`
+}
 
 function createFrontmatterNodeView() {
   return function frontmatterNodeViewFactory(
-    _node: PMNode,
+    initialNode: PMNode,
     view: EditorView,
     getPos: () => number | undefined,
   ): NodeView {
+    let currentNode = initialNode
+    let currentLang = normalizeFrontmatterLang(initialNode.attrs.lang)
+    let activeFoldAnim: Animation | null = null
+    let copyResetTimer: ReturnType<typeof setTimeout> | null = null
+
     const dom = document.createElement('div')
     dom.className = 'velo-frontmatter'
     dom.setAttribute('data-type', 'frontmatter')
-    // data-lang 镜像节点的 lang 属性(yaml / toml),供导出/CSS 选择器使用。
-    dom.setAttribute('data-lang', (_node.attrs.lang as string) || 'yaml')
+    dom.setAttribute('data-lang', currentLang)
 
-    // header 标题栏 —— 不可编辑,折叠 chevron、格式 chip 也内嵌于此
     const header = document.createElement('div')
     header.className = 'velo-frontmatter-header'
     header.contentEditable = 'false'
+    header.setAttribute('data-fold-state', 'expanded')
 
-    // 标题文本 "Front Matter" —— 独立 span,方便 chip 与标题并排
-    const titleSpan = document.createElement('span')
-    titleSpan.className = 'velo-frontmatter-title'
-    titleSpan.textContent = 'Front Matter'
-    titleSpan.contentEditable = 'false'
-    header.appendChild(titleSpan)
-
-    let currentLang = (_node.attrs.lang as string) || 'yaml'
-
-    // == 折叠 chevron(▼) —— 独立 DOM,PM 不接管,click 走 foldKey 集中 toggle ==
+    // 左侧 gutter 折叠 chevron(对齐 code_block / heading / list fold)
     const chevron = document.createElement('button')
     chevron.type = 'button'
     chevron.tabIndex = -1
     chevron.className = 'velo-icon-btn velo-frontmatter-fold-btn'
     chevron.contentEditable = 'false'
-    chevron.title = t('editor.fold.expand')
-    chevron.setAttribute('aria-label', t('editor.fold.expand'))
     chevron.innerHTML = chevronDownSvg(14)
-    // 初始态:默认展开(data-fold-state='expanded');update() 会再同步一次
     chevron.setAttribute('data-fold-state', 'expanded')
-    function setChevronCollapsed(collapsed: boolean): void {
-      chevron.setAttribute('data-fold-state', collapsed ? 'collapsed' : 'expanded')
-      chevron.title = collapsed ? t('editor.fold.expand') : t('editor.fold.collapse')
-      chevron.setAttribute('aria-label', chevron.title)
-    }
-    chevron.addEventListener('mousedown', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-    })
-    chevron.addEventListener('click', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (view.isDestroyed || typeof getPos() !== 'number') return
-      const contentStart = getPos()! + 1
-      const s = foldKey.getState(view.state)
-      const currentlyCollapsed = s ? s.collapsedSet.has(contentStart) : false
-      const nextCollapsed = !currentlyCollapsed
-      // 立即翻 attribute(CSS 过渡动画先行)——同步修改三方视觉状态,全部在
-      // 同一 tick 完成,避免等 PM reconcile:
-      //   (1) chevron data-fold-state + title(self)
-      //   (2) wrapper is-collapsed class(视觉折叠)
-      setChevronCollapsed(nextCollapsed)
-      dom.classList.toggle('is-collapsed', nextCollapsed)
-      // 然后 dispatch 推进 foldKey state(持久化链路 store.sync 跟 tr.mapping)
-      view.dispatch(view.state.tr.setMeta(foldKey, { toggle: contentStart }))
-    })
-    // == 格式 chip(header 右侧 "YAML"/"TOML" 按钮) —— 点击切换 lang 种类 ==
-    // 显示节点 lang 属性,dispatch setNodeMarkup 切换 yaml ↔ toml,序列化 fence +
-    // shiki grammar 同步跟随。chip 文案 + wrapper data-lang 由 update() 跟住。
+
+    // 折叠态内容行:首行非空高亮预览 + 末尾淡灰「Front Matter · YAML · N 行」
+    const foldSummary = document.createElement('div')
+    foldSummary.className = 'velo-code-fold-summary'
+    foldSummary.contentEditable = 'false'
+
+    const previewSpan = document.createElement('span')
+    previewSpan.className = 'velo-code-fold-preview'
+
+    const infoSpan = document.createElement('span')
+    infoSpan.className = 'velo-code-fold-info'
+
+    foldSummary.appendChild(previewSpan)
+    foldSummary.appendChild(infoSpan)
+
+    // 右上角跨骑顶边悬浮胶囊:[icon + YAML/TOML 切换 | 复制]
+    const capsule = document.createElement('div')
+    capsule.className = 'velo-frontmatter-capsule'
+    capsule.contentEditable = 'false'
+
+    const langWrap = document.createElement('div')
+    langWrap.className = 'velo-frontmatter-lang-wrap'
+    langWrap.contentEditable = 'false'
+
+    const iconSpan = document.createElement('span')
+    iconSpan.className = 'velo-code-lang-icon'
+
     const langBtn = document.createElement('button')
     langBtn.type = 'button'
     langBtn.tabIndex = -1
     langBtn.className = 'velo-frontmatter-lang'
     langBtn.contentEditable = 'false'
-    function refreshLangChip(lang: string): void {
-      const kind = lang === 'toml' ? 'toml' : 'yaml'
-      currentLang = kind
-      langBtn.setAttribute('data-lang', kind)
-      langBtn.textContent = kind.toUpperCase() // YAML / TOML
-      langBtn.title = t('editor.frontmatter.formatTitle', {
-        current: kind.toUpperCase(),
-        next: kind === 'toml' ? 'YAML' : 'TOML',
-      })
-      langBtn.setAttribute('aria-label', t('editor.frontmatter.formatAria', { current: kind }))
-    }
-    refreshLangChip((_node.attrs.lang as string) || 'yaml')
-    langBtn.addEventListener('mousedown', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-    })
-    langBtn.addEventListener('click', (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (view.isDestroyed || typeof getPos() !== 'number') return
-      const pos = getPos()!
-      const node = view.state.doc.nodeAt(pos)
-      if (!node) return
-      const cur = node.attrs.lang === 'toml' ? 'toml' : 'yaml'
-      const next = cur === 'toml' ? 'yaml' : 'toml'
-      // 切换 lang 即改序列化 fence —— 真实内容变更,需进入 dirty/保存链路,
-      // 不设 SKIP_CONTENT_EMIT。setNodeMarkup 保留节点类型 + 位置,只改 attrs,
-      // PM 会调 update() 跟住 chip 文案 + wrapper data-lang(NodeView 不重建)。
-      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, lang: next }))
-    })
-    header.appendChild(langBtn)
 
-    header.prepend(chevron)
+    langWrap.appendChild(iconSpan)
+    langWrap.appendChild(langBtn)
+
+    const sep = document.createElement('span')
+    sep.className = 'velo-code-capsule-sep'
+    sep.setAttribute('aria-hidden', 'true')
+
+    const copyBtn = document.createElement('button')
+    copyBtn.type = 'button'
+    copyBtn.tabIndex = -1
+    copyBtn.className = 'velo-icon-btn velo-code-copy-btn'
+    copyBtn.setAttribute('data-testid', 'frontmatter-copy-btn')
+    copyBtn.contentEditable = 'false'
+    copyBtn.innerHTML = copySvg(12)
+
+    capsule.appendChild(langWrap)
+    capsule.appendChild(sep)
+    capsule.appendChild(copyBtn)
+
+    header.appendChild(chevron)
+    header.appendChild(foldSummary)
+    header.appendChild(capsule)
     dom.appendChild(header)
 
     // contentDOM —— PM 接管文本编辑(同 code_block 的 <pre><code>)
@@ -144,20 +135,182 @@ function createFrontmatterNodeView() {
     pre.appendChild(code)
     dom.appendChild(pre)
 
-    function refreshChevron(): void {
-      if (typeof getPos() !== 'number') return
-      const contentStart = getPos()! + 1
-      const s = foldKey.getState(view.state)
-      const collapsed = s ? s.collapsedSet.has(contentStart) : false
-      setChevronCollapsed(collapsed)
-      // **视觉折叠由 NodeView 自管**(Decoration.node 对 NodeView 内层无效;
-      // chevron 仍为 Decoration.widget,但用于 header 自管 chevron)。
+    function cancelActiveFoldAnim(): void {
+      if (activeFoldAnim) {
+        activeFoldAnim.cancel()
+        activeFoldAnim = null
+      }
+    }
+
+    function getLiveText(): string {
+      if (!view.isDestroyed && typeof getPos() === 'number') {
+        const live = view.state.doc.nodeAt(getPos()!)
+        if (live && live.type.name === 'frontmatter') return live.textContent
+      }
+      return currentNode.textContent
+    }
+
+    function refreshCopyTitle(): void {
+      const label = t('editor.frontmatter.copy')
+      copyBtn.title = label
+      copyBtn.setAttribute('aria-label', label)
+    }
+
+    function refreshLangChip(lang: unknown): void {
+      const kind = normalizeFrontmatterLang(lang)
+      currentLang = kind
+      dom.setAttribute('data-lang', kind)
+      iconSpan.innerHTML = langIconSvg(kind, 14)
+      langBtn.setAttribute('data-lang', kind)
+      langBtn.textContent = kind.toUpperCase()
+      langBtn.title = t('editor.frontmatter.formatTitle', {
+        current: kind.toUpperCase(),
+        next: kind === 'toml' ? 'YAML' : 'TOML',
+      })
+      langBtn.setAttribute('aria-label', t('editor.frontmatter.formatAria', { current: kind }))
+    }
+
+    function refreshFoldSummary(liveCode?: string): void {
+      const text = liveCode ?? getLiveText()
+      const hlState = !view.isDestroyed ? codeHighlightKey.getState(view.state) : null
+      renderFoldPreview(
+        previewSpan,
+        text,
+        currentLang,
+        hlState?.highlighter ?? null,
+        hlState?.lightTheme ?? '',
+        hlState?.darkTheme ?? '',
+      )
+      infoSpan.textContent = formatFrontmatterFoldMeta(currentLang, text)
+    }
+
+    function setFoldVisualState(collapsed: boolean): void {
+      const foldState = collapsed ? 'collapsed' : 'expanded'
+      header.setAttribute('data-fold-state', foldState)
+      header.title = collapsed ? t('editor.fold.clickToExpand') : ''
+      chevron.setAttribute('data-fold-state', foldState)
+      chevron.title = collapsed ? t('editor.code.expand') : t('editor.code.fold')
+      chevron.setAttribute('aria-label', chevron.title)
       dom.classList.toggle('is-collapsed', collapsed)
     }
 
+    function isCurrentlyCollapsed(): boolean {
+      if (!view.isDestroyed && typeof getPos() === 'number') {
+        const s = foldKey.getState(view.state)
+        if (s) return s.collapsedSet.has(getPos()! + 1)
+      }
+      return dom.classList.contains('is-collapsed')
+    }
+
+    function triggerFoldToggle(): void {
+      if (view.isDestroyed || typeof getPos() !== 'number') return
+      cancelActiveFoldAnim()
+      const contentStart = getPos()! + 1
+      const wasCollapsed = isCurrentlyCollapsed()
+      const nextCollapsed = !wasCollapsed
+      const beforeHeight = wasCollapsed
+        ? header.getBoundingClientRect().height
+        : pre.getBoundingClientRect().height
+
+      if (nextCollapsed) {
+        refreshFoldSummary()
+      }
+
+      setFoldVisualState(nextCollapsed)
+      view.dispatch(view.state.tr.setMeta(foldKey, { toggle: contentStart }))
+
+      const animateTarget = nextCollapsed ? header : pre
+      const anim = animateBlockFold(animateTarget, beforeHeight, nextCollapsed)
+      if (!anim) return
+      activeFoldAnim = anim
+      const cleanup = () => {
+        if (activeFoldAnim === anim) activeFoldAnim = null
+      }
+      anim.onfinish = cleanup
+      anim.oncancel = cleanup
+    }
+
+    chevron.addEventListener('mousedown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    chevron.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      triggerFoldToggle()
+    })
+
+    // 点击折叠态卡片任意区域均可展开
+    header.addEventListener('mousedown', (e) => {
+      if (!isCurrentlyCollapsed()) return
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    header.addEventListener('click', (e) => {
+      if (!isCurrentlyCollapsed()) return
+      e.preventDefault()
+      e.stopPropagation()
+      triggerFoldToggle()
+    })
+
+    capsule.addEventListener('mousedown', (e) => {
+      e.stopPropagation()
+    })
+    capsule.addEventListener('click', (e) => {
+      e.stopPropagation()
+    })
+
+    langBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    langBtn.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      if (!view.editable || view.isDestroyed || typeof getPos() !== 'number') return
+      const pos = getPos()!
+      const node = view.state.doc.nodeAt(pos)
+      if (!node) return
+      const cur = normalizeFrontmatterLang(node.attrs.lang)
+      const next = cur === 'toml' ? 'yaml' : 'toml'
+      view.dispatch(view.state.tr.setNodeMarkup(pos, null, { ...node.attrs, lang: next }))
+    })
+
+    copyBtn.addEventListener('mousedown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    copyBtn.addEventListener('click', async (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const ok = await writeClipboardText(getLiveText())
+      if (!ok) return
+      if (copyResetTimer) clearTimeout(copyResetTimer)
+      copyBtn.innerHTML = checkSvg(12)
+      copyBtn.classList.add('velo-copy-flash-ok')
+      copyResetTimer = setTimeout(() => {
+        copyBtn.innerHTML = copySvg(12)
+        copyBtn.classList.remove('velo-copy-flash-ok')
+        copyResetTimer = null
+      }, 1200)
+    })
+
+    function syncFromState(): void {
+      const collapsed = isCurrentlyCollapsed()
+      setFoldVisualState(collapsed)
+      if (collapsed) {
+        refreshFoldSummary()
+      }
+    }
+
+    refreshLangChip(currentLang)
+    refreshCopyTitle()
+    syncFromState()
+
     const unsubLocale = onLocaleChange(() => {
-      refreshChevron()
       refreshLangChip(currentLang)
+      refreshCopyTitle()
+      syncFromState()
     })
 
     return {
@@ -165,27 +318,22 @@ function createFrontmatterNodeView() {
       contentDOM: code,
       update(newNode: PMNode) {
         if (newNode.type.name !== 'frontmatter') return false
-        refreshChevron() // dispatch tr.mapping 跟住后 chevron 方向 + 折叠 class 同步,防非 click 路径漏同步
-        refreshLangChip((newNode.attrs.lang as string) || 'yaml') // lang 切换(setNodeMarkup)由 PM 驱动 update 跟住 chip 文案
-        // 同步 wrapper 的 data-lang(供 CSS 区分 yaml / toml 色调),同样由 update 驱动。
-        dom.setAttribute('data-lang', newNode.attrs.lang === 'toml' ? 'toml' : 'yaml')
+        currentNode = newNode
+        refreshLangChip(newNode.attrs.lang)
+        syncFromState()
         return true
       },
       destroy() {
+        cancelActiveFoldAnim()
+        if (copyResetTimer) {
+          clearTimeout(copyResetTimer)
+          copyResetTimer = null
+        }
         unsubLocale()
       },
-      // header(含 chevron)内事件隔离:click/mousedown 不交给 PM,chev click 自管
       stopEvent(event: Event) {
         return event.target instanceof Node && header.contains(event.target)
       },
-      // header(含 chevron)是静态 DOM,其 mutation 不影响 PM state;contentDOM 内的
-      // 文本 mutation 由 PM DOMObserver 自动处理(不经过 ignoreMutation)。
-      //
-      // **根 dom 的 mutation 也必须 ignore**:fold chevron click 会同步
-      // `dom.classList.toggle('is-collapsed')`,这是 NodeView 自管的视觉状态。
-      // 若 PM 把它当外部突变 → 销毁整个 NodeView 重建 → 新实例 dom 没有
-      // is-collapsed class → chevron 立刻翻回展开态(用户看到"亮一下然后没反应")。
-      // 详见 docs/superpowers/specs/2026-07-10-frontmatter-fold-design.md。
       ignoreMutation(mutation: ViewMutationRecord) {
         if (!(mutation.target instanceof Node)) return false
         return mutation.target === dom || header.contains(mutation.target)

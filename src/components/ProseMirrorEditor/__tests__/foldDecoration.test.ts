@@ -12,7 +12,7 @@
 //     (覆盖 #23 的时机修复 + #25 新增 mermaid 集合)
 //  6. ensureFoldExpandedAt:fold 触发点本身的 pos 能展开,折叠区段外的 pos no-op
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { EditorState, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
@@ -1168,5 +1168,120 @@ describe('折叠选区复制与剪切 (Ctrl+C / Ctrl+X)', () => {
     expect(view.state.doc.textContent).toContain('9. LaTeX')
     expect(view.state.doc.textContent).toContain('body1')
     view.destroy()
+  })
+})
+
+describe('折叠 / 展开过渡动效 (heading / list_item)', () => {
+  function mockAnim() {
+    const anim = {
+      cancel: vi.fn(),
+      onfinish: null as (() => void) | null,
+      oncancel: null as (() => void) | null,
+    }
+    return anim
+  }
+
+  it('点击 heading toggle 时触发 WAAPI 动效并在结束后清理幕布，同时保持折叠状态同步', () => {
+    const container = document.createElement('div')
+    container.style.position = 'relative'
+    document.body.appendChild(container)
+    const state = EditorState.create({
+      schema,
+      doc: fromMarkdown('# Section 1\n\nParagraph body\n\n# Section 2\n', schema),
+      plugins: [foldDecoration],
+    })
+    const view = new EditorView(container, { state })
+
+    const h1 = view.dom.querySelector('h1') as HTMLElement
+    const p = view.dom.querySelector('p') as HTMLElement
+    const h2 = view.dom.querySelectorAll('h1')[1] as HTMLElement
+    const toggle = h1.querySelector('.velo-fold-toggle') as HTMLButtonElement
+
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({ top: 0, left: 0, width: 600, height: 400, bottom: 400, right: 600 } as DOMRect)
+    vi.spyOn(h1, 'getBoundingClientRect').mockReturnValue({ top: 0, left: 0, width: 600, height: 40, bottom: 40, right: 600 } as DOMRect)
+
+    const h1Anim = mockAnim()
+    const curtainAnim = mockAnim()
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement) {
+      if (this === h1) return h1Anim as unknown as Animation
+      return curtainAnim as unknown as Animation
+    })
+
+    try {
+      vi.spyOn(p, 'getBoundingClientRect').mockImplementation(() => (
+        p.classList.contains('velo-folded')
+          ? { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 } as DOMRect
+          : { top: 48, left: 0, width: 600, height: 100, bottom: 148, right: 600 } as DOMRect
+      ))
+      vi.spyOn(h2, 'getBoundingClientRect').mockImplementation(() => (
+        p.classList.contains('velo-folded')
+          ? { top: 56, left: 0, width: 600, height: 40, bottom: 96, right: 600 } as DOMRect
+          : { top: 164, left: 0, width: 600, height: 40, bottom: 204, right: 600 } as DOMRect
+      ))
+
+      toggle.click()
+      expect(p.classList.contains('velo-folded')).toBe(true)
+      expect(container.querySelector('.velo-fold-curtain')).not.toBeNull()
+
+      // 动画结束后幕布自动清理
+      h1Anim.onfinish?.()
+      expect(container.querySelector('.velo-fold-curtain')).toBeNull()
+    }
+    finally {
+      HTMLElement.prototype.animate = origAnimate
+      view.destroy()
+      container.remove()
+    }
+  })
+
+  it('点击 list_item toggle 展开/折叠触发 WAAPI 动效，并在 prefers-reduced-motion 下跳过动画', () => {
+    const view = makeView('- top\n  - nested\n- sibling\n')
+    const li = view.dom.querySelector('li') as HTMLElement
+    const subUl = li.querySelector('ul') as HTMLElement
+    const toggle = li.querySelector('.velo-fold-toggle') as HTMLButtonElement
+
+    vi.spyOn(li, 'getBoundingClientRect').mockImplementation(() => (
+      subUl.classList.contains('velo-folded')
+        ? { top: 0, left: 0, width: 400, height: 28, bottom: 28, right: 400 } as DOMRect
+        : { top: 0, left: 0, width: 400, height: 88, bottom: 88, right: 400 } as DOMRect
+    ))
+    vi.spyOn(subUl, 'getBoundingClientRect').mockImplementation(() => (
+      subUl.classList.contains('velo-folded')
+        ? { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 } as DOMRect
+        : { top: 28, left: 20, width: 380, height: 60, bottom: 88, right: 400 } as DOMRect
+    ))
+
+    const animateSpy = vi.fn(() => mockAnim() as unknown as Animation)
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = animateSpy
+
+    try {
+      toggle.click()
+      expect(subUl.classList.contains('velo-folded')).toBe(true)
+      expect(animateSpy).toHaveBeenCalled()
+
+      animateSpy.mockClear()
+      toggle.click()
+      expect(subUl.classList.contains('velo-folded')).toBe(false)
+      expect(animateSpy).toHaveBeenCalled()
+
+      // prefers-reduced-motion: reduce → 跳过动画，仍正常同步折叠
+      animateSpy.mockClear()
+      const origMatchMedia = window.matchMedia
+      window.matchMedia = vi.fn().mockReturnValue({ matches: true }) as unknown as typeof window.matchMedia
+      try {
+        toggle.click()
+        expect(subUl.classList.contains('velo-folded')).toBe(true)
+        expect(animateSpy).not.toHaveBeenCalled()
+      }
+      finally {
+        window.matchMedia = origMatchMedia
+      }
+    }
+    finally {
+      HTMLElement.prototype.animate = origAnimate
+      view.destroy()
+    }
   })
 })

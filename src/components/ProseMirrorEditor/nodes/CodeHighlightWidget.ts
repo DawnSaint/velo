@@ -37,7 +37,6 @@
 // 折叠切换时 ProseMirror 会复用同 key 的 widget DOM 导致内容不更新。
 
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state'
-import { attachVeloScroll, detachVeloScroll } from '@/directives/veloScroll'
 import type { EditorState, Transaction } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
@@ -51,16 +50,15 @@ import {
   setDecorationRebuildCallback,
   DEFAULT_LIGHT_THEME,
   DEFAULT_DARK_THEME,
-  LANG_OPTIONS,
 } from '@/lib/codeHighlight/codeBlockLangs'
 import { tokenizeMermaid } from '@/lib/codeHighlight/mermaidTokenizer'
 import { writeClipboardText } from '@/utils/clipboard'
 import { checkSvg, chevronDownSvg, copySvg, ellipsisSvg, wrapTextSvg, listOrderedSvg } from '@/components/icons/widgetIcons'
-import { langIconSvg } from '@/lib/codeHighlight/langIcons'
+import { createLangPicker } from './codeLangPicker'
 import { foldKey, isCodeBlockAncestorFolded } from './FoldDecoration'
+import { animateBlockFold } from './foldAnimation'
 import { lineNumbersKey, isCodeBlockLineNumbersEnabled } from './CodeLineNumberWidget'
 import { codeWrapKey, isCodeBlockWrapped } from './CodeWrapPlugin'
-import { mermaidDecoKey } from './MermaidDecoration'
 import { scanDoc } from './docScanCache'
 import { getViewport, isInViewport, viewportKey } from './viewportPlugin'
 import { currentLocale, t } from '@/i18n'
@@ -135,20 +133,21 @@ function dismissActiveMoreMenu(): void {
   }
 }
 
-/** 获取当前选区所在单个 code_block 的节点起点 pos;跨块或在块外返回 null。 */
+/** 获取当前选区所在单个 code_block / frontmatter 的节点起点 pos;跨块或在块外返回 null。 */
 function findActiveCodeBlockPos(state: EditorState): number | null {
   const { $from, $to } = state.selection
-  if ($from.parent.type.name === 'code_block' && $from.sameParent($to)) {
+  const name = $from.parent.type.name
+  if ((name === 'code_block' || name === 'frontmatter') && $from.sameParent($to)) {
     return $from.before($from.depth)
   }
   return null
 }
 
-/** 为活跃 code_block 构造 `.velo-code-active` node decoration。 */
+/** 为活跃 code_block / frontmatter 构造 `.velo-code-active` node decoration。 */
 function makeActiveDeco(doc: PMNode, pos: number | null): Decoration | null {
   if (pos == null) return null
   const node = doc.nodeAt(pos)
-  if (!node || node.type.name !== 'code_block') return null
+  if (!node || (node.type.name !== 'code_block' && node.type.name !== 'frontmatter')) return null
   return Decoration.node(pos, pos + node.nodeSize, { class: 'velo-code-active' }, {
     key: `${CODE_ACTIVE_KEY_PREFIX}${pos}`,
   })
@@ -198,7 +197,7 @@ function findFirstNonEmptyLine(code: string): { lineIndex: number; text: string;
 }
 
 /** 渲染折叠态首行非空代码预览:结构对齐 `<pre><code>` 以保证展开/折叠首行零垂直位移。 */
-function renderFoldPreview(
+export function renderFoldPreview(
   container: HTMLElement,
   code: string,
   lang: string,
@@ -266,12 +265,6 @@ function formatFoldMeta(lang: string, code: string): string {
   const lineCount = code.split('\n').length
   const langLabel = lang || 'plain text'
   return `${langLabel} · ${t('editor.code.lineCount', { count: lineCount })}`
-}
-
-function prefersReducedMotion(): boolean {
-  return typeof window !== 'undefined'
-    && typeof window.matchMedia === 'function'
-    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 function makeHeaderDom(
@@ -366,39 +359,11 @@ function makeHeaderDom(
     onFoldStateChanged?.(nextCollapsed)
     toggleFold()
 
-    if (prefersReducedMotion()) return
     const animateTarget = nextCollapsed ? wrap : pre
-    if (!animateTarget || typeof animateTarget.animate !== 'function') return
-
-    const afterHeight = animateTarget.getBoundingClientRect().height
-    if (beforeHeight <= 0 || afterHeight <= 0 || Math.abs(beforeHeight - afterHeight) < 2) return
-
-    // 超长代码块限制动画起止跨度,避免离屏高度造成过快抽动
-    const maxAnimH = Math.max(window.innerHeight * 0.75, 480)
-    const fromH = nextCollapsed ? Math.min(beforeHeight, maxAnimH) : beforeHeight
-    const toH = nextCollapsed ? afterHeight : Math.min(afterHeight, maxAnimH)
-    if (Math.abs(fromH - toH) < 2) return
-
-    // 展开动画给 <pre> 临时加 overflow:hidden 做竖向展开裁切;
-    // 折叠动画不给 wrap 加 overflow:hidden,防止裁切位于 left:-28px 的左侧折叠按钮。
-    if (!nextCollapsed) {
-      animateTarget.style.overflow = 'hidden'
-    }
-    const anim = animateTarget.animate(
-      [
-        { height: `${fromH}px` },
-        { height: `${toH}px` },
-      ],
-      {
-        duration: 200,
-        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-      },
-    )
+    const anim = animateBlockFold(animateTarget, beforeHeight, nextCollapsed)
+    if (!anim) return
     activeFoldAnim = anim
     const cleanup = () => {
-      if (!nextCollapsed) {
-        animateTarget.style.overflow = ''
-      }
       if (activeFoldAnim === anim) activeFoldAnim = null
     }
     anim.onfinish = cleanup
@@ -444,279 +409,39 @@ function makeHeaderDom(
 
   wrap.appendChild(foldSummary)
 
-  // 右上角跨骑顶边悬浮胶囊(折叠态经 CSS display:contents 展平为紧凑横条卡片)
+  // 右上角跨骑顶边悬浮胶囊(折叠态经 CSS 隐藏)
   const capsule = document.createElement('div')
   capsule.className = 'velo-code-capsule'
   capsule.contentEditable = 'false'
 
-  // 语言输入框:icon + 自适应宽度 input,focus / 输入时在 body 上挂 fixed 下拉
-  const langWrap = document.createElement('div')
-  langWrap.className = 'velo-code-lang-input-wrap'
-  langWrap.contentEditable = 'false'
-
-  const iconSpan = document.createElement('span')
-  iconSpan.className = 'velo-code-lang-icon'
-  iconSpan.innerHTML = langIconSvg(lang, 14)
-
-  const langSizer = document.createElement('span')
-  langSizer.className = 'velo-code-lang-sizer'
-
-  const langInput = document.createElement('input')
-  langInput.type = 'text'
-  langInput.className = 'velo-code-lang-input'
-  langInput.value = lang
-  langInput.placeholder = 'plain text'
-  langInput.spellcheck = false
-  langInput.readOnly = isFolded
-  if (isFolded) langInput.tabIndex = -1
-  langInput.setAttribute('aria-label', t('editor.code.languageAria'))
-  langInput.contentEditable = 'false'
-
-  function syncLangSizer(): void {
-    langSizer.dataset.value = langInput.value || langInput.placeholder
-  }
-  syncLangSizer()
-
-  let dropdown: HTMLDivElement | null = null
+  let langDropdownOpen = false
   let moreMenu: HTMLDivElement | null = null
-  let committed = false
-  // 键盘高亮索引(-1 = 无高亮,0..N = 第 N 个候选项)
-  let highlightIndex = -1
 
   function syncMenuOpenAttr(): void {
-    if (dropdown || moreMenu) {
+    if (langDropdownOpen || moreMenu) {
       wrap.setAttribute('data-menu-open', 'true')
     } else {
       wrap.removeAttribute('data-menu-open')
     }
   }
 
-  function updateIcon(value: string): void {
-    iconSpan.innerHTML = langIconSvg(value, 14)
-  }
-
-  function getFiltered(value: string): string[] {
-    const q = value.toLowerCase().trim()
-    if (!q) return [...LANG_OPTIONS]
-    return LANG_OPTIONS.filter((l) => {
-      if (l === '') return q === 'plain' || q === 'text' || q === 'plaintext'
-      return l.toLowerCase().includes(q)
-    })
-  }
-
-  function updateDropdownPosition(): void {
-    if (!dropdown || !langInput.isConnected) return
-    const rect = langWrap.getBoundingClientRect()
-    const dropdownWidth = 192
-    const dropdownMaxH = 240
-    const left = Math.max(8, Math.min(rect.left, window.innerWidth - dropdownWidth - 8))
-    const spaceBelow = window.innerHeight - rect.bottom - 8
-    const top = spaceBelow >= Math.min(dropdownMaxH, 160) || rect.top < 180
-      ? rect.bottom + 6
-      : Math.max(8, rect.top - Math.min(dropdown.offsetHeight || dropdownMaxH, dropdownMaxH) - 6)
-    dropdown.style.top = `${top}px`
-    dropdown.style.left = `${left}px`
-  }
-
-  /** 把语言名中匹配 query 的部分用 <b> 包裹,其余 escape。 */
-  function highlightMatch(text: string, query: string): string {
-    const q = query.toLowerCase().trim()
-    if (!q) return escapeHtml(text)
-    const idx = text.toLowerCase().indexOf(q)
-    if (idx < 0) return escapeHtml(text)
-    return (
-      escapeHtml(text.slice(0, idx)) +
-      `<b class="velo-lang-match">${escapeHtml(text.slice(idx, idx + q.length))}</b>` +
-      escapeHtml(text.slice(idx + q.length))
-    )
-  }
-
-  function renderDropdownItems(): void {
-    if (!dropdown) return
-    const value = langInput.value
-    const filtered = getFiltered(value)
-    // 无匹配 → 隐藏面板(不显示空白下拉框)
-    if (filtered.length === 0) {
-      dropdown.style.display = 'none'
-      return
-    }
-    dropdown.style.display = ''
-    dropdown.querySelectorAll('.velo-lang-dropdown-item').forEach((n) => n.remove())
-
-    for (let i = 0; i < filtered.length; i++) {
-      const l = filtered[i]
-      const item = document.createElement('div')
-      item.className = 'velo-lang-dropdown-item'
-      if (i === highlightIndex) item.classList.add('highlighted')
-      const displayText = l || 'plain text'
-      item.innerHTML = `<span class="velo-lang-icon">${langIconSvg(l, 16)}</span><span>${highlightMatch(displayText, value)}</span>`
-      // mousedown preventDefault 阻止 input blur,让 click 正常触发
-      item.addEventListener('mousedown', (e) => { e.preventDefault() })
-      item.addEventListener('click', () => { commitLang(l) })
-      dropdown.appendChild(item)
-    }
-  }
-
-  /** 把高亮条目滚进可视区(键盘导航越界时) */
-  function scrollHighlightIntoView(): void {
-    if (!dropdown) return
-    const items = dropdown.querySelectorAll('.velo-lang-dropdown-item')
-    const el = items[highlightIndex] as HTMLElement | undefined
-    if (el) el.scrollIntoView({ block: 'nearest' })
-  }
-
-  function showDropdown(): void {
-    dismissActiveMoreMenu()
-    if (dropdown) {
-      updateDropdownPosition()
-      renderDropdownItems()
+  const langPicker = createLangPicker({
+    lang,
+    readOnly: isFolded,
+    onBeforeOpen: () => dismissActiveMoreMenu(),
+    onOpenChange: (open) => {
+      langDropdownOpen = open
       syncMenuOpenAttr()
-      return
-    }
-    dropdown = document.createElement('div')
-    dropdown.className = 'velo-lang-dropdown'
-    document.body.appendChild(dropdown)
-    attachVeloScroll(dropdown)
-    renderDropdownItems()
-    updateDropdownPosition()
-    syncMenuOpenAttr()
-    window.addEventListener('scroll', updateDropdownPosition, { capture: true, passive: true })
-    window.addEventListener('resize', updateDropdownPosition)
-  }
-
-  function hideDropdown(): void {
-    if (!dropdown) return
-    detachVeloScroll(dropdown)
-    dropdown.remove()
-    dropdown = null
-    highlightIndex = -1
-    syncMenuOpenAttr()
-    window.removeEventListener('scroll', updateDropdownPosition, { capture: true } as EventListenerOptions)
-    window.removeEventListener('resize', updateDropdownPosition)
-  }
+    },
+    onCommit: setLang,
+    onFocusCode: focusCode,
+  })
 
   onFoldStateChanged = (collapsed: boolean) => {
-    langInput.readOnly = collapsed
-    if (collapsed) {
-      langInput.tabIndex = -1
-      hideDropdown()
-      if (document.activeElement === langInput) langInput.blur()
-    } else {
-      langInput.removeAttribute('tabindex')
-    }
+    langPicker.setReadOnly(collapsed)
   }
 
-  /** 直接用输入框当前值提交(不做精确匹配 / 取首项等智能解析)。 */
-  function commitInputValue(): void {
-    if (committed) return
-    commitLang(langInput.value.trim())
-  }
-
-  function commitLang(value: string): void {
-    if (committed) return
-    committed = true
-    langInput.value = value
-    syncLangSizer()
-    updateIcon(value)
-    hideDropdown()
-    if (value !== lang) {
-      setLang(value)
-    }
-    // value 变化时 setLang → setNodeAttribute → widget key 变 → PM 销毁旧 DOM 建新 DOM,
-    // 旧 input 的 blur 会被 committed flag 拦住,不会二次提交;
-    // value 与原 lang 相同时 widget DOM 会被复用,已同步恢复 input 值与图标,
-    // 下次 focus / input 时重置 committed 以便继续编辑。
-  }
-
-  // mousedown + click 都 stopPropagation(不 preventDefault),让 input 可获得焦点。
-  // **click 必须也 stop**:index.vue 外层卡片有 @click="onCardClick" → focusEditor(),
-  // click 不拦会冒泡到卡片 → 焦点被抢回编辑器 → input 失焦(光标"自动移出"根因)。
-  // fold/copy/more 按钮在 click 上也 stopPropagation 了,同因。
-  langWrap.addEventListener('mousedown', (e) => {
-    e.stopPropagation()
-  })
-  langWrap.addEventListener('click', (e) => {
-    e.stopPropagation()
-  })
-  langInput.addEventListener('input', () => {
-    committed = false
-    syncLangSizer()
-    updateIcon(langInput.value)
-    highlightIndex = -1
-    if (dropdown) {
-      renderDropdownItems()
-      updateDropdownPosition()
-    } else {
-      showDropdown()
-    }
-  })
-  langInput.addEventListener('focus', () => {
-    committed = false
-    showDropdown()
-  })
-  // blur 延迟 150ms,让候选项 click 先触发(commitLang 会置 committed=true 拦住本次提交)
-  langInput.addEventListener('blur', () => {
-    setTimeout(() => {
-      if (document.activeElement === langInput) return
-      hideDropdown()
-      if (committed) return
-      // 值没变就不提交(避免无谓 widget 重建)
-      if (langInput.value.trim() === lang) return
-      commitInputValue()
-    }, 150)
-  })
-  langInput.addEventListener('keydown', (e) => {
-    e.stopPropagation()
-    if (e.key === 'Escape') {
-      e.preventDefault()
-      langInput.value = lang
-      syncLangSizer()
-      updateIcon(lang)
-      hideDropdown()
-      langInput.blur()
-      return
-    }
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      // 有键盘高亮条目 → 提交该条目
-      if (highlightIndex >= 0) {
-        const filtered = getFiltered(langInput.value)
-        if (highlightIndex < filtered.length) {
-          commitLang(filtered[highlightIndex])
-          focusCode()
-          return
-        }
-      }
-      // 无高亮条目 → 提交输入框值并 focus 代码
-      commitInputValue()
-      focusCode()
-      return
-    }
-    if (e.key === 'Tab') {
-      e.preventDefault()
-      commitInputValue()
-      focusCode()
-      return
-    }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault()
-      const filtered = getFiltered(langInput.value)
-      if (filtered.length === 0) return
-      if (e.key === 'ArrowDown') {
-        highlightIndex = highlightIndex < filtered.length - 1 ? highlightIndex + 1 : 0
-      } else {
-        highlightIndex = highlightIndex > 0 ? highlightIndex - 1 : filtered.length - 1
-      }
-      renderDropdownItems()
-      scrollHighlightIntoView()
-      return
-    }
-  })
-
-  langSizer.appendChild(langInput)
-  langWrap.appendChild(iconSpan)
-  langWrap.appendChild(langSizer)
-  capsule.appendChild(langWrap)
+  capsule.appendChild(langPicker.dom)
 
   // 胶囊内语言区与操作按钮间的发丝分隔线
   const sep = document.createElement('span')
@@ -824,7 +549,7 @@ function makeHeaderDom(
   }
 
   function showMoreMenu(): void {
-    hideDropdown()
+    langPicker.close()
     dismissActiveMoreMenu()
     const menu = document.createElement('div')
     menu.className = 'velo-code-more-menu'
@@ -1041,13 +766,13 @@ function buildDecosForFrontmatter(
   return tokensToDecos(result.tokens, blockStart, blockEnd)
 }
 
-/** 为单个 code_block 节点构建 header widget + token 高亮 decoration。 */
+/** 为单个 code_block 节点构建 header widget + token 高亮 decoration。
+ *  mermaid 展开态与折叠态共用 .mermaid-node 右上角悬浮胶囊，此处跳过 header widget 仅提供语法高亮。 */
 function buildDecosForCodeBlock(
   doc: PMNode,
   node: PMNode,
   pos: number,
   isFolded: boolean,
-  mermaidExpanded: boolean,
   hl: Highlighter | null,
   lightTheme: string,
   darkTheme: string,
@@ -1055,7 +780,7 @@ function buildDecosForCodeBlock(
   const decos: Decoration[] = []
   const lang = (node.attrs.language as string) || ''
   const isMermaid = lang === 'mermaid'
-  const renderHeader = !isMermaid || mermaidExpanded
+  const renderHeader = !isMermaid
   const blockStart = pos + 1
   const blockEnd = pos + node.nodeSize - 1
   const code = blockStart < blockEnd
@@ -1121,7 +846,7 @@ function buildDecosForCodeBlock(
               s?.darkTheme ?? darkTheme,
             )
           },
-          mermaidExpanded,
+          false,
         )
       }, { side: -1, key, ignoreSelection: true, stopEvent: () => true }),
     )
@@ -1200,7 +925,6 @@ function buildDecorations(
 ): DecorationSet {
   const decos: Decoration[] = []
   const foldState = foldKey.getState(state)
-  const mermaidState = mermaidDecoKey.getState(state)
   const scan = scanDoc(state.doc)
   const viewport = getViewport(state)
   for (const { node, pos } of scan.frontmatters) {
@@ -1214,9 +938,8 @@ function buildDecorations(
     const isFolded = foldState ? foldState.collapsedSet.has(blockStart) : false
     if (!isFolded && !seenSet.has(blockStart) && !isInViewport(pos, node.nodeSize, viewport)) continue
     seenSet.add(blockStart)
-    const mermaidExpanded = Boolean(mermaidState?.editNodeSet.has(blockStart))
     decos.push(...buildDecosForCodeBlock(
-      state.doc, node, pos, isFolded, mermaidExpanded, hl, lightTheme, darkTheme,
+      state.doc, node, pos, isFolded, hl, lightTheme, darkTheme,
     ))
   }
   const activeDeco = makeActiveDeco(state.doc, activeCodePos)
@@ -1279,16 +1002,14 @@ function applyViewportSticky(
   const scan = scanDoc(newState.doc)
   const viewport = getViewport(newState)
   const foldState = foldKey.getState(newState)
-  const mermaidState = mermaidDecoKey.getState(newState)
   const newDecos: Decoration[] = []
   for (const { node, pos } of scan.codeBlocks) {
     const blockStart = pos + 1
     if (seenSet.has(blockStart)) continue
     const isFolded = foldState ? foldState.collapsedSet.has(blockStart) : false
     if (!isFolded && !isInViewport(pos, node.nodeSize, viewport)) continue
-    const mermaidExpanded = Boolean(mermaidState?.editNodeSet.has(blockStart))
     newDecos.push(...buildDecosForCodeBlock(
-      newState.doc, node, pos, isFolded, mermaidExpanded,
+      newState.doc, node, pos, isFolded,
       prev.highlighter, prev.lightTheme, prev.darkTheme,
     ))
     seenSet.add(blockStart)
@@ -1354,10 +1075,9 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
           activeCodePos,
         }
       }
-      // fold / mermaid / codeWrap / lineNumbers / locale 状态变化 → header 渲染变化 → 全量重建
+      // fold / codeWrap / lineNumbers / locale 状态变化 → header 渲染变化 → 全量重建
       if (
         tr.getMeta(foldKey)
-        || tr.getMeta(mermaidDecoKey)
         || tr.getMeta(codeWrapKey)
         || tr.getMeta(lineNumbersKey)
         || tr.getMeta(LOCALE_CHANGED_META)
@@ -1442,7 +1162,6 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
       // 找到与 dirty ranges 有交集的 code_block / frontmatter
       const scan = scanDoc(tr.doc)
       const foldState = foldKey.getState(newState)
-      const mermaidState = mermaidDecoKey.getState(newState)
 
       const affectedCodeBlocks: Array<{ pos: number; node: PMNode }> = []
       const affectedFrontmatters: Array<{ pos: number; node: PMNode }> = []
@@ -1496,9 +1215,8 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
         if (!seenSet.has(blockStart) && !isInViewport(pos, node.nodeSize, viewport)) continue
         seenSet.add(blockStart)
         const isFolded = foldState ? foldState.collapsedSet.has(blockStart) : false
-        const mermaidExpanded = Boolean(mermaidState?.editNodeSet.has(blockStart))
         newDecos.push(...buildDecosForCodeBlock(
-          tr.doc, node, pos, isFolded, mermaidExpanded,
+          tr.doc, node, pos, isFolded,
           prev.highlighter, prev.lightTheme, prev.darkTheme,
         ))
       }

@@ -1,6 +1,11 @@
 /* 编辑器基础:ProseMirror 壳 + 占位 + 选区 + find 高亮 + drop-cursor */
 
 .velo-editor {
+  /* 编辑器挂载容器：为外部叠层（自绘 caret、折叠动画幕布）提供定位包含块，不设 transform 避免影响浮动滚动条 */
+  .velo-editor-mount {
+    position: relative;
+  }
+
   /* ProseMirror 编辑区根 */
   .ProseMirror {
     outline: none;
@@ -63,6 +68,7 @@
   .ProseMirror > .velo-hr,
   .ProseMirror > p:has(.velo-image-inline),
   .ProseMirror > .mermaid-node,
+  .ProseMirror > .velo-frontmatter,
   .ProseMirror > .velo-code-header-widget,
   .ProseMirror > blockquote:has(.velo-code-header-widget) {
     content-visibility: visible;
@@ -208,9 +214,11 @@ img.ProseMirror-separator {
 /* 隐藏所有"编辑类"交互按钮,保留导航 / 复制类。setReadOnly 翻 contenteditable, */
 /* CSS 立即响应,动态生效(无需 rebuild decorations / NodeView)。 */
 .velo-editor .ProseMirror[contenteditable="false"] {
-  .velo-code-lang-input-wrap {
+  .velo-code-lang-input-wrap,
+  .velo-frontmatter-lang {
     pointer-events: none;
     opacity: 0.8;
+    cursor: default;
   }
   /* 阅读模式下空语言块不显示灰色 plain text 占位,悬浮胶囊仅留复制与更多 */
   .velo-code-header-widget[data-lang=""]:not(:has(+ pre.velo-folded)) {
@@ -244,6 +252,11 @@ img.ProseMirror-separator {
   transition: opacity 200ms ease;
 }
 .velo-editor.focus-mode .ProseMirror > .velo-focus-active,
+.velo-editor.focus-mode .ProseMirror > .mermaid-node:is(
+  :hover,
+  :focus-within,
+  :has(+ pre.velo-focus-active)
+),
 .velo-editor.focus-mode .ProseMirror > .velo-code-header-widget:is(
   :hover,
   :focus-within,

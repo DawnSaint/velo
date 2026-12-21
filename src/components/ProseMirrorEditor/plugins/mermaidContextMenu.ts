@@ -52,13 +52,12 @@ function findMermaidWidget(view: EditorView, target: Node): HTMLElement | null {
   return null
 }
 
-/** widget 挂在 code_block 末尾 → DOM 上它的前一个 <pre> 就是这段源码的 pre。
- *  夹在中间的 code header / fold 等 widget 不是 <pre>,继续往前找即可。 */
+/** widget 挂在 code_block 起点(side: -1) → DOM 上它的后一个 <pre> 就是这段源码的 pre。 */
 function findSourcePre(widget: HTMLElement): HTMLElement | null {
-  let sib: Element | null = widget.previousElementSibling
+  let sib: Element | null = widget.nextElementSibling
   while (sib) {
     if (sib.tagName === 'PRE') return sib as HTMLElement
-    sib = sib.previousElementSibling
+    sib = sib.nextElementSibling
   }
   return null
 }

@@ -85,7 +85,7 @@ function fencedBlock(source: string): string {
   return `\`\`\`mermaid\n${plainSource(source)}\n\`\`\``
 }
 
-/** svgArea 可能随 decoration 重建被换掉,失效时从当前 pre 往后找新 widget。 */
+/** svgArea 可能随 decoration 重建被换掉,失效时从当前 pre 往前找新 widget(图表在上、源码在下)。 */
 function svgAreaOf(view: EditorView, ctx: MermaidContextTarget): HTMLElement {
   if (ctx.svgArea.isConnected) return ctx.svgArea
   let pre: Node | null = null
@@ -95,14 +95,14 @@ function svgAreaOf(view: EditorView, ctx: MermaidContextTarget): HTMLElement {
     /* ignore */
   }
   if (pre instanceof HTMLElement) {
-    let sib: Element | null = pre.nextElementSibling
+    let sib: Element | null = pre.previousElementSibling
     while (sib) {
-      if (sib.tagName === 'PRE') break // 越过下一个块就不属于本节点了
+      if (sib.tagName === 'PRE') break // 越过上一个块就不属于本节点了
       if (sib.classList.contains('mermaid-widget')) {
         const area = sib.querySelector('.mermaid-svg-area')
         if (area instanceof HTMLElement) return area
       }
-      sib = sib.nextElementSibling
+      sib = sib.previousElementSibling
     }
   }
   throw new Error(t('editor.mermaidMenu.nodeInvalid'))

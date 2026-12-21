@@ -14,14 +14,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useImagePreviewStore } from '@/stores/imagePreview'
-import { EditorState } from 'prosemirror-state'
+import { EditorState, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
+import { history, undo } from 'prosemirror-history'
 import { schema } from '../editor/schema'
 import { fromMarkdown } from '../editor/markdownIO'
 import {
   mermaidDecoration,
   mermaidDecoKey,
   ensureMermaidSourceVisibleAt,
+  toggleMermaidSourceAt,
 } from '../nodes/MermaidDecoration'
 import { codeHighlightPlugin } from '../nodes/CodeHighlightWidget'
 import { viewportPlugin, viewportKey } from '../nodes/viewportPlugin'
@@ -260,16 +262,14 @@ describe('mermaidDecoration toggle 按钮', () => {
 })
 
 // ============================================================
-//  相邻 mermaid:block2 展开时 header/SVG 的 DOM 顺序不冲突
+//  相邻 mermaid:图表在上 / 源码在下,且共用单枚胶囊不冲突
 // ============================================================
 //
-// 两个紧邻 mermaid block(block1 末尾 = block2 起始 = 同一文档位置)的
-// SVG widget(side 1)与 block2 的 header widget(side -1)会碰撞在同一位置,
-// PM 同位置按 side 升序绘制。SVG 改 side -2 后先绘制,顺序回归正确:
-//   PRE1(hidden) → SVG1 → header2 → PRE2(visible) → SVG2
-// 修复前 SVG 用 side 1,header(-1) 画到 SVG 上方。
+// widget 锚在 code_block 起点(pos, side: -1),DOM 顺序为:
+//   SVG1 → PRE1(hidden) → SVG2 → PRE2(visible)
+// 相邻块各自锚在自身起点，零位置碰撞，且展开态不再叠出 code header。
 describe('mermaidDecoration 相邻 block DOM 顺序', () => {
-  it('两个连续 mermaid,展开第二个:block1 SVG 在 block2 header 上方', () => {
+  it('两个连续 mermaid,展开第二个:顺序为 SVG1 → PRE1 → SVG2 → PRE2 且无多余 code header', () => {
     const md = [
       '```mermaid',
       'graph TD',
@@ -281,7 +281,6 @@ describe('mermaidDecoration 相邻 block DOM 顺序', () => {
       '  X-->Y',
       '```',
     ].join('\n')
-    // 双插件 view:codeHighlight 提供 header,方能验证 SVG 与 header 的绘制顺序
     const container = document.createElement('div')
     document.body.appendChild(container)
     const state = EditorState.create({
@@ -296,7 +295,6 @@ describe('mermaidDecoration 相邻 block DOM 顺序', () => {
       if (node.type.name === 'code_block') blocks.push({ pos: p, size: node.nodeSize })
     })
     expect(blocks.length).toBe(2)
-    // 紧邻:block1 末尾 = block2 起始
     expect(blocks[0].pos + blocks[0].size).toBe(blocks[1].pos)
 
     // 展开第二个
@@ -305,7 +303,6 @@ describe('mermaidDecoration 相邻 block DOM 顺序', () => {
 
     const root = view.dom as HTMLElement
     const children = Array.from(root.children) as HTMLElement[]
-    // 仅保留 mermaid 相关节点(header / mermaid-widget / PRE)的索引
     const mermaidIdx: number[] = []
     children.forEach((c, i) => {
       if (c.classList.contains('velo-code-header-widget')
@@ -314,21 +311,44 @@ describe('mermaidDecoration 相邻 block DOM 顺序', () => {
         mermaidIdx.push(i)
       }
     })
-    // 期望: PRE1(hidden) < mermaid1(SVG1) < header2 < PRE2(visible) < mermaid2(SVG2)
-    expect(mermaidIdx.length).toBe(5)
+    // 期望: SVG1 < PRE1(hidden) < SVG2 < PRE2(visible)，无 .velo-code-header-widget
+    expect(mermaidIdx.length).toBe(4)
 
-    const pre1 = children[mermaidIdx[0]]
-    const svg1 = children[mermaidIdx[1]]
-    const header2 = children[mermaidIdx[2]]
+    const svg1 = children[mermaidIdx[0]]
+    const pre1 = children[mermaidIdx[1]]
+    const svg2 = children[mermaidIdx[2]]
     const pre2 = children[mermaidIdx[3]]
-    const svg2 = children[mermaidIdx[4]]
 
-    expect(pre1.getAttribute('data-mermaid-source')).toBe('hidden')
     expect(svg1.classList.contains('mermaid-node')).toBe(true)
-    expect(header2.classList.contains('velo-code-header-widget')).toBe(true)
-    expect(pre2.getAttribute('data-mermaid-source')).toBe('visible')
+    expect(pre1.getAttribute('data-mermaid-source')).toBe('hidden')
     expect(svg2.classList.contains('mermaid-node')).toBe(true)
+    expect(pre2.getAttribute('data-mermaid-source')).toBe('visible')
+    expect((svg2.querySelector('.velo-code-lang-input') as HTMLInputElement | null)?.value).toBe('mermaid')
+    expect(svg2.querySelector('.mermaid-btn-toggle')?.getAttribute('aria-pressed')).toBe('true')
 
+    view.destroy()
+  })
+
+  it('增量 decoSet 下删除 / 撤回粘贴 mermaid 块不残留孤儿 widget', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const state = EditorState.create({
+      schema,
+      doc: fromMarkdown('intro\n', schema),
+      plugins: [history(), viewportPlugin, mermaidDecoration],
+    })
+    const view = new EditorView(container, { state })
+    view.dispatch(view.state.tr.setMeta(viewportKey, { from: 0, to: view.state.doc.content.size }))
+
+    const mermaidNode = schema.nodes.code_block.create(
+      { language: 'mermaid' },
+      schema.text('graph TD\n  A-->B'),
+    )
+    view.dispatch(view.state.tr.insert(view.state.doc.content.size, mermaidNode))
+    expect(view.dom.querySelectorAll('.mermaid-widget').length).toBe(1)
+
+    undo(view.state, tr => view.dispatch(tr))
+    expect(view.dom.querySelectorAll('.mermaid-widget').length).toBe(0)
     view.destroy()
   })
 })
@@ -641,6 +661,7 @@ describe('mermaidDecoration 放大预览', () => {
     expect(preview.isOpen).toBe(true)
     expect(preview.images[0]?.svg?.width).toBe(640)
     expect(preview.images[0]?.svg?.height).toBe(320)
+    expect(preview.images[0]?.svg?.background).toBeUndefined()
     expect(preview.images[0]?.svg?.markup).toContain('<svg')
 
     view.destroy()
@@ -666,6 +687,154 @@ describe('mermaidDecoration 放大预览', () => {
     svgArea.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     expect(preview.isOpen).toBe(false)
 
+    view.destroy()
+  })
+})
+
+describe('mermaidDecoration 展开 / 收起动效与缓存复用', () => {
+  it('toggleEditAt 立即落盘 decoSet，consumeFocus 微任务不清空 decoSet', async () => {
+    const view = makeView('```mermaid\ngraph TD\n  A-->B\n```')
+    const pos = findMermaidCodeBlockPos(view)
+
+    view.dispatch(view.state.tr.setMeta(mermaidDecoKey, { toggleEditAt: pos + 1 }))
+    const cachedAfterToggle = mermaidDecoKey.getState(view.state)?.decoSet
+    expect(cachedAfterToggle).not.toBeNull()
+
+    // 等 queueMicrotask 中的 consumeFocus 跑完，decoSet 应保持同一缓存实例
+    await new Promise(r => setTimeout(r, 0))
+    expect(mermaidDecoKey.getState(view.state)?.decoSet).toBe(cachedAfterToggle)
+    view.destroy()
+  })
+
+  it('收起 Mermaid 源码时动画目标必须是 dispatch 后新挂载的 live .mermaid-node，幕布落在下方源码原位', () => {
+    const container = document.createElement('div')
+    container.style.position = 'relative'
+    document.body.appendChild(container)
+    const state = EditorState.create({
+      schema,
+      doc: fromMarkdown('```mermaid\ngraph TD\n  A-->B\n```\n\nafter', schema),
+      plugins: [mermaidDecoration],
+    })
+    const view = new EditorView(container, { state })
+    const blockPos = findMermaidCodeBlockPos(view)
+    const absolutePos = blockPos + 1
+
+    // 先展开源码（图表在上、代码在下）
+    view.dispatch(view.state.tr.setMeta(mermaidDecoKey, { toggleEditAt: absolutePos }))
+    const pre = view.dom.querySelector('pre[data-mermaid-source="visible"]') as HTMLElement
+    const oldMermaid = view.dom.querySelector('.mermaid-node') as HTMLElement
+    const afterPara = view.dom.querySelector('p') as HTMLElement
+    expect(pre).not.toBeNull()
+    expect(oldMermaid).not.toBeNull()
+    expect(afterPara).not.toBeNull()
+
+    const origGetRect = HTMLElement.prototype.getBoundingClientRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === container) return { top: 100, left: 0, width: 600, height: 500, bottom: 600, right: 600 } as DOMRect
+      if (this.classList.contains('mermaid-node')) {
+        return { top: 120, left: 0, width: 600, height: 180, bottom: 300, right: 600 } as DOMRect
+      }
+      if (this === pre) {
+        return pre.dataset.mermaidSource === 'hidden'
+          ? { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0 } as DOMRect
+          : { top: 316, left: 0, width: 600, height: 100, bottom: 416, right: 600 } as DOMRect
+      }
+      if (this === afterPara) {
+        return pre.dataset.mermaidSource === 'hidden'
+          ? { top: 316, left: 0, width: 600, height: 24, bottom: 340, right: 600 } as DOMRect
+          : { top: 432, left: 0, width: 600, height: 24, bottom: 456, right: 600 } as DOMRect
+      }
+      return origGetRect.call(this)
+    })
+
+    const animatedTargets: HTMLElement[] = []
+    const createdAnims: Array<{ cancel: ReturnType<typeof vi.fn>; onfinish: (() => void) | null; oncancel: (() => void) | null }> = []
+    const origAnimate = HTMLElement.prototype.animate
+    HTMLElement.prototype.animate = vi.fn(function (this: HTMLElement) {
+      animatedTargets.push(this)
+      const anim = { cancel: vi.fn(), onfinish: null as (() => void) | null, oncancel: null as (() => void) | null }
+      createdAnims.push(anim)
+      return anim as unknown as Animation
+    })
+
+    try {
+      toggleMermaidSourceAt(view, absolutePos)
+
+      const liveMermaid = view.dom.querySelector('.mermaid-node') as HTMLElement
+      expect(liveMermaid).not.toBe(oldMermaid)
+      expect(animatedTargets[0]).toBe(liveMermaid)
+      expect(animatedTargets).not.toContain(oldMermaid)
+
+      const curtain = container.querySelector('.velo-fold-curtain') as HTMLElement | null
+      expect(curtain).not.toBeNull()
+      // 幕布 top 必须对齐下方源码原位 (316 - 100 = 216px)
+      expect(curtain!.style.top).toBe('216px')
+
+      createdAnims[0].onfinish?.()
+      expect(container.querySelector('.velo-fold-curtain')).toBeNull()
+    }
+    finally {
+      HTMLElement.prototype.animate = origAnimate
+      vi.restoreAllMocks()
+      view.destroy()
+      container.remove()
+    }
+  })
+
+  it('光标离开已展开的 Mermaid 源码块时自动收起源码', async () => {
+    const view = makeView('```mermaid\ngraph TD\n  A-->B\n```\n\nafter paragraph')
+    const blockPos = findMermaidCodeBlockPos(view)
+    const absolutePos = blockPos + 1
+
+    // 展开并等待 consumeFocus 将光标移入 mermaid <pre>
+    view.dispatch(view.state.tr.setMeta(mermaidDecoKey, { toggleEditAt: absolutePos }))
+    await new Promise(r => setTimeout(r, 0))
+    expect(mermaidDecoKey.getState(view.state)?.editNodeSet.has(absolutePos)).toBe(true)
+
+    // 将光标移到下方普通段落 → 触发自动收起
+    const afterPos = pmPosOf(view, 'after paragraph')
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, afterPos)))
+    await new Promise(r => setTimeout(r, 0))
+
+    expect(mermaidDecoKey.getState(view.state)?.editNodeSet.has(absolutePos)).toBe(false)
+    const pre = view.dom.querySelector('pre[data-mermaid-source]') as HTMLElement | null
+    expect(pre?.dataset.mermaidSource).toBe('hidden')
+    view.destroy()
+  })
+
+  it('胶囊内语言输入框可修改 Mermaid 语言类型（切走恢复普通代码块，Ctrl+Z 切回 Mermaid）', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const state = EditorState.create({
+      schema,
+      doc: fromMarkdown('```mermaid\ngraph TD\n  A-->B\n```', schema),
+      plugins: [history(), viewportPlugin, mermaidDecoration, codeHighlightPlugin],
+    })
+    const view = new EditorView(container, { state })
+    view.dispatch(view.state.tr.setMeta(viewportKey, { from: 0, to: view.state.doc.content.size }))
+
+    const input = view.dom.querySelector('.mermaid-toolbar .velo-code-lang-input') as HTMLInputElement | null
+    expect(input).not.toBeNull()
+    expect(input!.value).toBe('mermaid')
+
+    // 修改为 javascript 并按 Enter 提交
+    input!.focus()
+    input!.value = 'javascript'
+    input!.dispatchEvent(new Event('input', { bubbles: true }))
+    input!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+
+    expect(view.state.doc.firstChild?.attrs.language).toBe('javascript')
+    expect(view.dom.querySelector('.mermaid-widget')).toBeNull()
+    expect(view.dom.querySelector('pre[data-mermaid-source]')).toBeNull()
+    expect(view.dom.querySelector('.velo-code-header-widget')).not.toBeNull()
+
+    // Ctrl+Z 撤销 → 恢复 Mermaid 视图
+    undo(view.state, tr => view.dispatch(tr))
+    expect(view.state.doc.firstChild?.attrs.language).toBe('mermaid')
+    expect(view.dom.querySelector('.mermaid-widget')).not.toBeNull()
+    expect(view.dom.querySelector('.velo-code-header-widget')).toBeNull()
+
+    document.querySelectorAll('.velo-lang-dropdown').forEach(el => el.remove())
     view.destroy()
   })
 })

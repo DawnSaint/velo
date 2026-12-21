@@ -122,6 +122,34 @@ html.dark .velo-fold-toggle:hover {
 }
 
 /* ============================================================ */
+/*  折叠 / 展开过渡幕布(挂在 .velo-editor-mount,脱离 .ProseMirror) */
+/* ============================================================ */
+
+.velo-fold-curtain {
+  position: absolute;
+  left: 0;
+  right: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  z-index: 2;
+  white-space: break-spaces;
+  word-wrap: break-word;
+
+  .velo-fold-toggle,
+  .velo-code-fold-btn,
+  .velo-frontmatter-fold-btn {
+    display: none;
+  }
+}
+
+.velo-fold-curtain-slot {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+}
+
+/* ============================================================ */
 /*  折叠区段隐藏(folded class) */
 /* ============================================================ */
 

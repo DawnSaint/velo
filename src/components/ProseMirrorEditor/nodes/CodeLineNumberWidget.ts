@@ -185,8 +185,9 @@ export const codeLineNumberPlugin = new Plugin<LineNumberState>({
         return { enabledSet: set, decoSet: null }
       }
 
-      // fold / mermaid 状态变化 → 行号可见性变化 → 全量重建
-      if (tr.getMeta(foldKey) || tr.getMeta(mermaidDecoKey)) {
+      // fold / mermaid(仅展开收起态变化) 状态变化 → 行号可见性变化 → 全量重建
+      const mermaidMeta = tr.getMeta(mermaidDecoKey) as { toggleEditAt?: number } | undefined
+      if (tr.getMeta(foldKey) || mermaidMeta?.toggleEditAt !== undefined) {
         return { ...prev, enabledSet: set, decoSet: null }
       }
       // viewport 变化(滚动)→ 全量重建

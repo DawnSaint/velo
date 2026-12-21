@@ -251,48 +251,33 @@ describe('codeHighlightPlugin', () => {
     view.destroy()
   })
 
-  it('10. v0.4.6+ mermaid 的 code header 联动展开态:收起态隐藏,展开态显示但 fold chevron 隐藏', async () => {
-    // v0.4.6+:mermaid 走 code_block { language: 'mermaid' }。
-    // 修复前 code header 对 mermaid 总是挂上,收起态(显示 SVG + MermaidDecoration
-    // 自带切换/删除 toolbar)上方孤零零浮一个 header,形成双层header。
-    // 修复后:header 联动 mermaid 展开态(editNodeSet)—— 收起态跳过,
-    // 展开态(源码可见)仍保留 header(语言选择 + 复制可用)。
-    // token 着色旁路(测例 10b)不受影响(跳 header 不上诉 token decoration)。
-    //
-    // 方案 A:展开态 header 的 fold chevron 隐藏 —— 避免手闲点 fold 误触发
-    // FoldDecoration 折叠 code_block → isMermaidFolded 把 SVG 也吞掉;mermaid 的
-    // "收"由 mermaid toolbar toggle 承担,header 提供 fold 入口只会有害。
+  it('10. mermaid 展开态与折叠态共用 .mermaid-node 悬浮胶囊,不额外生成 code header', async () => {
     const md = '```mermaid\ngraph TD\n  A --> B\n```'
     const view = makeViewWithMermaid(md)
     await flushHighlighter()
     const pos = findCodeBlockPos(view)
     expect(pos).toBeGreaterThanOrEqual(0)
 
-    // 1. 收起态(默认,显示 SVG,源码隐藏)→ header 隐藏
+    // 1. 收起态(默认,显示 SVG,源码隐藏)→ 无 code header,仅 mermaid 胶囊
     expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(0)
+    expect(view.dom.querySelectorAll('.mermaid-node > .mermaid-toolbar').length).toBe(1)
 
-    // 2. 展开:dispatch setMeta toggleEditAt(absolutePos = pos + 1)→ editNodeSet 加入
+    // 2. 展开:dispatch setMeta toggleEditAt → 仍共用同一枚 mermaid 胶囊,不重复生成 code header
     const absolutePos = pos + 1
     view.dispatch(view.state.tr.setMeta(mermaidDecoKey, { toggleEditAt: absolutePos }))
-    // 展开态(源码可见)→ header 显示,但 fold chevron 必须隐藏
-    expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(1)
-    expect(view.dom.querySelectorAll('.velo-code-fold-btn').length).toBe(0)
-    // 语言选择 + 复制仍可用
-    expect(view.dom.querySelector('.velo-code-lang-input')).not.toBeNull()
-    expect(view.dom.querySelector('[data-testid="code-copy-btn"]')).not.toBeNull()
+    expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(0)
+    expect(view.dom.querySelectorAll('.mermaid-node > .mermaid-toolbar').length).toBe(1)
+    expect(view.dom.querySelector('.mermaid-btn-toggle')?.classList.contains('is-active')).toBe(true)
 
-    // 3. 收起:再次 toggle → editNodeSet 移除 → header 隐藏
+    // 3. 收起:再次 toggle → 仍无 code header,胶囊回到非激活态
     view.dispatch(view.state.tr.setMeta(mermaidDecoKey, { toggleEditAt: absolutePos }))
     expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(0)
+    expect(view.dom.querySelector('.mermaid-btn-toggle')?.classList.contains('is-active')).toBe(false)
 
     view.destroy()
   })
 
-  it('10a. 展开 mermaid 源码后滚动(viewportKey)或任意编辑(docChanged),header 不消失', async () => {
-    // 回归:mermaidDecoration 必须在 codeHighlight / codeLineNumber 之前,
-    // 否则展开 mermaid 后 codeHighlight.decoSet 为 null,下一次滚动或编辑在
-    // codeHighlight.apply 内调 buildDecorations(newState) 时 mermaidDecoKey.getState(newState)
-    // 恒为 undefined → mermaidExpanded=false → header 消失并被缓存进 decoSet。
+  it('10a. 展开 mermaid 源码后滚动(viewportKey)或任意编辑(docChanged),mermaid 胶囊与高亮保持正常', async () => {
     expect(CANONICAL_PLUGIN_ORDER.indexOf('mermaidDecoration')).toBeLessThan(
       CANONICAL_PLUGIN_ORDER.indexOf('codeHighlight'),
     )
@@ -308,22 +293,25 @@ describe('codeHighlightPlugin', () => {
     expect(pos).toBeGreaterThanOrEqual(0)
     const absolutePos = pos + 1
 
-    // 1. 展开 mermaid 源码 → header 出现
+    // 1. 展开 mermaid 源码 → 无额外 code header,仅共用 mermaid 胶囊
     view.dispatch(view.state.tr.setMeta(mermaidDecoKey, { toggleEditAt: absolutePos }))
-    expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(1)
+    expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(0)
+    expect(view.dom.querySelectorAll('.mermaid-node > .mermaid-toolbar').length).toBe(1)
 
-    // 2. 模拟滚动(dispatch viewportKey meta)→ header 必须保留
+    // 2. 模拟滚动(dispatch viewportKey meta)→ 胶囊与源码均保持
     view.dispatch(view.state.tr.setMeta(viewportKey, { from: 0, to: view.state.doc.content.size }))
-    expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(1)
+    expect(view.dom.querySelectorAll('.mermaid-node > .mermaid-toolbar').length).toBe(1)
 
-    // 3. 在 mermaid 外部编辑(上方段落插字,会平移 mermaid 坐标)→ header 必须保留
+    // 3. 在 mermaid 外部编辑(上方段落插字,会平移 mermaid 坐标)→ 胶囊保持
     view.dispatch(view.state.tr.insertText('新增前缀', 1))
-    expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(1)
+    expect(view.dom.querySelectorAll('.mermaid-node > .mermaid-toolbar').length).toBe(1)
 
-    // 4. 在 mermaid 源码内部编辑 → header 必须保留
+    // 4. 在 mermaid 源码内部编辑 → 胶囊与 token 高亮保持
     const shiftedPos = findCodeBlockPos(view)
     view.dispatch(view.state.tr.insertText('\n  B --> C', shiftedPos + 1))
-    expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(1)
+    expect(view.dom.querySelectorAll('.velo-code-header-widget').length).toBe(0)
+    expect(view.dom.querySelectorAll('.mermaid-node > .mermaid-toolbar').length).toBe(1)
+    expect(view.dom.querySelectorAll('pre code span[style*="--shiki"]').length).toBeGreaterThan(0)
 
     view.destroy()
   })

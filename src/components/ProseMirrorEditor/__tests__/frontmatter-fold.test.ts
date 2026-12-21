@@ -3,9 +3,9 @@
 // 独立文件:FoldDecoration 的 module-level collapsedSet 跨 suite 泄漏,
 // 不能跟 foldDecoration.test.ts 同文件。
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { EditorState } from 'prosemirror-state'
+import { EditorState, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import { schema } from '../editor/schema'
 import { fromMarkdown } from '../editor/markdownIO'
@@ -13,6 +13,7 @@ import {
   foldDecoration, foldKey, makeStableKey, collectFoldableKeys, ensureFoldExpandedAt,
 } from '../nodes/FoldDecoration'
 import { frontmatterNodeViewPlugin } from '../nodes/FrontmatterNodeView'
+import { codeHighlightPlugin } from '../nodes/CodeHighlightWidget'
 import type { Node as PMNode } from 'prosemirror-model'
 
 function makeView(initialMd: string, extraPlugins: any[] = []): EditorView {
@@ -290,6 +291,100 @@ describe('格式 chip 点击切换 lang', () => {
     langBtn.click()
     expect(currentFmNode(view).attrs.lang).toBe('toml')
     expect(langBtn.textContent).toBe('TOML')
+    view.destroy()
+  })
+
+  it('只读模式下点击格式按钮不修改节点 lang', () => {
+    const view = makeView('---\ntitle: Hello\n---\n\nBody\n')
+    view.setProps({ editable: () => false })
+    const langBtn = view.dom.querySelector('.velo-frontmatter-lang') as HTMLButtonElement
+    langBtn.click()
+    expect(currentFmNode(view).attrs.lang).toBe('yaml')
+    view.destroy()
+  })
+})
+
+describe('Front Matter 代码块统一形态（悬浮胶囊 / 折叠预览卡片 / 光标激活）', () => {
+  it('展开态包含左侧 gutter fold、悬浮胶囊(icon + YAML/TOML + copy)，折叠后展示首行预览并可点击卡片展开', () => {
+    const view = makeView('---\n\ntitle: Velo\ndate: 2026-12-21\n---\n\nBody\n')
+    const wrapper = view.dom.querySelector('.velo-frontmatter') as HTMLElement
+    const header = view.dom.querySelector('.velo-frontmatter-header') as HTMLElement
+    const chevron = view.dom.querySelector('.velo-frontmatter-fold-btn') as HTMLButtonElement
+    const capsule = view.dom.querySelector('.velo-frontmatter-capsule') as HTMLElement | null
+    const copyBtn = view.dom.querySelector('[data-testid="frontmatter-copy-btn"]') as HTMLButtonElement | null
+
+    expect(capsule).not.toBeNull()
+    expect(capsule!.querySelector('.velo-code-lang-icon svg')).not.toBeNull()
+    expect(capsule!.querySelector('.velo-frontmatter-title')).toBeNull()
+    expect(capsule!.querySelector('.velo-frontmatter-lang')?.textContent).toBe('YAML')
+    expect(copyBtn).not.toBeNull()
+
+    // 折叠 → 展示首行非空内容预览 + YAML · 行数（不含 Front Matter · 前缀）
+    chevron.click()
+    expect(wrapper.classList.contains('is-collapsed')).toBe(true)
+    expect(header.getAttribute('data-fold-state')).toBe('collapsed')
+    expect(header.querySelector('.velo-code-fold-preview')?.textContent).toBe('title: Velo')
+    const infoText = header.querySelector('.velo-code-fold-info')?.textContent || ''
+    expect(infoText.startsWith('YAML · ')).toBe(true)
+    expect(infoText).not.toContain('Front Matter')
+
+    // 点击折叠卡片任意区域即可展开
+    header.click()
+    expect(wrapper.classList.contains('is-collapsed')).toBe(false)
+    expect(header.getAttribute('data-fold-state')).toBe('expanded')
+    view.destroy()
+  })
+
+  it('非点击路径(initCollapsed / ensureFoldExpandedAt)同步 is-collapsed 与 chevron 状态', () => {
+    const view = makeView('---\ntitle: Hello\n---\n\nBody\n')
+    const fm = findFrontmatter(view)!
+    const wrapper = view.dom.querySelector('.velo-frontmatter') as HTMLElement
+    const chevron = view.dom.querySelector('.velo-frontmatter-fold-btn') as HTMLButtonElement
+
+    view.dispatch(view.state.tr.setMeta(foldKey, { initCollapsed: [fm.contentStart] }))
+    expect(wrapper.classList.contains('is-collapsed')).toBe(true)
+    expect(chevron.getAttribute('data-fold-state')).toBe('collapsed')
+
+    expect(ensureFoldExpandedAt(view, fm.contentStart)).toBe(true)
+    expect(wrapper.classList.contains('is-collapsed')).toBe(false)
+    expect(chevron.getAttribute('data-fold-state')).toBe('expanded')
+    view.destroy()
+  })
+
+  it('挂载 codeHighlightPlugin 时，光标进出 frontmatter 动态切换 .velo-code-active', () => {
+    const view = makeView('---\ntitle: Hello\n---\n\nBody\n', [codeHighlightPlugin])
+    const fm = findFrontmatter(view)!
+    const wrapper = view.dom.querySelector('.velo-frontmatter') as HTMLElement
+
+    // 移入 frontmatter
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, fm.contentStart)))
+    expect(wrapper.classList.contains('velo-code-active')).toBe(true)
+
+    // 移出到正文段落
+    const bodyPos = fm.pos + fm.node.nodeSize + 1
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, bodyPos)))
+    expect(wrapper.classList.contains('velo-code-active')).toBe(false)
+    view.destroy()
+  })
+
+  it('折叠/展开在支持 WAAPI 时调用 animate() 且不阻塞同步状态', () => {
+    const view = makeView('---\ntitle: Hello\ndate: 2026-12-21\n---\n\nBody\n')
+    const header = view.dom.querySelector('.velo-frontmatter-header') as HTMLElement
+    const pre = view.dom.querySelector('.velo-frontmatter > pre') as HTMLElement
+    const chevron = view.dom.querySelector('.velo-frontmatter-fold-btn') as HTMLButtonElement
+
+    const headerAnimate = vi.fn(() => ({ cancel: vi.fn(), onfinish: null, oncancel: null }) as unknown as Animation)
+    const preAnimate = vi.fn(() => ({ cancel: vi.fn(), onfinish: null, oncancel: null }) as unknown as Animation)
+    header.animate = headerAnimate
+    pre.animate = preAnimate
+    vi.spyOn(pre, 'getBoundingClientRect').mockReturnValue({ height: 120 } as DOMRect)
+    vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({ height: 48 } as DOMRect)
+
+    chevron.click()
+    expect(headerAnimate).toHaveBeenCalledTimes(1)
+
+    chevron.click()
+    expect(preAnimate).toHaveBeenCalledTimes(1)
     view.destroy()
   })
 })

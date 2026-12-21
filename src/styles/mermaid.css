@@ -12,20 +12,15 @@
   border-radius: 8px;
   padding: 12px;
   margin: 1em 0;
-  transition: background 0.15s;
   min-height: 60px;
-  border: 1px solid transparent;
+  border: none;
   position: relative;
   background: transparent;
 }
 
-.velo-editor .mermaid-node:not(.is-editing):hover {
-  background: var(--surface-hover);
-  border-color: var(--surface-border);
-}
-
-.velo-editor .mermaid-node.is-editing {
-  border-color: var(--surface-border);
+/* 展开态：图表在上、源码在下，保持克制间距 */
+.velo-editor .mermaid-node + pre[data-mermaid-source="visible"] {
+  margin-top: 0;
 }
 
 /* ========== pele 主题变量 ========== */
@@ -92,24 +87,61 @@
   justify-content: center;
 }
 
-/* 自管 toolbar(沿用 .velo-code-toolbar-widget 视觉风格) */
+/* 展开态与折叠态共用的右上角悬浮胶囊（与代码块 / Front Matter 胶囊同视觉规范） */
 .velo-editor .mermaid-toolbar {
   position: absolute;
-  top: 4px;
-  right: 8px;
-  display: flex;
+  top: 0;
+  right: 12px;
+  transform: translateY(-35%) translateY(2px);
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
-  z-index: 3;
+  height: 2.4em;
+  padding: 0 7px 0 14px;
+  border-radius: 9999px;
+  background: var(--surface-3);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-popover);
+  color: var(--chrome-text-primary);
+  z-index: 4;
   opacity: 0;
-  transition: opacity 0.15s;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.15s ease, visibility 0.15s ease, transform 0.15s ease;
 }
 
-.velo-editor .mermaid-node:hover .mermaid-toolbar,
-.velo-editor .mermaid-node:focus-within .mermaid-toolbar,
-.velo-editor .mermaid-node.is-editing .mermaid-toolbar {
+.velo-editor .mermaid-btn {
+  width: 1.9em;
+  height: 1.9em;
+  border-radius: 9999px;
+  opacity: 0.65;
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
+.velo-editor .mermaid-btn-toggle.is-active {
   opacity: 1;
+  color: var(--md-doc-primary-color, #3b82f6);
+  background: var(--surface-pressed);
 }
 
+/* hover 图表 / 胶囊 / 展开的源码块，语言下拉打开，或光标落入展开的源码块时显现胶囊 */
+.velo-editor .mermaid-node:is(
+  :hover,
+  :focus-within,
+  [data-menu-open="true"],
+  :has(+ pre[data-mermaid-source="visible"]:hover)
+),
+.velo-editor .ProseMirror:focus-within .mermaid-node:has(+ pre.velo-code-active) {
+  > .mermaid-toolbar {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(-35%);
+  }
+}
 
 .velo-editor .mermaid-btn.velo-copy-flash-ok {
   color: rgb(34 197 94);
@@ -214,11 +246,18 @@
 /* mermaid 按钮浮在暗色 SVG 图上调灰色调可见;亮色 color gray-400 已由公共类覆盖, */
 /* 暗色 hover 浅灰底已由公共类暗色规则覆盖,这里只写颜色差异。 */
 .dark .mermaid-btn,
-.dark .velo-editor .mermaid-btn {
+.dark .velo-editor .mermaid-btn,
+.velo-editor.dark .mermaid-btn {
   color: var(--chrome-text-secondary);
 }
 
 .dark .mermaid-btn:hover,
-.dark .velo-editor .mermaid-btn:hover {
+.dark .velo-editor .mermaid-btn:hover,
+.velo-editor.dark .mermaid-btn:hover {
   color: var(--chrome-text-primary);
+}
+
+.dark .velo-editor .mermaid-btn-toggle.is-active,
+.velo-editor.dark .mermaid-btn-toggle.is-active {
+  color: var(--md-doc-primary-color, #60a5fa);
 }

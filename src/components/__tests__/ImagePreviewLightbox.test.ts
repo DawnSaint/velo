@@ -389,4 +389,26 @@ describe('ImagePreviewLightbox', () => {
     await nextTick()
     expect(s.isOpen).toBe(false)
   })
+
+  it('超宽 SVG(含 pele 内联 max-width:100%;height:auto)不被双重缩放，且无 background 时透明无边框', async () => {
+    mountLightbox()
+    const s = useImagePreviewStore()
+    s.openSvg({
+      markup: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 5098 402" width="5098" height="402" style="max-width:100%;height:auto;"><rect width="5098" height="402" /></svg>',
+      width: 5098,
+      height: 402,
+    }, 'Mermaid 图表')
+    await nextTick()
+
+    const card = el('[data-testid="lp-svg"]') as HTMLElement
+    const svgEl = card.querySelector('svg') as SVGElement
+    expect(svgEl).not.toBeNull()
+    expect(card.classList.contains('lp-svg-card--framed')).toBe(false)
+    expect(card.style.backgroundColor).toBe('transparent')
+    // 覆写 pele 内联 max-width:100%;height:auto，保证 Fit 仅由 transform:scale 控制一次缩放
+    expect(svgEl.style.width).toBe('5098px')
+    expect(svgEl.style.height).toBe('402px')
+    expect(svgEl.style.maxWidth).toBe('none')
+    expect(svgEl.style.maxHeight).toBe('none')
+  })
 })

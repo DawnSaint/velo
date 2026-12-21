@@ -33,14 +33,16 @@ import type { EditorView } from 'prosemirror-view'
 import { useNotifyStore } from '@/stores/notify'
 import { useImagePreviewStore } from '@/stores/imagePreview'
 import {
-  chevronDownSvg,
-  chevronUpSvg,
+  codeXmlSvg,
   checkSvg,
   copySvg,
   maximizeSvg,
   trashSvg,
 } from '@/components/icons/widgetIcons'
+import { createLangPicker } from './codeLangPicker'
+import { setCodeBlockLanguage } from './CodeHighlightWidget'
 import { isMermaidFolded, foldKey } from './FoldDecoration'
+import { runMermaidSourceAnimation } from './foldAnimation'
 import { scanDoc } from './docScanCache'
 import { getViewport, isInViewport, viewportKey } from './viewportPlugin'
 import { currentLocale, t } from '@/i18n'
@@ -172,6 +174,33 @@ decoSet: null,
 
 export const mermaidDecoKey = new PluginKey<MermaidDecoState>('mermaidDecoration')
 
+const MERMAID_WIDGET_KEY_PREFIX = 'mermaid-widget:'
+
+/** 清掉已失效的 mermaid 装饰（删除、撤销或修改语言离开 mermaid 时）：
+ *  本插件的所有 decoration（node 隐藏属性与 side:-1 widget）均以 code_block 起点 pos 为 from，
+ *  过滤不在当前活 mermaid pos 集合中的装饰即可一并清理。 */
+function pruneStaleMermaidDecos(set: DecorationSet, doc: PMNode): DecorationSet {
+  const livePos = new Set<number>()
+  for (const { node, pos } of scanDoc(doc).codeBlocks) {
+    if ((node.attrs.language as string) === 'mermaid') livePos.add(pos)
+  }
+  const stale = set.find().filter(deco => !livePos.has(deco.from))
+  return stale.length ? set.remove(stale) : set
+}
+
+/** 当前选区完全落在某个 mermaid code_block 内时返回其 contentStart(= blockStart + 1)，否则 null。 */
+function findMermaidContentStartAtSelection(state: EditorState): number | null {
+  const { $from, $to } = state.selection
+  if (
+    $from.parent.type.name === 'code_block'
+    && ($from.parent.attrs.language as string) === 'mermaid'
+    && $from.sameParent($to)
+  ) {
+    return $from.start($from.depth)
+  }
+  return null
+}
+
 export function ensureMermaidSourceVisibleAt(view: EditorView, pos: number): boolean {
   const $pos = view.state.doc.resolve(pos)
   for (let depth = $pos.depth; depth > 0; depth--) {
@@ -228,36 +257,16 @@ function buildDecosForMermaidBlock(
   decos.push(Decoration.node(pos, pos + node.nodeSize, {
     'data-mermaid-source': isEditing ? 'visible' : 'hidden',
   }))
-  // 2) widget 锚在 block 末尾→ DOM 顺序 pre → svgArea + toolbar
-  //    视觉上 pre 在上 / SVG 在下(用户要求)。
-  //    side 必须小于下一个 code_block header widget 的 side(-1):
-  //    两个紧邻 block 的 SVG 与 header 会碰撞在同一文档位置(block1 末尾 =
-  //    block2 起始),PM 同位置按 side 升序绘制。若 SVG 用 side 1 > header -1,
-  //    header 会被画到 SVG 上方(用户报"header 在第一个 SVG 上面")。用 -2 使
-  //    SVG 先绘制,紧邻场景 DOM 顺序 = pre1 → SVG1 → header2 → pre2。
-  //    孤立场景(position=block 末尾无后续 block)同样正确:SVG 紧随 pre 之后。
-  const widgetPos = pos + node.nodeSize
-  // 关键:传给 widget 工厂的 pos 必须是 **绝对 pos** ($from.start() 风格),
-  // 跟 setMeta / tr.delete / tr.setSelection 共用一套坐标系。
-  // **必须传懒工厂,不能传已建好的 HTMLElement**:PM placeWidget 的复用条件
-  // 是 `widget == next.widget || !toDOM.parentNode` —— 传元素时 toDOM 就是
-  // 那个已挂载的旧元素,parentNode 恒真 → 条件恒 false → 每次全量重建
-  // (toggle / fold / viewport meta)都销毁重建**所有** widget DOM,缓存 SVG
-  // 被 innerHTML 重插、fade-in 重播,表现为"展开一个 mermaid 全文档重绘"。
-  // 传函数时 toDOM.parentNode 为 undefined,PM 按 key 复用旧 DOM,工厂只在
-  // key 变化(真正需要重建)时才跑。
-  //
-  // **key 只含内容身份(编辑态 + source),不含 pos**:pos 平移(上方键入)
-  // 不应重建 widget;按钮点击经 getPos 实时定位,不依赖工厂期捕获的 pos。
-  // source 必须进 key:增量路径 remove+add 受影响块后,若 key 不变 PM 会
-  // 复用旧 widget → 改源码不重渲染。
+  // 2) widget 锚在 block 起点(pos, side: -1)→ DOM 顺序 SVG(.mermaid-node) → pre
+  //    视觉上图表在上 / 源码在下(对齐 Typora v2)：点击展开/收起源码时图表与胶囊按钮
+  //    原地锚定不动，源码区在下方平滑展开收起；相邻块各自锚在自身起点，零位置碰撞。
   decos.push(Decoration.widget(
-    widgetPos,
+    pos,
     (_view, getPos) => makeMermaidWidget(source, deco, absolutePos, isEditing, getPos),
     {
       block: true,
-      side: -2,
-      key: `mermaid-widget:${isEditing ? 'edit' : 'view'}:${currentLocale.value}:${source}`,
+      side: -1,
+      key: `${MERMAID_WIDGET_KEY_PREFIX}${isEditing ? 'edit' : 'view'}:${currentLocale.value}:${source}`,
       ignoreSelection: true,
     },
   ))
@@ -323,13 +332,49 @@ function makeMermaidWidget(
   svgArea.className = 'mermaid-svg-area'
   dom.appendChild(svgArea)
 
+  // 展开态与折叠态共用同一枚右上角悬浮胶囊（对齐代码块胶囊形态，支持切换语言）
   const toolbar = document.createElement('div')
   toolbar.className = 'mermaid-toolbar'
   toolbar.contentEditable = 'false'
-  // toggle 按钮自带"折叠 ↔ 展开"两态图标:
-  //   - 折叠态(默认):chevron-down(向下)→ 点击展开 code block
-  //   - 展开态:chevron-up(向上)→ 点击收起 code block
-  // (避免叉号容易被误认为删除;未来要做可缩放/拖动,这是唯一入口)
+  toolbar.addEventListener('mousedown', (e) => { e.stopPropagation() })
+  toolbar.addEventListener('click', (e) => { e.stopPropagation() })
+
+  const langPicker = createLangPicker({
+    lang: 'mermaid',
+    onOpenChange: (open) => {
+      if (open) dom.setAttribute('data-menu-open', 'true')
+      else dom.removeAttribute('data-menu-open')
+    },
+    onCommit: (newLang) => {
+      const view = currentView
+      if (!view || view.isDestroyed || !view.editable) return
+      const contentPos = resolveMermaidContentPos(view, getPos)
+      if (contentPos == null) return
+      setCodeBlockLanguage(view.state, contentPos - 1, newLang, tr => view.dispatch(tr))
+    },
+    onFocusCode: () => {
+      const view = currentView
+      if (!view || view.isDestroyed) return
+      const start = getPos()
+      if (start == null) return
+      const node = view.state.doc.nodeAt(start)
+      if (!node || node.type.name !== 'code_block') return
+      // 若已切换为普通代码块，或仍为已展开的 mermaid 块，则把光标落入代码区
+      const isStillMermaid = (node.attrs.language as string) === 'mermaid'
+      const curDeco = mermaidDecoKey.getState(view.state)
+      if (isStillMermaid && !curDeco?.editNodeSet.has(start + 1)) return
+      view.focus()
+      const $pos = view.state.doc.resolve(start + 1)
+      view.dispatch(view.state.tr.setSelection(TextSelection.near($pos)))
+    },
+  })
+  toolbar.appendChild(langPicker.dom)
+
+  const sep = document.createElement('span')
+  sep.className = 'velo-code-capsule-sep'
+  sep.setAttribute('aria-hidden', 'true')
+  toolbar.appendChild(sep)
+
   toolbar.appendChild(makeToggleBtn(getPos, isEditing))
   toolbar.appendChild(makeZoomBtn(svgArea))
   toolbar.appendChild(makeCopyBtn(svgArea))
@@ -381,7 +426,11 @@ function makeMermaidWidget(
  *  toolbar 与右键菜单共用;只读模式不响应(见 editor.md 只读模式红线)。 */
 export function toggleMermaidSourceAt(view: EditorView, pos: number): void {
   if (!view.editable || view.isDestroyed) return
-  view.dispatch(view.state.tr.setMeta(mermaidDecoKey, { toggleEditAt: pos }))
+  const deco = mermaidDecoKey.getState(view.state)
+  const nextVisible = !(deco?.editNodeSet.has(pos) ?? false)
+  runMermaidSourceAnimation(view, pos - 1, nextVisible, () => {
+    view.dispatch(view.state.tr.setMeta(mermaidDecoKey, { toggleEditAt: pos }))
+  })
 }
 
 /** 删除整段 mermaid code_block。toolbar 与右键菜单共用。
@@ -403,36 +452,31 @@ export function deleteMermaidBlockAt(view: EditorView, pos: number): void {
 }
 
 /** toolbar 按钮点击时实时解析 content 起点 pos(absolutePos)。
- *  widget 可能被 PM 跨 doc 变化复用(key 只含内容身份,不含 pos),工厂期
- *  捕获的 pos 会 stale。getPos 是 PM 的实时位置访问器,返回 widget 当前
- *  pos(block 末尾 = 下一 block 起点),nodeBefore 即本 code_block,
- *  回退一个 nodeSize 再 +1 即 content 起点。 */
+ *  widget 锚在 code_block 起点(pos, side: -1)，getPos() 返回即 blockStart，+1 即 contentStart。 */
 function resolveMermaidContentPos(
   view: EditorView,
   getPos: () => number | undefined,
 ): number | null {
-  const end = getPos()
-  if (end == null) return null
-  const block = view.state.doc.resolve(end).nodeBefore
+  const start = getPos()
+  if (start == null) return null
+  const block = view.state.doc.nodeAt(start)
   if (!block || block.type.name !== 'code_block') return null
   if ((block.attrs.language as string) !== 'mermaid') return null
-  return end - block.nodeSize + 1
+  return start + 1
 }
 
 function makeToggleBtn(getPos: () => number | undefined, isEditing: boolean): HTMLElement {
   const btn = document.createElement('button')
   btn.type = 'button'
   btn.tabIndex = -1
-  btn.className = 'velo-icon-btn mermaid-btn mermaid-btn-toggle'
-  // 折叠态(SVG 显示 / pre 隐藏)→ chevron-up(向上,点击展开 code block)
-  // 展开态(pre 显示)→ chevron-down(向下,点击收起 code block)
-  // (避免叉号歧义;后续要做可缩放/拖动,这是唯一切换入口)
+  btn.className = isEditing
+    ? 'velo-icon-btn mermaid-btn mermaid-btn-toggle is-active'
+    : 'velo-icon-btn mermaid-btn mermaid-btn-toggle'
   const title = isEditing ? t('editor.mermaid.collapseSource') : t('editor.mermaid.expandSource')
   btn.title = title
   btn.setAttribute('aria-label', title)
-  btn.innerHTML = isEditing
-    ? chevronDownSvg(14)
-    : chevronUpSvg(14)
+  btn.setAttribute('aria-pressed', String(isEditing))
+  btn.innerHTML = codeXmlSvg(14)
   btn.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation() })
   btn.addEventListener('click', (e) => {
     e.preventDefault()
@@ -447,7 +491,7 @@ function makeToggleBtn(getPos: () => number | undefined, isEditing: boolean): HT
 }
 
 /** 打开 Mermaid 全屏遮罩预览(toolbar 按钮 + 双击 SVG 共用)。
- *  直接传递内联主题变量后的矢量 SVG,放大不发虚。 */
+ *  直接传递内联主题变量后的透明底矢量 SVG，融入 lightbox 毛玻璃底幕避免双层框感。 */
 function openMermaidPreview(svgArea: HTMLElement): boolean {
   const svg = svgArea.querySelector('svg')
   if (!(svg instanceof SVGElement)) return false
@@ -455,8 +499,7 @@ function openMermaidPreview(svgArea: HTMLElement): boolean {
     const computed = getComputedStyle(svg)
     const markup = serializeStandaloneSvg(svg, computed)
     const { width, height } = getSvgDimensions(svg)
-    const background = computed.getPropertyValue('--pele-bg').trim() || undefined
-    useImagePreviewStore().openSvg({ markup, width, height, background }, t('editor.mermaid.diagramLabel'))
+    useImagePreviewStore().openSvg({ markup, width, height }, t('editor.mermaid.diagramLabel'))
     return true
   }
   catch {
@@ -816,11 +859,17 @@ const mermaidDecoPlugin = new Plugin<MermaidDecoState>({
       // 用 descendants 重新找到的 absolutePos(还是 content 起点)跟 set 对不上
       // → pre 被误判为 hidden。必须用 assoc=-1 保留"在变更之前"的语义:
       // content 起点在 insertText 之前/之后都不变,只在被删时才丢。
+      const isLiveMermaidContentPos = (contentPos: number): boolean => {
+        const blockStart = contentPos - 1
+        if (blockStart < 0 || blockStart >= newState.doc.content.size) return false
+        const n = newState.doc.nodeAt(blockStart)
+        return Boolean(n && n.type.name === 'code_block' && (n.attrs.language as string) === 'mermaid')
+      }
       if (editNodeSet.size > 0) {
         const mapped = new Set<number>()
         for (const pos of editNodeSet) {
           const m = tr.mapping.map(pos, -1)
-          if (m != null) mapped.add(m)
+          if (m != null && isLiveMermaidContentPos(m)) mapped.add(m)
         }
         editNodeSet = mapped
       }
@@ -829,12 +878,27 @@ const mermaidDecoPlugin = new Plugin<MermaidDecoState>({
         const mapped = new Set<number>()
         for (const pos of pendingFocusSet) {
           const m = tr.mapping.map(pos, -1)
-          if (m != null) mapped.add(m)
+          if (m != null && isLiveMermaidContentPos(m)) mapped.add(m)
         }
         pendingFocusSet = mapped
       }
 
-      // meta(toggleEditAt / consumeFocus)或 fold 状态变化 → 全量重建
+      // consumeFocus 仅清理一次性聚焦标记、不改变 editNodeSet 或任何 decoration：
+      // 保留 prev.decoSet，避免展开瞬间在 queueMicrotask 触发第二次全文档装饰重建导致卡顿。
+      if (meta && meta.toggleEditAt === undefined && !tr.docChanged && !tr.getMeta(foldKey) && !tr.getMeta(viewportKey)) {
+        return { ...prev, editNodeSet, pendingFocusSet, seenSet }
+      }
+
+      // toggleEditAt 立即构建并落盘 decoSet，使紧随其后的 consumeFocus 微任务直接复用缓存，
+      // 消除展开 Mermaid 源码时的双次全文档装饰重建。
+      if (meta?.toggleEditAt !== undefined) {
+        const next: MermaidDecoState = {
+          svgCache, errorCache, pending, editNodeSet, pendingFocusSet, seenSet, decoSet: null,
+        }
+        return { ...next, decoSet: buildDecorations(newState, next) }
+      }
+
+      // fold / viewport 变化 → 全量重建
       // (isMermaidFolded 依赖 fold 插件的 module-level set,fold meta 变化时需重建;
       //  全量重建带 seenSet,已访问块的装饰不回退)
       if (meta || tr.getMeta(foldKey) || tr.getMeta(viewportKey)) {
@@ -846,21 +910,36 @@ const mermaidDecoPlugin = new Plugin<MermaidDecoState>({
         return { svgCache, errorCache, pending, editNodeSet, pendingFocusSet, seenSet, decoSet: null }
       }
 
-      // map 旧 set 平移 pos
-      let newSet = prev.decoSet.map(tr.mapping, tr.doc)
+      // map 旧 set 平移 pos，并清掉已删或语言切换离开 mermaid 的旧装饰（含 data-mermaid-source 与 widget）
+      let newSet = pruneStaleMermaidDecos(prev.decoSet.map(tr.mapping, tr.doc), tr.doc)
+
+      // 提取 dirty ranges（含 setNodeAttribute 生成的 AttrStep，其 getMap() 恒为空，
+      // 必须单独取 AttrStep.pos 才能在 普通代码块 ↔ mermaid 切换与 undo/redo 时同步重建装饰）
+      const dirtyRanges: Array<{ from: number; to: number }> = []
+      for (let i = 0; i < tr.steps.length; i++) {
+        const step = tr.steps[i]
+        const mapAfter = tr.mapping.slice(i + 1)
+        let hasMapRange = false
+        step.getMap().forEach((_os, _oe, ns, ne) => {
+          hasMapRange = true
+          dirtyRanges.push({ from: mapAfter.map(ns, -1), to: mapAfter.map(ne, 1) })
+        })
+        if (!hasMapRange && 'pos' in step && typeof (step as { pos?: unknown }).pos === 'number') {
+          const mappedPos = mapAfter.map((step as { pos: number }).pos, -1)
+          dirtyRanges.push({ from: mappedPos, to: mappedPos })
+        }
+      }
 
       // 找到 dirty range 内的 mermaid code_block,只重建它们的 decoration
       const scan = scanDoc(tr.doc)
       const affected: Array<{ pos: number; node: PMNode }> = []
-      for (const step of tr.steps) {
-        step.getMap().forEach((_os, _oe, ns, ne) => {
-          for (const { node, pos } of scan.codeBlocks) {
-            if ((node.attrs.language as string) !== 'mermaid') continue
-            if (pos + node.nodeSize >= ns && pos <= ne) {
-              if (!affected.some(a => a.pos === pos)) affected.push({ pos, node })
-            }
+      for (const dr of dirtyRanges) {
+        for (const { node, pos } of scan.codeBlocks) {
+          if ((node.attrs.language as string) !== 'mermaid') continue
+          if (pos + node.nodeSize >= dr.from && pos <= dr.to) {
+            if (!affected.some(a => a.pos === pos)) affected.push({ pos, node })
           }
-        })
+        }
       }
       if (affected.length === 0) {
         return { svgCache, errorCache, pending, editNodeSet, pendingFocusSet, seenSet, decoSet: newSet }
@@ -907,9 +986,35 @@ const mermaidDecoPlugin = new Plugin<MermaidDecoState>({
     // 避免再排一次 focus(否则会循环)。
     let focusing = false
     return {
-      update(updatedView, _prevState) {
+      update(updatedView, prevState) {
         const curDeco = mermaidDecoKey.getState(updatedView.state) as MermaidDecoState | undefined
-        if (!curDeco || curDeco.pendingFocusSet.size === 0) return
+        if (!curDeco) return
+
+        // 光标离开已展开的 mermaid 代码块（如点到其他段落、方向键移出、Shift-Enter 跳出）时自动收起源码；
+        // 切窗口 / 打开查找面板 / 点击胶囊语言输入框或工具按钮不移动 PM 选区，因此不会误收。
+        if (prevState && curDeco.editNodeSet.size > 0 && !focusing) {
+          const prevMermaidPos = findMermaidContentStartAtSelection(prevState)
+          const curMermaidPos = findMermaidContentStartAtSelection(updatedView.state)
+          if (prevMermaidPos !== null && prevMermaidPos !== curMermaidPos) {
+            const toCollapse = prevState.doc === updatedView.state.doc
+              ? (curDeco.editNodeSet.has(prevMermaidPos) && !curDeco.pendingFocusSet.has(prevMermaidPos) ? [prevMermaidPos] : [])
+              : Array.from(curDeco.editNodeSet).filter(p => p !== curMermaidPos && !curDeco.pendingFocusSet.has(p))
+            if (toCollapse.length > 0) {
+              queueMicrotask(() => {
+                if (updatedView.isDestroyed) return
+                const latest = mermaidDecoKey.getState(updatedView.state)
+                if (!latest) return
+                for (const targetPos of toCollapse) {
+                  if (latest.editNodeSet.has(targetPos) && findMermaidContentStartAtSelection(updatedView.state) !== targetPos) {
+                    toggleMermaidSourceAt(updatedView, targetPos)
+                  }
+                }
+              })
+            }
+          }
+        }
+
+        if (curDeco.pendingFocusSet.size === 0) return
         if (focusing) return
         // 取一个 set 副本作为本次要消费的(避免边迭代边删)
         const focusPositions = Array.from(curDeco.pendingFocusSet)

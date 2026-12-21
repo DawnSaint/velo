@@ -23,6 +23,7 @@ export default {
   frontmatter: {
     formatTitle: '当前格式: {current}，点击切换为 {next}',
     formatAria: '当前格式 {current}，点击切换',
+    copy: '复制 Front Matter',
   },
   html: {
     editSource: '编辑 HTML 源码',

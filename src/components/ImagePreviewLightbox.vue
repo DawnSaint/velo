@@ -74,7 +74,7 @@ const svgCardStyle = computed(() => {
   if (!svg) return {}
   return {
     transform: `translate(${tx.value}px, ${ty.value}px) scale(${scale.value})`,
-    backgroundColor: svg.background || '#ffffff',
+    backgroundColor: svg.background || 'transparent',
     '--lp-svg-w': `${svg.width}px`,
     '--lp-svg-h': `${svg.height}px`,
   }
@@ -294,9 +294,19 @@ watch(() => preview.isOpen, (open) => {
 })
 
 watch(
-  [svgHostRef, () => current.value?.svg?.markup],
-  ([host, markup]) => {
-    if (host) host.innerHTML = markup ?? ''
+  [svgHostRef, () => current.value?.svg],
+  ([host, svg]) => {
+    if (!host) return
+    host.innerHTML = svg?.markup ?? ''
+    const svgEl = host.querySelector('svg')
+    if (svgEl && svg) {
+      // pele 输出的 <svg> 自带内联 style="max-width:100%;height:auto"，内联权重高于样式表，
+      // 会先被视口压窄再叠 transform:scale(fitScale) 导致超宽图被双重缩小；必须在此覆写为真实固有尺寸。
+      svgEl.style.width = `${svg.width}px`
+      svgEl.style.height = `${svg.height}px`
+      svgEl.style.maxWidth = 'none'
+      svgEl.style.maxHeight = 'none'
+    }
   },
   { flush: 'post' },
 )
@@ -386,7 +396,7 @@ onBeforeUnmount(() => {
             v-if="current.svg"
             ref="svgHostRef"
             class="lp-svg-card"
-            :class="imgCursor"
+            :class="[imgCursor, { 'lp-svg-card--framed': Boolean(current.svg.background) }]"
             :style="svgCardStyle"
             data-testid="lp-svg"
           />
@@ -559,6 +569,7 @@ onBeforeUnmount(() => {
 
 /* 透明图棋盘格(随图片一起缩放,明暗各一套中性格) */
 .lp-img {
+  flex-shrink: 0;
   --lp-checker-a: var(--color-gray-100);
   --lp-checker-b: var(--color-gray-200);
   opacity: 0;
@@ -582,15 +593,19 @@ onBeforeUnmount(() => {
   opacity: 1;
 }
 
-/* 矢量 SVG 预览卡片(如 Mermaid):跟当前主题铺底色,
+/* 矢量 SVG 预览容器(如 Mermaid):默认透明融入背景不叠双层卡片，仅在显式传 background 时加卡片边框与阴影；
+   flex-shrink: 0 防止超宽图先被 flex 舞台压窄再叠加 transform:scale 导致双重缩放；
    不挂 will-change: transform,让浏览器放大时按矢量重栅格化保持锐利。 */
 .lp-svg-card {
+  flex-shrink: 0;
   padding: 24px;
   border-radius: 12px;
+}
+.lp-svg-card--framed {
   border: 1px solid var(--surface-border);
   box-shadow: 0 12px 40px color-mix(in srgb, var(--color-slate-900) 12%, transparent);
 }
-:global(.dark .lp-svg-card) {
+:global(.dark .lp-svg-card--framed) {
   box-shadow: 0 8px 40px color-mix(in srgb, var(--color-black) 55%, transparent);
 }
 .lp-svg-card :deep(svg) {
