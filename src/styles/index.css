@@ -9,8 +9,9 @@
  *               侧栏拖拽宽冻结覆写、Vue <style scoped> */
 @layer theme, tokens, base, components, editor, utilities;
 
-/* 字体(@font-face): 必须在其它样式之前，让后续 font-family 引用命中。 */
+/* 字体(@font-face)与共享基础令牌: 必须在其它样式之前。 */
 @import './fonts.css' layer(tokens);
+@import './tokens.css' layer(tokens);
 
 /* Editor 内容样式（基础 → 排版 → 列表 → 代码 → 表格 → 图像 → HTML 块 → 警告框 → 暗色 → Diff → 独立节点） */
 @import './editor-base.css' layer(editor);
@@ -66,48 +67,35 @@
 @layer tokens {
   :root {
     --surface-0: #f7f8fa;
-    --surface-1: #f9fafc;
-    --surface-2: #ffffff;
     --surface-3: #ffffff;
-    --surface-border: rgba(15, 23, 42, 0.065);
-    --surface-hover: rgba(15, 23, 42, 0.045);
     --surface-pressed: rgba(15, 23, 42, 0.075);
     --shadow-card: 0 2px 12px rgba(15, 23, 42, 0.03);
     --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.1);
-    --editor-text-muted: #888;
-    --chrome-text-secondary: #6b7280;   /* gray-500 */
     --chrome-text-primary: #374151;     /* gray-700 */
     --chrome-text-active: #111827;      /* gray-900 */
     --chrome-accent-blue: #3b82f6;      /* blue-500 */
     --font-chrome-mono: 'Google Sans Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
     --code-header-dark-bg: #1f2937;     /* gray-800 */
     --code-dark-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
-    --scrollbar-thumb: rgba(144, 146, 152, 0.3);
-    --scrollbar-thumb-hover: rgba(144, 146, 152, 0.5);
   }
   .dark {
     --surface-0: #111317;
-    --surface-1: #151820;
-    --surface-2: #181b22;
     --surface-3: #20242d;
-    --surface-border: rgba(255, 255, 255, 0.07);
-    --surface-hover: rgba(255, 255, 255, 0.05);
     --surface-pressed: rgba(255, 255, 255, 0.1);
     --shadow-card: none;
     --shadow-popover: 0 14px 32px rgba(0, 0, 0, 0.55);
-    --editor-text-muted: #aaa;
-    --chrome-text-secondary: #8b93a1;
     --chrome-text-primary: #d1d5db;     /* gray-300 */
     --chrome-text-active: #f3f4f6;      /* gray-100 */
     --chrome-accent-blue: #60a5fa;      /* blue-400 */
-    --scrollbar-thumb: rgba(255, 255, 255, 0.2);
-    --scrollbar-thumb-hover: rgba(255, 255, 255, 0.35);
   }
   [data-layout="zen"] {
     --surface-0: #ffffff;
     --surface-2: #ffffff;
   }
-  [data-layout="zen"].dark {
+  /* 需同时命中后代 .dark(App.vue 根 div / .velo-editor.dark / .velo-cm-source.dark),
+     否则这些节点自身命中 .dark 会把 --surface-0 / --surface-2 重置回 Island 暗色值。 */
+  [data-layout="zen"].dark,
+  [data-layout="zen"] .dark {
     --surface-0: #101215;
     --surface-2: #101215;
   }

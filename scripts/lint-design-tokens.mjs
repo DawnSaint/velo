@@ -24,13 +24,153 @@ const baselineFile = path.resolve(projectRoot, 'scripts/lint-design-tokens-basel
 
 // ── 颜色正则 ──────────────────────────────────────────────
 const COLOR_PATTERNS = [
-  // #hex / #hexhex / #hexhexhex / #hexhexhexhex (4/6/8位)
+  // #hex (3/4/6/8 位)
   { regex: /#([0-9a-fA-F]{3,8})\b/g, label: 'hex' },
-  // rgb() / rgba()
-  { regex: /\brgba?\(\s*[\d.]+/g, label: 'rgb' },
-  // hsl() / hsla()
-  { regex: /\bhsla?\(\s*[\d.]+/g, label: 'hsl' },
+  // rgb(...) / rgba(...)（完整括号表达式，兼容逗号与 CSS Color 4 空格+斜杠写法）
+  { regex: /\brgba?\(\s*[\d.][^)]*\)/gi, label: 'rgb' },
+  // hsl(...) / hsla(...)
+  { regex: /\bhsla?\(\s*[\d.][^)]*\)/gi, label: 'hsl' },
 ]
+
+function normalizeWhitespace(color) {
+  return color
+    .trim()
+    .toLowerCase()
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .replace(/\s*,\s*/g, ', ')
+    .replace(/\s*\/\s*/g, ' / ')
+    .replace(/\s+/g, ' ')
+}
+
+function clampByte(n) {
+  return Math.max(0, Math.min(255, Math.round(n)))
+}
+
+function toHexByte(n) {
+  return clampByte(n).toString(16).padStart(2, '0')
+}
+
+function formatAlpha(a) {
+  const clamped = Math.max(0, Math.min(1, a))
+  return Number(clamped.toFixed(4)).toString()
+}
+
+function formatRgba(r, g, b, a) {
+  if (a >= 1) {
+    return { color: `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`, type: 'hex' }
+  }
+  return {
+    color: `rgba(${clampByte(r)}, ${clampByte(g)}, ${clampByte(b)}, ${formatAlpha(a)})`,
+    type: 'rgb',
+  }
+}
+
+function parseRgbChannel(token) {
+  if (token.endsWith('%')) {
+    const p = parseFloat(token.slice(0, -1))
+    return Number.isFinite(p) ? p * 2.55 : NaN
+  }
+  return parseFloat(token)
+}
+
+function parseAlpha(token) {
+  if (token === undefined) return 1
+  if (token.endsWith('%')) {
+    const p = parseFloat(token.slice(0, -1))
+    return Number.isFinite(p) ? p / 100 : NaN
+  }
+  return parseFloat(token)
+}
+
+function parseHueDeg(token) {
+  if (token.endsWith('deg')) return parseFloat(token.slice(0, -3))
+  if (token.endsWith('rad')) return (parseFloat(token.slice(0, -3)) * 180) / Math.PI
+  if (token.endsWith('grad')) return parseFloat(token.slice(0, -4)) * 0.9
+  if (token.endsWith('turn')) return parseFloat(token.slice(0, -4)) * 360
+  return parseFloat(token)
+}
+
+function hslToRgb(hDeg, sPct, lPct) {
+  const h = ((hDeg % 360) + 360) % 360
+  const s = Math.max(0, Math.min(100, sPct)) / 100
+  const l = Math.max(0, Math.min(100, lPct)) / 100
+  const c = (1 - Math.abs(2 * l - 1)) * s
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
+  const m = l - c / 2
+  let r1 = 0
+  let g1 = 0
+  let b1 = 0
+  if (h < 60) [r1, g1, b1] = [c, x, 0]
+  else if (h < 120) [r1, g1, b1] = [x, c, 0]
+  else if (h < 180) [r1, g1, b1] = [0, c, x]
+  else if (h < 240) [r1, g1, b1] = [0, x, c]
+  else if (h < 300) [r1, g1, b1] = [x, 0, c]
+  else [r1, g1, b1] = [c, 0, x]
+  return [(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255]
+}
+
+// 统一色值表达：不透明色归一为 6 位小写 #rrggbb，半透明色归一为去尾零的 rgba(r, g, b, a)
+function canonicalizeColor(raw, label) {
+  const trimmed = raw.trim()
+  if (label === 'hex') {
+    const h = trimmed.slice(1).toLowerCase()
+    if (h.length === 3) {
+      return { color: `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`, type: 'hex' }
+    }
+    if (h.length === 6) {
+      return { color: `#${h}`, type: 'hex' }
+    }
+    if (h.length === 4 || h.length === 8) {
+      const full = h.length === 4
+        ? `${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}${h[3]}${h[3]}`
+        : h
+      const r = parseInt(full.slice(0, 2), 16)
+      const g = parseInt(full.slice(2, 4), 16)
+      const b = parseInt(full.slice(4, 6), 16)
+      const a = parseInt(full.slice(6, 8), 16) / 255
+      return formatRgba(r, g, b, a)
+    }
+    return { color: trimmed.toLowerCase(), type: 'hex' }
+  }
+
+  const innerMatch = trimmed.match(/^(?:rgba?|hsla?)\(([^)]+)\)$/i)
+  if (innerMatch) {
+    const inner = innerMatch[1].trim()
+    let mainTokens
+    let alphaToken
+    if (inner.includes('/')) {
+      const [mainPart, alphaPart] = inner.split('/')
+      mainTokens = mainPart.trim().split(/[\s,]+/).filter(Boolean)
+      alphaToken = alphaPart.trim()
+    } else {
+      const allTokens = inner.split(/[\s,]+/).filter(Boolean)
+      mainTokens = allTokens.slice(0, 3)
+      alphaToken = allTokens[3]
+    }
+    if (mainTokens.length === 3) {
+      const a = parseAlpha(alphaToken)
+      if (label === 'rgb') {
+        const r = parseRgbChannel(mainTokens[0])
+        const g = parseRgbChannel(mainTokens[1])
+        const b = parseRgbChannel(mainTokens[2])
+        if ([r, g, b, a].every(Number.isFinite)) {
+          return formatRgba(r, g, b, a)
+        }
+      } else if (label === 'hsl') {
+        const h = parseHueDeg(mainTokens[0])
+        const s = mainTokens[1].endsWith('%') ? parseFloat(mainTokens[1].slice(0, -1)) : NaN
+        const l = mainTokens[2].endsWith('%') ? parseFloat(mainTokens[2].slice(0, -1)) : NaN
+        if ([h, s, l, a].every(Number.isFinite)) {
+          const [r, g, b] = hslToRgb(h, s, l)
+          return formatRgba(r, g, b, a)
+        }
+      }
+    }
+  }
+
+  return { color: normalizeWhitespace(trimmed), type: label }
+}
 
 // ── 文件收集 ──────────────────────────────────────────────
 function collectFiles(dir, exts) {
@@ -63,33 +203,34 @@ function extractStyleBlocks(content) {
   return blocks
 }
 
-// 移除 var(...) 调用（含嵌套），返回移除后的文本 + 被移除的字符范围
+// 移除 var(...) 调用（支持嵌套括号，如 var(--x, rgba(0, 0, 0, 0.5))），
+// 返回等长掩码文本 + 被移除的字符范围
 function stripVarCalls(line) {
   const ranges = []
-  let result = line
-  // 反复移除最内层的 var(...)（没有嵌套括号的）
-  let changed = true
-  while (changed) {
-    changed = false
-    const match = result.match(/var\(\s*[^()]*\)/)
-    if (match) {
-      const start = match.index
-      const end = start + match[0].length
+  const chars = line.split('')
+  const varRe = /\bvar\(/g
+  let m
+  while ((m = varRe.exec(line)) !== null) {
+    const start = m.index
+    let depth = 0
+    let end = -1
+    for (let i = start + 3; i < line.length; i++) {
+      if (line[i] === '(') depth++
+      else if (line[i] === ')') {
+        depth--
+        if (depth === 0) {
+          end = i + 1
+          break
+        }
+      }
+    }
+    if (end !== -1) {
       ranges.push([start, end])
-      result = result.substring(0, start) + ' '.repeat(match[0].length) + result.substring(end)
-      changed = true
+      for (let i = start; i < end; i++) chars[i] = ' '
+      varRe.lastIndex = end
     }
   }
-  // 也移除嵌套的 var(...)（移除内层后外层可能变成无嵌套）
-  while (true) {
-    const match = result.match(/var\(\s*[^()]*\)/)
-    if (!match) break
-    const start = match.index
-    const end = start + match[0].length
-    ranges.push([start, end])
-    result = result.substring(0, start) + ' '.repeat(match[0].length) + result.substring(end)
-  }
-  return { stripped: result, ranges }
+  return { stripped: chars.join(''), ranges }
 }
 
 // 检查某位置是否在 var() 范围内
@@ -144,12 +285,14 @@ function scanLines(lines, relPath, startLine, violations) {
       while ((match = localRegex.exec(stripped)) !== null) {
         const pos = match.index
         if (isInsideVar(pos, ranges)) continue
+        const canonical = canonicalizeColor(match[0], label)
         violations.push({
           file: relPath,
           line: startLine + i,
           col: pos + 1,
-          color: match[0],
-          type: label,
+          raw: match[0],
+          color: canonical.color,
+          type: canonical.type,
           content: rawLine.trim(),
         })
       }
@@ -184,12 +327,10 @@ function findViolations() {
   return violations
 }
 
-// 生成 violation 的唯一 key — 用 file:normalizedColor 而非 file:line:col
-// 这样行号变动（插入 / 删除行）不会导致 baseline 漂移
-// 代价：同一文件加一个已有颜色值不会被报（可接受，目标是最小化颜色种类）
-function violationKey(v) {
-  const normalizedColor = v.color.toLowerCase()
-  return `${v.file}:${normalizedColor}`
+// 生成 violation 的唯一门禁 key — 仍按 file + canonicalColor 判定，
+// 行号变动不漂移，同时防止已登记的色值在未授权的新文件中被硬编码复用
+function pairKey(file, color) {
+  return `${file}:${color}`
 }
 
 // ── baseline 模式 ─────────────────────────────────────────
@@ -198,56 +339,70 @@ const isBaselineMode = process.argv.includes('--baseline')
 const violations = findViolations()
 
 if (isBaselineMode) {
-  // baseline 按 file:color 记录，行号变动不影响
-  const baseline = {}
+  // baseline 按归一化色值聚合，paths 记录允许出现该色值的文件列表
+  const byColor = new Map()
   for (const v of violations) {
-    const key = violationKey(v)
-    if (!baseline[key]) {
-      baseline[key] = { color: v.color, type: v.type }
+    let entry = byColor.get(v.color)
+    if (!entry) {
+      entry = { type: v.type, paths: new Set() }
+      byColor.set(v.color, entry)
     }
+    entry.paths.add(v.file)
   }
-  const sorted = Object.keys(baseline)
+  const sorted = [...byColor.keys()]
     .sort()
-    .reduce((obj, key) => {
-      obj[key] = baseline[key]
+    .reduce((obj, color) => {
+      const entry = byColor.get(color)
+      obj[color] = {
+        type: entry.type,
+        paths: [...entry.paths].sort(),
+      }
       return obj
     }, {})
   const fileCount = new Set(violations.map((v) => v.file)).size
-  const colorCount = Object.keys(baseline).length
+  const uniqueColorCount = Object.keys(sorted).length
+  const pairCount = Object.values(sorted).reduce((sum, entry) => sum + entry.paths.length, 0)
   fs.writeFileSync(baselineFile, JSON.stringify(sorted, null, 2) + '\n', 'utf8')
   console.log(
-    `\n  \x1b[32m✓\x1b[0m lint:design-tokens — baseline written: ${colorCount} color(s) across ${fileCount} file(s) → ${path.relative(projectRoot, baselineFile)}\n`,
+    `\n  \x1b[32m✓\x1b[0m lint:design-tokens — baseline written: ${uniqueColorCount} unique color(s), ${pairCount} file-color pair(s) across ${fileCount} file(s) → ${path.relative(projectRoot, baselineFile)}\n`,
   )
   process.exit(0)
 }
 
 // ── 正常模式：对比 baseline ────────────────────────────────
-// baseline key = file:normalizedColor，只防"新颜色值出现在新文件"，
-// 不防"同文件同颜色加一个新位置"（可接受）
+// JSON 按归一化色值聚合，门禁仍按 (color, file) 二元组校验（仅放行 entry.paths 中的文件）
 let baseline = {}
 if (fs.existsSync(baselineFile)) {
   baseline = JSON.parse(fs.readFileSync(baselineFile, 'utf8'))
 }
 
-// 按 key 去重当前 violations（同一 file+color 只报一次）
-const currentKeys = new Set(violations.map(violationKey))
-const baselineKeys = new Set(Object.keys(baseline))
-const newKeys = [...currentKeys].filter((k) => !baselineKeys.has(k))
+const allowedPairs = new Set()
+const knownColors = new Set()
+for (const [color, entry] of Object.entries(baseline)) {
+  if (entry && Array.isArray(entry.paths)) {
+    knownColors.add(color)
+    for (const file of entry.paths) {
+      allowedPairs.add(pairKey(file, color))
+    }
+  }
+}
 
-// 收集新违规的具体位置（取每个新 key 的第一个出现位置）
+const currentPairs = new Set(violations.map((v) => pairKey(v.file, v.color)))
 const newViolations = []
-const seenKeys = new Set()
+const seenPairs = new Set()
 for (const v of violations) {
-  const key = violationKey(v)
-  if (newKeys.includes(key) && !seenKeys.has(key)) {
+  const key = pairKey(v.file, v.color)
+  if (!allowedPairs.has(key) && !seenPairs.has(key)) {
     newViolations.push(v)
-    seenKeys.add(key)
+    seenPairs.add(key)
   }
 }
 
 if (newViolations.length === 0) {
+  const uniqueColorCount = new Set(violations.map((v) => v.color)).size
+  const fileCount = new Set(violations.map((v) => v.file)).size
   console.log(
-    `\n  \x1b[32m✓\x1b[0m lint:design-tokens — no new hardcoded colors (${currentKeys.size} baseline color(s) across ${new Set(violations.map((v) => v.file)).size} file(s))\n`,
+    `\n  \x1b[32m✓\x1b[0m lint:design-tokens — no new hardcoded colors (${uniqueColorCount} unique color(s), ${currentPairs.size} file-color pair(s) across ${fileCount} file(s))\n`,
   )
   process.exit(0)
 } else {
@@ -255,7 +410,9 @@ if (newViolations.length === 0) {
     `\n  \x1b[31m✖\x1b[0m lint:design-tokens — ${newViolations.length} new hardcoded color(s) outside baseline\n`,
   )
   for (const v of newViolations) {
-    console.error(`  \x1b[31m${v.file}:${v.line}:${v.col}\x1b[0m  ${v.color}  \x1b[90m${v.content}\x1b[0m`)
+    const label = v.raw.toLowerCase() === v.color ? v.color : `${v.raw} → ${v.color}`
+    const hint = knownColors.has(v.color) ? ' (not allowed in this file)' : ''
+    console.error(`  \x1b[31m${v.file}:${v.line}:${v.col}\x1b[0m  ${label}${hint}  \x1b[90m${v.content}\x1b[0m`)
   }
   console.error('')
   console.error('  \x1b[90mRun `npm run lint:design-tokens:baseline` to update baseline after review.\x1b[0m\n')

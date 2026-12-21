@@ -1,16 +1,17 @@
-/* 导出 HTML 专用样式表 —— 直接复用 editor/ 的 partials。 */
+/* 导出 HTML 专用样式表 —— 直接复用 src/styles/ 令牌与 editor partials。 */
 /* */
-/* 关键设计:导出 HTML body 挂 class="velo-editor"(以及可选 .dark 标识), */
-/* 让所有 .velo-editor 选择器直接命中 —— 无需重写基础排版规则。 */
+/* 关键设计:导出 HTML body 挂 class="velo-editor"(暗色态同步 html/body .dark), */
+/* 让所有 .velo-editor 与 .dark 选择器直接命中 —— 无需重写基础排版与色值。 */
 /* */
 /* 不带 Tailwind base/components/utilities —— 只引入必要的 partials,让 */
 /* 导出 HTML 文件尽量小(目标 < 50KB)。 */
 /* */
 /* 切色:editor 内的 dual themes(--shiki-light / --shiki-dark 局部变量)仍然 */
 /* 写 token inline style;导出 HTML 默认靠 @media (prefers-color-scheme: dark) */
-/* 自适应系统暗色,图片/预览等强制主题场景通过 forceColorScheme 改写媒体查询 */
-/* 并在 body 同步 .dark class。 */
+/* 自适应系统暗色(所有色值经 var(--dark-*) / var(--pele-dark-*) 引用编辑器单源), */
+/* 图片/预览等强制主题场景通过 forceColorScheme 改写媒体查询并同步 .dark class。 */
 
+@import '../../styles/tokens.css';
 @import '../../styles/editor-typography.css';
 @import '../../styles/editor-lists.css';
 @import '../../styles/editor-code.css';
@@ -45,16 +46,8 @@ html {
   size-adjust: 110%;
 }
 
-/* 导出独立文档补齐 src/styles/index.css 的基础海拔与文字变量（亮色基线）， */
-/* 使复用的 editor-tables / editor-typography / editor-toc / editor-dark 规则都能解析到真实色值。 */
 :root {
-  --surface-1: #f9fafc;
-  --surface-2: #ffffff;
-  --surface-border: rgba(15, 23, 42, 0.065);
-  --surface-hover: rgba(15, 23, 42, 0.045);
   --font-mono: 'JetBrains Mono', Menlo, Operator Mono, Consolas, Monaco, monospace;
-  --editor-text-muted: #888;
-  --chrome-text-secondary: #6b7280;
 }
 
 .velo-editor {
@@ -70,16 +63,6 @@ html {
   list-style: none;
 }
 
-/* 强制暗色态（html.dark / body.velo-editor.dark）补齐暗色海拔与文字变量，驱动复用的 editor-*.css 暗色规则。 */
-:is(html.dark, .velo-editor.dark) {
-  --surface-1: #151820;
-  --surface-2: #181b22;
-  --surface-border: rgba(255, 255, 255, 0.07);
-  --surface-hover: rgba(255, 255, 255, 0.05);
-  --editor-text-muted: #aaa;
-  --chrome-text-secondary: #8b93a1;
-}
-
 /* 代码块自动换行开关（图片导出 / 预览通过 body.velo-wrap-code 原地切换，避免重建 HTML）。 */
 .velo-editor.velo-wrap-code pre,
 .velo-editor.velo-wrap-code pre code {
@@ -90,19 +73,21 @@ html {
 }
 
 /* 自适应 dark:导出 HTML 走 prefers-color-scheme(浏览器系统暗色), */
-/* 与 editor-dark / editor-tables / editor-alerts / editor-toc / mermaid / math 保持同源视觉。 */
+/* 色值全部引用 src/styles/{tokens,editor-dark,editor-alerts,math,mermaid}.css 的单源变量。 */
 @media (prefers-color-scheme: dark) {
   :root {
-    --surface-1: #151820;
-    --surface-2: #181b22;
-    --surface-border: rgba(255, 255, 255, 0.07);
-    --surface-hover: rgba(255, 255, 255, 0.05);
-    --editor-text-muted: #aaa;
-    --chrome-text-secondary: #8b93a1;
+    --surface-1: var(--dark-surface-1);
+    --surface-2: var(--dark-surface-2);
+    --surface-border: var(--dark-surface-border);
+    --surface-hover: var(--dark-surface-hover);
+    --editor-text-muted: var(--dark-editor-text-muted);
+    --chrome-text-secondary: var(--dark-chrome-text-secondary);
+    --scrollbar-thumb: var(--dark-scrollbar-thumb);
+    --scrollbar-thumb-hover: var(--dark-scrollbar-thumb-hover);
   }
   .velo-editor {
     background: var(--surface-2);
-    color: #d4d4d4;
+    color: var(--dark-editor-fg);
     --velo-table-border: var(--surface-border);
     --velo-table-header-bg: var(--surface-1);
     --velo-table-header-text: var(--chrome-text-secondary);
@@ -129,10 +114,10 @@ html {
     border-bottom-color: color-mix(in srgb, var(--md-doc-primary-color, #555) 40%, transparent);
   }
   .velo-editor a {
-    color: #7aa6d8;
+    color: var(--dark-editor-link);
   }
   .velo-editor a:hover {
-    color: #93b9e0;
+    color: var(--dark-editor-link-hover);
   }
   .velo-editor th {
     background: var(--surface-1);
@@ -146,13 +131,13 @@ html {
     border-top-color: var(--surface-border);
   }
   .velo-editor kbd {
-    color: #c9d1d9;
+    color: var(--dark-editor-kbd-fg);
     background: var(--surface-1);
     border-color: var(--surface-border);
   }
   .velo-editor mark {
-    background: #5d4d00;
-    color: #f0d96f;
+    background: var(--dark-editor-mark-bg);
+    color: var(--dark-editor-mark-fg);
   }
   .velo-editor details {
     border-color: var(--surface-border);
@@ -165,35 +150,35 @@ html {
     color: var(--editor-text-muted);
   }
   .velo-editor .velo-alert {
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--dark-alert-bg);
   }
-  .velo-editor .velo-alert-note { border-left-color: #58a6ff; }
-  .velo-editor .velo-alert-note::before { color: #58a6ff; }
-  .velo-editor .velo-alert-tip { border-left-color: #3fb950; }
-  .velo-editor .velo-alert-tip::before { color: #3fb950; }
-  .velo-editor .velo-alert-important { border-left-color: #a371f7; }
-  .velo-editor .velo-alert-important::before { color: #a371f7; }
-  .velo-editor .velo-alert-warning { border-left-color: #d29922; }
-  .velo-editor .velo-alert-warning::before { color: #d29922; }
-  .velo-editor .velo-alert-caution { border-left-color: #f85149; }
-  .velo-editor .velo-alert-caution::before { color: #f85149; }
+  .velo-editor .velo-alert-note { border-left-color: var(--dark-alert-note); }
+  .velo-editor .velo-alert-note::before { color: var(--dark-alert-note); }
+  .velo-editor .velo-alert-tip { border-left-color: var(--dark-alert-tip); }
+  .velo-editor .velo-alert-tip::before { color: var(--dark-alert-tip); }
+  .velo-editor .velo-alert-important { border-left-color: var(--dark-alert-important); }
+  .velo-editor .velo-alert-important::before { color: var(--dark-alert-important); }
+  .velo-editor .velo-alert-warning { border-left-color: var(--dark-alert-warning); }
+  .velo-editor .velo-alert-warning::before { color: var(--dark-alert-warning); }
+  .velo-editor .velo-alert-caution { border-left-color: var(--dark-alert-caution); }
+  .velo-editor .velo-alert-caution::before { color: var(--dark-alert-caution); }
   .velo-editor .math-error {
-    border-color: #f77878;
-    color: #f77878;
+    border-color: var(--dark-math-error);
+    color: var(--dark-math-error);
   }
-  /* pele 图表暗色翻转(同 mermaid.css 的 .dark 规则) */
+  /* pele 图表暗色翻转(复用 mermaid.css 单源令牌) */
   .velo-editor .velo-mermaid-block {
-    --pele-bg: #1a1a1a;
-    --pele-fg: #e5e5e5;
-    --pele-fg-on-light: #1f1f1f;
-    --pele-fg-on-dark: #ffffff;
-    --pele-muted: #999999;
-    --pele-line: #c9c9c9;
-    --pele-surface: #2a2a2a;
-    --pele-surface-alt: #333333;
-    --pele-border: #555555;
-    --pele-accent: #6aa3e0;
-    --pele-critical: #f77878;
-    --pele-error: #f77878;
+    --pele-bg: var(--pele-dark-bg);
+    --pele-fg: var(--pele-dark-fg);
+    --pele-fg-on-light: var(--pele-dark-fg-on-light);
+    --pele-fg-on-dark: var(--pele-dark-fg-on-dark);
+    --pele-muted: var(--pele-dark-muted);
+    --pele-line: var(--pele-dark-line);
+    --pele-surface: var(--pele-dark-surface);
+    --pele-surface-alt: var(--pele-dark-surface-alt);
+    --pele-border: var(--pele-dark-border);
+    --pele-accent: var(--pele-dark-accent);
+    --pele-critical: var(--pele-dark-critical);
+    --pele-error: var(--pele-dark-critical);
   }
 }

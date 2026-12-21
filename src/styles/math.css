@@ -90,6 +90,7 @@
 
 /* 公式渲染失败占位 */
 .math-error {
+  --dark-math-error: #f77878;
   display: inline-block;
   padding: 2px 6px;
   border: 1px dashed #e5534b;
@@ -109,8 +110,8 @@
 /* 暗色模式 */
 .dark .math-error,
 .velo-editor.dark .math-error {
-  border-color: #f77878;
-  color: #f77878;
+  border-color: var(--dark-math-error);
+  color: var(--dark-math-error);
 }
 .dark .math-empty-placeholder,
 .velo-editor.dark .math-empty-placeholder {

@@ -6,8 +6,18 @@
 /* alert 暗色 / image-inline 暗色分别在 _editor-alerts.scss / _editor-image.scss 内 */
 /* (alert 与主题一体;image-inline 保持 flat 选择器)。 */
 
+.velo-editor {
+  /* 暗色正文令牌单源定义：由本文件 .dark 与导出 @media (prefers-color-scheme: dark) 共用 */
+  --dark-editor-fg: #d4d4d4;
+  --dark-editor-link: #7aa6d8;
+  --dark-editor-link-hover: #93b9e0;
+  --dark-editor-kbd-fg: #c9d1d9;
+  --dark-editor-mark-bg: #5d4d00;
+  --dark-editor-mark-fg: #f0d96f;
+}
+
 :is(.dark .velo-editor, .velo-editor.dark) {
-  color: #d4d4d4;
+  color: var(--dark-editor-fg);
   background: var(--surface-2);
 
   .ProseMirror ::selection {
@@ -24,15 +34,15 @@
   }
 
   kbd {
-    color: #c9d1d9;
+    color: var(--dark-editor-kbd-fg);
     background: var(--surface-1);
     border-color: var(--surface-border);
   }
 
   mark,
   .velo-md-highlight {
-    background: #5d4d00;
-    color: #f0d96f;
+    background: var(--dark-editor-mark-bg);
+    color: var(--dark-editor-mark-fg);
   }
 
   details {
@@ -65,10 +75,10 @@
   /* 暗色模式链接颜色:亮模式的 #576b95 在暗色画布上对比度低,改用淡蓝 */
   a,
   .velo-md-link {
-    color: #7aa6d8;
+    color: var(--dark-editor-link);
   }
   a:hover {
-    color: #93b9e0;
+    color: var(--dark-editor-link-hover);
   }
 
   /* 任务列表 checkbox / 完成态文本 */

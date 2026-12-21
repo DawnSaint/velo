@@ -476,11 +476,14 @@ describe('htmlRenderer', () => {
     expect(html).not.toContain('<div class="velo-html-block"><img')
   })
 
-  it('exportStyles.css defines dark surface tokens and dark rules for table headers & details', () => {
+  it('exportStyles.css imports shared tokens and binds dark surface/content vars without duplicating hexes', () => {
     const css = readExportCss()
-    expect(css).toContain("editor-dark.css")
+    const tokensCss = readFileSync(resolvePath(__dirname, '../../../styles/tokens.css'), 'utf8')
+    expect(css).toContain('tokens.css')
+    expect(css).toContain('editor-dark.css')
     expect(css).toMatch(/@media\s*\(prefers-color-scheme:\s*dark\)/)
-    expect(css).toContain('--surface-1: #151820')
+    expect(tokensCss).toContain('--dark-surface-1: #151820')
+    expect(css).toContain('--surface-1: var(--dark-surface-1)')
     expect(css).toContain('--velo-table-header-bg: var(--surface-1)')
     expect(css).toMatch(/\.velo-editor\s+th\s*\{[\s\S]*?background:\s*var\(--surface-1\)/)
     expect(css).toMatch(/\.velo-editor\s+details\s*\{[\s\S]*?background:\s*var\(--surface-1\)/)

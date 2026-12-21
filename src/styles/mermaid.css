@@ -50,6 +50,19 @@
   --pele-critical: #e45756;
   --pele-error: #e45756;
   --pele-radius: 4px;
+
+  /* 暗色 pele 令牌单源定义：由 .dark 与导出 @media (prefers-color-scheme: dark) 共用 */
+  --pele-dark-bg: #1a1a1a;
+  --pele-dark-fg: #e5e5e5;
+  --pele-dark-fg-on-light: #1f1f1f;
+  --pele-dark-fg-on-dark: #ffffff;
+  --pele-dark-muted: #999999;
+  --pele-dark-line: #c9c9c9;
+  --pele-dark-surface: #2a2a2a;
+  --pele-dark-surface-alt: #333333;
+  --pele-dark-border: #555555;
+  --pele-dark-accent: #6aa3e0;
+  --pele-dark-critical: #f77878;
 }
 
 /* 导出 HTML 的 mermaid 容器(body.velo-editor 下)。SVG(DOCX 模式是 PNG img)
@@ -166,18 +179,18 @@
 .velo-editor.dark .mermaid-svg-area,
 .dark .velo-mermaid-block,
 .velo-editor.dark .velo-mermaid-block {
-  --pele-bg: #1a1a1a;
-  --pele-fg: #e5e5e5;
-  --pele-fg-on-light: #1f1f1f;
-  --pele-fg-on-dark: #ffffff;
-  --pele-muted: #999999;
-  --pele-line: #c9c9c9;
-  --pele-surface: #2a2a2a;
-  --pele-surface-alt: #333333;
-  --pele-border: #555555;
-  --pele-accent: #6aa3e0;
-  --pele-critical: #f77878;
-  --pele-error: #f77878;
+  --pele-bg: var(--pele-dark-bg);
+  --pele-fg: var(--pele-dark-fg);
+  --pele-fg-on-light: var(--pele-dark-fg-on-light);
+  --pele-fg-on-dark: var(--pele-dark-fg-on-dark);
+  --pele-muted: var(--pele-dark-muted);
+  --pele-line: var(--pele-dark-line);
+  --pele-surface: var(--pele-dark-surface);
+  --pele-surface-alt: var(--pele-dark-surface-alt);
+  --pele-border: var(--pele-dark-border);
+  --pele-accent: var(--pele-dark-accent);
+  --pele-critical: var(--pele-dark-critical);
+  --pele-error: var(--pele-dark-critical);
 }
 
 .dark .mermaid-placeholder,

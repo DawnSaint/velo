@@ -213,7 +213,7 @@ export async function buildExportHtml(opts: ExportOptions): Promise<ExportResult
   const title = fileName || 'Velo Export'
   const docLang = opts.lang || 'zh-CN'
   const html = `<!DOCTYPE html>
-<html lang="${escapeHtml(docLang)}">
+<html lang="${escapeHtml(docLang)}"${isDarkBody ? ' class="dark"' : ''}>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -242,63 +242,17 @@ ${opts.wrapCodeBlocks
   overflow-x: hidden;
 }`
   : ''}
-/* Adaptive dark mode for exported HTML via prefers-color-scheme */
+/* Adaptive dark mode fallback (full rules live in exportStyles.css via single-source tokens) */
 @media (prefers-color-scheme: dark) {
-  :root {
-    --surface-1: #151820;
-    --surface-2: #181b22;
-    --surface-border: rgba(255, 255, 255, 0.07);
-    --surface-hover: rgba(255, 255, 255, 0.05);
-    --editor-text-muted: #aaa;
-    --chrome-text-secondary: #8b93a1;
-  }
-  .velo-editor {
-    background: var(--surface-2);
-    color: #d4d4d4;
-    --velo-table-border: var(--surface-border);
-    --velo-table-header-bg: var(--surface-1);
-    --velo-table-header-text: var(--chrome-text-secondary);
-    --velo-table-row-hover: var(--surface-hover);
-  }
   .velo-editor pre,
   .velo-editor pre span {
     background-color: var(--shiki-dark-bg, #0d1117);
     border-color: var(--shiki-dark-border, #30363d);
     color: var(--shiki-dark, #c9d1d9);
   }
-  .velo-editor blockquote { color: var(--editor-text-muted); }
-  .velo-editor h1, .velo-editor h2, .velo-editor h3, .velo-editor h4, .velo-editor h5, .velo-editor h6 {
-    color: color-mix(in srgb, var(--md-doc-primary-color, #e0e0e0) 70%, white);
-  }
-  .velo-editor h2 {
-    border-bottom-color: color-mix(in srgb, var(--md-doc-primary-color, #555) 40%, transparent);
-  }
-  .velo-editor a { color: #7aa6d8; }
-  .velo-editor a:hover { color: #93b9e0; }
-  .velo-editor th {
-    background: var(--surface-1);
-    color: var(--chrome-text-secondary);
-  }
-  .velo-editor th, .velo-editor td { border-color: var(--surface-border); }
-  .velo-editor hr { border-top-color: var(--surface-border); }
-  .velo-editor kbd {
-    color: #c9d1d9;
-    background: var(--surface-1);
-    border-color: var(--surface-border);
-  }
-  .velo-editor mark {
-    background: #5d4d00;
-    color: #f0d96f;
-  }
-  .velo-editor details {
-    background: var(--surface-1);
-    border-color: var(--surface-border);
-  }
-  .velo-editor .velo-toc { background: var(--surface-1); }
-  .velo-editor .velo-toc-link { color: var(--editor-text-muted); }
-  .velo-editor .velo-alert { background: rgba(255, 255, 255, 0.04); }
 }
 @media print {
+  html,
   .velo-editor {
     background: white;
     color: #333;

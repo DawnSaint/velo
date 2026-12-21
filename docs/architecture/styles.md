@@ -56,7 +56,7 @@
 ```
 
 - **`theme`**：Tailwind v4 调色板与设计变量
-- **`tokens`**：`fonts.css`（`@font-face`）与 Velo 海拔 / 文字 / 滚动条变量
+- **`tokens`**：`fonts.css`（`@font-face`）、`tokens.css`（编辑器与导出共享的亮/暗海拔与文字单源变量）与 `index.css` 中应用专属海拔/浮层变量
 - **`base`**：Tailwind Preflight + `index.css` 全局 reset 与原生滚动条
 - **`components`**：跨组件共享语义类（`context-menu.css`、`settings.css`、`.velo-scroll*`、`.velo-splitter*`），位于 `utilities` 之下，允许组件侧 Tailwind 工具类直接覆盖尺寸/间距
 - **`editor`**：ProseMirror 编辑器内容样式，位于 `base` 之上避免被 Preflight 重置，位于 `utilities` 之下允许容器外壳工具类生效
@@ -68,6 +68,7 @@
 | 模块 | 所属层 | 覆盖 |
 | --- | --- | --- |
 | `fonts.css` | `tokens` | 内嵌字体 `@font-face`（Google Sans / Google Sans Code / JetBrains Mono 等）+ `--font-mono` fallback |
+| `tokens.css` | `tokens` | 编辑器与导出共享的亮/暗海拔、文字与滚动条令牌（`--dark-*` 单源定义，供 `.dark` 与导出 `@media (prefers-color-scheme: dark)` 共用） |
 | `editor-base.css` | `editor` | PM 壳 / 选区 / find 高亮 / drop-cursor / 专注模式 / 阅读模式 / 公共 icon 按钮 |
 | `editor-typography.css` | `editor` | 标题 / 段落 / 引用 / 链接 / kbd / mark / details |
 | `editor-lists.css` | `editor` | ul / ol / li + 任务列表 checkbox |
@@ -162,7 +163,7 @@
 
 ### 颜色门禁
 
-`lint:design-tokens`（`scripts/lint-design-tokens.mjs`）检测 CSS / SCSS / Vue `<style>` 中的硬编码颜色（`#hex` / `rgb()` / `rgba()` / `hsl()`），baseline 棘轮模式防新增。baseline 在 `scripts/lint-design-tokens-baseline.json`（按 `file:color` 记录，行号变动不漂移），**机器可读的存量清单以此为准**。
+`lint:design-tokens`（`scripts/lint-design-tokens.mjs`）检测 CSS / SCSS / Vue `<style>` 中的硬编码颜色（`#hex` / 完整 `rgb()` / `rgba()` / `hsl()` / `hsla()`，正确剥离含嵌套括号的 `var(--xxx, rgba(...))` fallback；色值统一归一化：不透明色归一为 6 位小写 `#rrggbb`，半透明色归一为去尾零的 `rgba(r, g, b, a)`），baseline 棘轮模式防新增。baseline 在 `scripts/lint-design-tokens-baseline.json`（按归一化色值聚合为顶层 key，以 `paths` 记录允许出现该色值的文件列表；校验时按 `(color, file)` 二元组放行，行号变动不漂移且防止已登记色值扩散至新文件），**机器可读的存量清单以此为准**。
 
 规则：UI chrome 背景走海拔变量、主题色走 `var(--md-primary-color)`；`var(--xxx, #fallback)` 的 fallback 与注释里的颜色放行。新增颜色先确认能否复用，确需新增再跑 `npm run lint-design-tokens:baseline` 更新 baseline。
 
@@ -176,7 +177,7 @@
 | 编辑器语法高亮 | `_editor-code.scss` / `_editor-dark.scss` | 对齐 GitHub Primer 色板，不建议随意改 |
 | 编辑器文字灰阶 | 各 `_editor-*.scss` | 次要文字优先用 `--editor-text-muted` |
 | 编辑器链接 / 强调 | `_typography` / `_editor-tables` / `_math` / `_mermaid` / `_editor-fold` | — |
-| 导出样式 | `exportStyles.scss` | 与编辑器内容镜像 |
+| 导出样式 | `exportStyles.css` | 零硬编码色值：引入 `tokens.css` 及各 `editor-*.css`，暗色媒体查询全部引用 `--dark-*` / `--pele-dark-*` 单源变量 |
 | diff 线条语义 | `_editor-diff.scss` 的 `--diff-*` | 亮暗各 2 个基色（绿增 / 红删），其余由 `color-mix()` / Tailwind 变量派生 |
 
 ## 关键取舍
@@ -188,3 +189,4 @@
 - **全屏遮罩不挡窗口按钮**：Teleport 全屏遮罩（设置面板 / 导出面板 / PDF 预览 / 确认弹窗 / 图片预览，z 1200–1400）仍 `fixed inset-0` 盖住顶栏以阻断标签等交互，但自绘 `WindowControls` 的 wrapper 用 `relative z-[2000]` 浮在所有遮罩之上（前提：header 及祖先不建 stacking context，别给它们加 transform / z-index）；遮罩内容一律用 `pt-9.5`（= header 高度）避让顶栏，避免卡片 / 关闭按钮与右上窗口按钮或 macOS 原生交通灯重叠。新增全屏遮罩按同一约定处理。Toast 通知容器走 `z-[1500]`，压在遮罩与设置浮层之上避免通知被遮挡，但仍低于窗口按钮（2000）与命令菜单（9999）。
 - **加新 Vue 组件**：布局 / 间距 / 颜色用 Tailwind → 复杂样式用 scoped → 暗色优先 `dark:` → 不在 scoped 里硬编码与 Tailwind 重复的 RGB。
 - **键盘焦点框统一走 `@layer base`**：`index.css` 的 `@layer base` 全局设置 `:focus-visible { outline: 2px solid var(--md-primary-color, #1F71D9); outline-offset: -2px; }`，统一各平台 WebView 焦点框颜色并防止被父级 `overflow` 容器裁切。小尺寸或实色控件（`.velo-switch` / `.velo-slider-track` / `.velo-color-circle` / `.velo-text-btn`）在 `@layer components` 覆写为 `outline-offset: 2px`；已有自定义焦点态的输入框与编辑器画布靠 `@layer utilities`（`outline-none`）或 `@layer editor` 覆盖。窗口控制按钮与编辑器内命令式 widget 按钮设 `tabindex="-1"`，避免干扰正常 `Tab` 导航。
+- **Zen 暗色海拔覆写须同时命中后代 `.dark`**：`data-layout="zen"` 仅挂在 `<html>` 上，但 `App.vue` 根 `<div>`、`.velo-editor` 与 `.velo-cm-source` 均自身携带 `.dark`；`index.css` 中 `[data-layout="zen"].dark, [data-layout="zen"] .dark` 必须并列，否则后代 `.dark` 会直接命中 `.dark` token 块并把 `--surface-0` / `--surface-2` 覆盖回 Island 暗色值，导致 Zen 暗色主编辑器与壳层底色出现色差。

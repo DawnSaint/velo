@@ -1,0 +1,34 @@
+/* 共享基础令牌 —— 由 src/styles/index.css（@layer tokens）与 src/lib/export/exportStyles.css 共用。
+ * 暗色值在此单源定义（--dark-*），由 .dark 与导出 @media (prefers-color-scheme: dark) 共用，
+ * 避免编辑器与导出样式表双写色值。 */
+
+:root {
+  --surface-1: #f9fafc;
+  --surface-2: #ffffff;
+  --surface-border: rgba(15, 23, 42, 0.065);
+  --surface-hover: rgba(15, 23, 42, 0.045);
+  --editor-text-muted: #888;
+  --chrome-text-secondary: #6b7280;   /* gray-500 */
+  --scrollbar-thumb: rgba(144, 146, 152, 0.3);
+  --scrollbar-thumb-hover: rgba(144, 146, 152, 0.5);
+
+  --dark-surface-1: #151820;
+  --dark-surface-2: #181b22;
+  --dark-surface-border: rgba(255, 255, 255, 0.07);
+  --dark-surface-hover: rgba(255, 255, 255, 0.05);
+  --dark-editor-text-muted: #aaa;
+  --dark-chrome-text-secondary: #8b93a1;
+  --dark-scrollbar-thumb: rgba(255, 255, 255, 0.2);
+  --dark-scrollbar-thumb-hover: rgba(255, 255, 255, 0.35);
+}
+
+.dark {
+  --surface-1: var(--dark-surface-1);
+  --surface-2: var(--dark-surface-2);
+  --surface-border: var(--dark-surface-border);
+  --surface-hover: var(--dark-surface-hover);
+  --editor-text-muted: var(--dark-editor-text-muted);
+  --chrome-text-secondary: var(--dark-chrome-text-secondary);
+  --scrollbar-thumb: var(--dark-scrollbar-thumb);
+  --scrollbar-thumb-hover: var(--dark-scrollbar-thumb-hover);
+}

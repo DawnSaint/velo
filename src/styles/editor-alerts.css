@@ -10,6 +10,14 @@
 /* 5 variant 重复代码不抽 @each:SVG 字符串 + URL encode 跨行容易出岔子,保守保留 5 段手写。 */
 
 .velo-editor {
+  /* 暗色警告框令牌单源定义：由 .dark 与导出 @media (prefers-color-scheme: dark) 共用 */
+  --dark-alert-bg: rgba(255, 255, 255, 0.04);
+  --dark-alert-note: #58a6ff;
+  --dark-alert-tip: #3fb950;
+  --dark-alert-important: #a371f7;
+  --dark-alert-warning: #d29922;
+  --dark-alert-caution: #f85149;
+
   .velo-alert {
     margin: 1em 0;
     padding: 0.15em 1em;
@@ -71,16 +79,16 @@
 /* 暗色警告框:背景换深色,主题色提亮,SVG 图标也用提亮色 */
 :is(.dark .velo-editor, .velo-editor.dark) {
   .velo-alert {
-    background: rgba(255, 255, 255, 0.04);
+    background: var(--dark-alert-bg);
   }
-  .velo-alert-note { border-left-color: #58a6ff; }
-  .velo-alert-note::before { color: #58a6ff; }
-  .velo-alert-tip { border-left-color: #3fb950; }
-  .velo-alert-tip::before { color: #3fb950; }
-  .velo-alert-important { border-left-color: #a371f7; }
-  .velo-alert-important::before { color: #a371f7; }
-  .velo-alert-warning { border-left-color: #d29922; }
-  .velo-alert-warning::before { color: #d29922; }
-  .velo-alert-caution { border-left-color: #f85149; }
-  .velo-alert-caution::before { color: #f85149; }
+  .velo-alert-note { border-left-color: var(--dark-alert-note); }
+  .velo-alert-note::before { color: var(--dark-alert-note); }
+  .velo-alert-tip { border-left-color: var(--dark-alert-tip); }
+  .velo-alert-tip::before { color: var(--dark-alert-tip); }
+  .velo-alert-important { border-left-color: var(--dark-alert-important); }
+  .velo-alert-important::before { color: var(--dark-alert-important); }
+  .velo-alert-warning { border-left-color: var(--dark-alert-warning); }
+  .velo-alert-warning::before { color: var(--dark-alert-warning); }
+  .velo-alert-caution { border-left-color: var(--dark-alert-caution); }
+  .velo-alert-caution::before { color: var(--dark-alert-caution); }
 }
