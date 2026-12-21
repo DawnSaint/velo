@@ -274,7 +274,7 @@ defineExpose({
           'dark': props.darkMode,
           'focus-mode': props.focusMode,
         }"
-        class="velo-editor h-full w-full min-w-0 max-w-[64vw]"
+        class="velo-editor h-full w-full min-w-0 max-w-[max(64vw,900px)]"
       >
         <!--
           modelValue 外部变化(切文件 / CLI 打开 / fs:watch 同步)→ EditorInner

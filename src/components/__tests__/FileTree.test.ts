@@ -81,7 +81,7 @@ describe('FileTree', () => {
 
   it('无工作区时渲染空态按钮', () => {
     const wrapper = mount(FileTree)
-    expect(wrapper.text()).toContain('打开一个文件夹作为工作区')
+    expect(wrapper.text()).toContain('打开文件夹')
   })
 
   it('启动恢复期（hydrating=true）直接显示纯骨架屏，不闪空态按钮，恢复后无缝衔接至文件树', async () => {
@@ -94,9 +94,9 @@ describe('FileTree', () => {
     )
 
     const wrapper = mount(FileTree)
-    // 阶段 1：尚未拿到 activeRoot，直接显示骨架屏且不出现「打开一个文件夹作为工作区」
+    // 阶段 1：尚未拿到 activeRoot，直接显示骨架屏且不出现「打开文件夹」
     expect(wrapper.find('[role="status"]').exists()).toBe(true)
-    expect(wrapper.text()).not.toContain('打开一个文件夹作为工作区')
+    expect(wrapper.text()).not.toContain('打开文件夹')
 
     // 阶段 2：loadWorkspaces 恢复出 activeRoot 并结束 hydrating，此时 readDir 仍在路上
     workspace.setActiveRoot('/test/root')
@@ -120,12 +120,12 @@ describe('FileTree', () => {
 
     const wrapper = mount(FileTree)
     expect(wrapper.find('[role="status"]').exists()).toBe(true)
-    expect(wrapper.text()).not.toContain('打开一个文件夹作为工作区')
+    expect(wrapper.text()).not.toContain('打开文件夹')
 
     workspace.setHydrating(false)
     await nextTick()
     expect(wrapper.find('[role="status"]').exists()).toBe(false)
-    expect(wrapper.text()).toContain('打开一个文件夹作为工作区')
+    expect(wrapper.text()).toContain('打开文件夹')
   })
 
   // ── 过滤规则 ──

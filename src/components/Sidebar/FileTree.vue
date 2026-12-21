@@ -6,7 +6,7 @@
 // 根行按钮 → RootActionButtons。本文件只剩 UI 状态机 + 事件接线 + 模板。
 
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch, type CSSProperties } from 'vue'
-import { ChevronRight } from '@lucide/vue'
+import { ChevronRight, FolderOpen } from '@lucide/vue'
 import { useI18n } from '@/i18n'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { remove as fsRemove } from '@/tauri/fs'
@@ -721,12 +721,14 @@ function displaySuffix(node: TreeNode): string {
       </div>
 
       <!-- 空态:没选工作区(根名已下沉成 flatItems 第一行,v0.5.1) -->
-      <div v-else-if="!workspace.activeRoot" class="flex flex-1 items-center justify-center px-4">
+      <div v-else-if="!workspace.activeRoot" class="flex flex-1 items-center justify-center px-4 pb-8 select-none">
         <button
-          class="rounded-md border border-dashed border-gray-300 px-3 py-2 text-xs text-gray-500 transition-colors hover:border-gray-400 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:border-gray-600 dark:hover:text-gray-200"
+          type="button"
+          class="empty-open-btn flex h-9 w-full items-center justify-center gap-2 rounded-xl bg-[var(--surface-3)] px-3 text-[13px] font-medium text-[var(--chrome-text-active)] shadow-xs ring-1 ring-[var(--surface-border)] transition-colors dark:shadow-none"
           @click="chooseWorkspace"
         >
-          {{ t('sidebar.fileTree.openFolderPrompt') }}
+          <FolderOpen :size="15" class="shrink-0 text-[var(--chrome-text-secondary)]" aria-hidden="true" />
+          <span class="truncate">{{ t('sidebar.fileTree.openFolderPrompt') }}</span>
         </button>
       </div>
 
@@ -979,5 +981,13 @@ function displaySuffix(node: TreeNode): string {
 .dark .reveal-flash {
   background-color: color-mix(in srgb, var(--color-blue-900) 40%, transparent);
   outline-color: var(--chrome-accent-blue);          /* blue-400 */
+}
+
+/* 空态主按钮 hover/active 沿当前表面海拔微调，亮暗模式均保持清晰层次 */
+.empty-open-btn:hover {
+  background-color: color-mix(in srgb, var(--surface-3) 94%, var(--chrome-text-active));
+}
+.empty-open-btn:active {
+  background-color: color-mix(in srgb, var(--surface-3) 89%, var(--chrome-text-active));
 }
 </style>

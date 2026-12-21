@@ -68,8 +68,31 @@ export const useWorkspaceStore = defineStore('workspace', () => {
    *  setActiveRoot(非 null) 时重置为 false。 */
   let activeExplicitlyCleared = false
 
-  /** 历史工作区根路径列表(派生自 workspaces 的 keys),用于切换下拉。 */
-  const knownRoots = computed<string[]>(() => Object.keys(workspaces.value))
+  /** 历史工作区根路径列表，按最近打开时间降序排序；无时间戳的旧记录按原插入逆序兜底。 */
+  const knownRoots = computed<string[]>(() => {
+    const entries = Object.entries(workspaces.value)
+    return entries
+      .map(([root, state], index) => ({
+        root,
+        lastOpenedAt: typeof state.lastOpenedAt === 'number' && Number.isFinite(state.lastOpenedAt)
+          ? state.lastOpenedAt
+          : 0,
+        index,
+      }))
+      .sort((a, b) => {
+        if (b.lastOpenedAt !== a.lastOpenedAt) return b.lastOpenedAt - a.lastOpenedAt
+        return b.index - a.index
+      })
+      .map(item => item.root)
+  })
+
+  /** 单调递增时间戳，避免同一毫秒内连续切工作区时排序平局。 */
+  let lastOpenTimestamp = 0
+  function nextOpenedAt(): number {
+    const now = Date.now()
+    lastOpenTimestamp = now > lastOpenTimestamp ? now : lastOpenTimestamp + 1
+    return lastOpenTimestamp
+  }
 
   /** 本窗口已判定失效并移除的 root。patch merge 会按它从磁盘删 key,
    *  一直带着(不清空)以防 debounce save 与 pagehide save 竞态把死路径复活。 */
@@ -105,8 +128,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     activeRoot.value = root
     if (root) {
       activeExplicitlyCleared = false
+      // 允许用户从最近列表移除后，在同一会话里重新打开同一目录而不被 patch merge 误删
+      removedRoots = removedRoots.filter(r => r !== root)
       const ws = ensureWorkspace(root)
       ws.sidebarTab = sidebarTab.value
+      ws.lastOpenedAt = nextOpenedAt()
     }
   }
 
@@ -332,7 +358,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   function normalizeWorkspaceState(v: WorkspaceState): WorkspaceState {
-    return {
+    const state: WorkspaceState = {
       expandedDirs: Array.isArray(v.expandedDirs) ? [...v.expandedDirs] : [],
       lastFile: v.lastFile ?? null,
       sidebarTab: v.sidebarTab ?? 'outline',
@@ -342,6 +368,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       openTabs: Array.isArray(v.openTabs) ? dedupePreserveOrder(v.openTabs).slice(0, OPEN_TABS_PERSIST_CAP) : [],
       activeTab: typeof v.activeTab === 'string' ? v.activeTab : null,
     }
+    if (typeof v.lastOpenedAt === 'number' && Number.isFinite(v.lastOpenedAt)) {
+      state.lastOpenedAt = v.lastOpenedAt
+    }
+    return state
   }
 
   /** 启动时从磁盘灌入(覆盖现有)。**只有 restoreActive=true 的路径**会把持久化的
@@ -353,9 +383,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     activeExplicitlyCleared = false // 启动恢复重置标记,避免上一会话残留
     removedRoots = []
     const ws: Record<string, WorkspaceState> = {}
+    let maxOpenedAt = 0
     for (const [k, v] of Object.entries(data.workspaces)) {
-      ws[k] = normalizeWorkspaceState(v)
+      const normalized = normalizeWorkspaceState(v)
+      ws[k] = normalized
+      if (normalized.lastOpenedAt && normalized.lastOpenedAt > maxOpenedAt) {
+        maxOpenedAt = normalized.lastOpenedAt
+      }
     }
+    lastOpenTimestamp = maxOpenedAt
     workspaces.value = ws
     if (restoreActive && data.active && workspaces.value[data.active]) {
       activeRoot.value = data.active

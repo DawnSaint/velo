@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onActivated, onMounted, onUnmounted, onDeactivated, ref, watch, type CSSProperties } from 'vue'
-import { ChevronRight, ChevronsDownUp, List } from '@lucide/vue'
+import { ChevronRight, ChevronsDownUp, ChevronsUpDown, List } from '@lucide/vue'
 import { useI18n } from '@/i18n'
 import SidebarPanelHeader from './SidebarPanelHeader.vue'
 import { useOutlineStore } from '@/stores/outline'
 import { useDocumentStore } from '@/stores/document'
-import { parseHeadings, type HeadingItem } from '@/utils/outline'
+import { buildHeadingTree, parseHeadings, type HeadingItem } from '@/utils/outline'
 import { revealHeadingInDom } from '@/utils/revealHeading'
 
 const props = defineProps<{
@@ -46,10 +46,31 @@ const tree = ref<HeadingItem[]>(parseHeadings(props.modelValue))
 // ========== 折叠状态：使用 Set 追踪被折叠的 key ==========
 const collapsedKeys = ref<Set<string>>(new Set())
 
+let clickLockTimer: ReturnType<typeof setTimeout> | null = null
+let scrollSpyLocked = false
+
+function unlockScrollSpy() {
+  scrollSpyLocked = false
+  if (clickLockTimer) {
+    clearTimeout(clickLockTimer)
+    clickLockTimer = null
+  }
+}
+
+function lockScrollSpyForClick(durationMs = 600) {
+  scrollSpyLocked = true
+  if (clickLockTimer) clearTimeout(clickLockTimer)
+  clickLockTimer = setTimeout(() => {
+    clickLockTimer = null
+    scrollSpyLocked = false
+  }, durationMs)
+}
+
 // 文件路径变化:从 store 读该文件的折叠状态,避免切换文件时折叠状态串台
 // (原来的实现下,两份文档里恰好同名/同级的标题会共用同一 key,折叠会"穿越")
 // immediate: true 覆盖初始空 Set;对未保存(path 为 null)的新文档保持空
 watch(() => props.filePath, (path) => {
+  unlockScrollSpy()
   collapsedKeys.value = path
     ? new Set(outlineStore.getKeysFor(path))
     : new Set()
@@ -64,6 +85,12 @@ function toggleExpand(key: string) {
   outlineStore.setKeysFor(props.filePath, next)
 }
 
+/** 可折叠顶层标题全部处于折叠态时，视为全折叠态 */
+const isAllCollapsed = computed(() => {
+  const collapsibleRoots = tree.value.filter(it => it.children.length > 0)
+  return collapsibleRoots.length > 0 && collapsibleRoots.every(it => collapsedKeys.value.has(it.key))
+})
+
 /** 全部折叠:把所有有子项的标题 key 都加入折叠集合 */
 function collapseAll() {
   const all = new Set<string>()
@@ -76,6 +103,18 @@ function collapseAll() {
   walk(tree.value)
   collapsedKeys.value = all
   outlineStore.setKeysFor(props.filePath, all)
+}
+
+/** 全部展开:清空折叠集合 */
+function expandAll() {
+  const empty = new Set<string>()
+  collapsedKeys.value = empty
+  outlineStore.setKeysFor(props.filePath, empty)
+}
+
+function toggleCollapseAll() {
+  if (isAllCollapsed.value) expandAll()
+  else collapseAll()
 }
 
 watch(() => props.modelValue, (v) => {
@@ -157,18 +196,22 @@ const headingIndex = computed<Map<string, HeadingIndexEntry>>(() => {
 // ========== 滚动到标题 ==========
 // 走共享 util(与统一命令面板 @ 符号模式同款 DOM 跳转 + outline-highlight 闪烁)。
 function onItemClick(item: FlatItem) {
-  if (revealHeadingInDom(item.level, item.displayText)) return
+  if (revealHeadingInDom(item.level, item.displayText)) {
+    currentKey.value = item.key
+    lockScrollSpyForClick()
+    return
+  }
   // 没匹配到 = 标题已不在编辑器里(content 回写滞后 / 内容被删)。以 DOM 中
   // 真实存在的标题为准重建一次,避免旧 title 一直挂在面板上且怎么点都没反应。
   const editor = document.querySelector('.ProseMirror')
   // 只读 diff 视图也是一个 .ProseMirror,但它不是当前文档的真相源。
   if (!editor || !editor.closest('.velo-editor')) return
-  const lines: string[] = []
+  const flat: { level: number; text: string; displayText: string }[] = []
   editor.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6').forEach((el) => {
     const text = el.textContent?.trim()
-    if (text) lines.push(`${'#'.repeat(Number(el.tagName.substring(1)))} ${text}`)
+    if (text) flat.push({ level: Number(el.tagName.substring(1)), text, displayText: text })
   })
-  if (lines.length) tree.value = parseHeadings(lines.join('\n'))
+  if (flat.length) tree.value = buildHeadingTree(flat)
 }
 
 // ========== 缩进（与文件树一致：base 12px + 每级 12px） ==========
@@ -195,6 +238,20 @@ function getScrollContainer(): HTMLElement | null {
   return (editor?.parentElement as HTMLElement | null) ?? null
 }
 
+function resolveVisibleKey(level: number, text: string): string | null {
+  // 在全树里查匹配项 —— 即使自身因祖先折叠不在 flatList 里也能查到
+  const entry = headingIndex.value.get(`${level} ${text}`)
+  if (!entry) return null
+
+  const visible = new Set(flatList.value.map(i => i.key))
+  if (visible.has(entry.key)) return entry.key
+  // 自身被折叠藏起来了：往上找最近一个仍可见的祖先来高亮
+  for (let i = entry.ancestors.length - 1; i >= 0; i--) {
+    if (visible.has(entry.ancestors[i])) return entry.ancestors[i]
+  }
+  return null
+}
+
 function findCurrentHeading() {
   if (!scrollContainer) return
   const rect = scrollContainer.getBoundingClientRect()
@@ -204,6 +261,16 @@ function findCurrentHeading() {
   const headings = scrollContainer.querySelectorAll<HTMLElement>('.ProseMirror h1, .ProseMirror h2, .ProseMirror h3, .ProseMirror h4, .ProseMirror h5, .ProseMirror h6')
   if (headings.length === 0) {
     currentKey.value = null
+    return
+  }
+
+  // 文档已滚到底部时，尾部短标题受文末高度限制永远到不了顶线 threshold，
+  // 直接落到最后一个标题（仅在容器已实际向下滚动后生效，避免短文档首屏误高亮末项）。
+  const atBottom = scrollContainer.scrollTop > 0
+    && scrollContainer.scrollTop + scrollContainer.clientHeight >= scrollContainer.scrollHeight - 2
+  if (atBottom) {
+    const last = headings[headings.length - 1]
+    currentKey.value = resolveVisibleKey(Number(last.tagName.substring(1)), last.textContent?.trim() ?? '')
     return
   }
 
@@ -226,45 +293,42 @@ function findCurrentHeading() {
     //   2) 文档还没滚到第一个 heading
     // 这两种情况都应该高亮第一个 heading,而不是空着。
     const first = headings[0]
-    const firstKey = `${first.tagName.substring(1)} ${first.textContent?.trim() ?? ''}`
-    const entry = headingIndex.value.get(firstKey)
-    currentKey.value = entry?.key ?? null
+    currentKey.value = resolveVisibleKey(Number(first.tagName.substring(1)), first.textContent?.trim() ?? '')
     return
   }
 
-  // 在全树里查匹配项 —— 即使自身因祖先折叠不在 flatList 里也能查到
-  const entry = headingIndex.value.get(`${lastAbove.level} ${lastAbove.text}`)
-  if (!entry) { currentKey.value = null; return }
-
-  const visible = new Set(flatList.value.map(i => i.key))
-  if (visible.has(entry.key)) {
-    currentKey.value = entry.key
-    return
-  }
-  // 自身被折叠藏起来了：往上找最近一个仍可见的祖先来高亮
-  for (let i = entry.ancestors.length - 1; i >= 0; i--) {
-    if (visible.has(entry.ancestors[i])) {
-      currentKey.value = entry.ancestors[i]
-      return
-    }
-  }
-  currentKey.value = null
+  currentKey.value = resolveVisibleKey(lastAbove.level, lastAbove.text)
 }
 
 function onScroll() {
+  if (scrollSpyLocked) {
+    // 点击大纲触发的平滑滚动期间不回写 currentKey，滚动停下 150ms 后自动解锁
+    if (clickLockTimer) clearTimeout(clickLockTimer)
+    clickLockTimer = setTimeout(() => {
+      clickLockTimer = null
+      scrollSpyLocked = false
+    }, 150)
+    return
+  }
   if (rafId !== null) return
   rafId = requestAnimationFrame(() => {
     rafId = null
-    findCurrentHeading()
+    if (!scrollSpyLocked) findCurrentHeading()
   })
 }
 
 function attachScrollListener() {
-  scrollContainer?.removeEventListener('scroll', onScroll)
+  if (scrollContainer) {
+    scrollContainer.removeEventListener('scroll', onScroll)
+    scrollContainer.removeEventListener('wheel', unlockScrollSpy)
+    scrollContainer.removeEventListener('pointerdown', unlockScrollSpy)
+  }
   scrollContainer = getScrollContainer()
   if (scrollContainer) {
     scrollContainer.addEventListener('scroll', onScroll, { passive: true })
-    findCurrentHeading()
+    scrollContainer.addEventListener('wheel', unlockScrollSpy, { passive: true })
+    scrollContainer.addEventListener('pointerdown', unlockScrollSpy, { passive: true })
+    if (!scrollSpyLocked) findCurrentHeading()
   }
 }
 
@@ -278,12 +342,17 @@ function scheduleAttachScrollListener() {
 
 function detachScrollListener() {
   scrollSpyActive = false
+  unlockScrollSpy()
   if (attachTimer) {
     clearTimeout(attachTimer)
     attachTimer = null
   }
-  scrollContainer?.removeEventListener('scroll', onScroll)
-  scrollContainer = null
+  if (scrollContainer) {
+    scrollContainer.removeEventListener('scroll', onScroll)
+    scrollContainer.removeEventListener('wheel', unlockScrollSpy)
+    scrollContainer.removeEventListener('pointerdown', unlockScrollSpy)
+    scrollContainer = null
+  }
   if (rafId !== null) {
     cancelAnimationFrame(rafId)
     rafId = null
@@ -319,10 +388,12 @@ onUnmounted(detachScrollListener)
       <template v-if="!showSkeleton && !isDocEmpty" #actions>
         <button
           class="flex size-5.5 items-center justify-center rounded text-gray-500 transition-colors hover:bg-[var(--surface-hover)] hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          :title="t('sidebar.outline.collapseAll')"
-          @click.stop="collapseAll"
+          :title="t(isAllCollapsed ? 'sidebar.outline.expandAll' : 'sidebar.outline.collapseAll')"
+          :aria-label="t(isAllCollapsed ? 'sidebar.outline.expandAll' : 'sidebar.outline.collapseAll')"
+          @click.stop="toggleCollapseAll"
         >
-          <ChevronsDownUp :size="13" :stroke-width="1.75" class="pointer-events-none" />
+          <ChevronsUpDown v-if="isAllCollapsed" :size="13" :stroke-width="1.75" class="pointer-events-none" />
+          <ChevronsDownUp v-else :size="13" :stroke-width="1.75" class="pointer-events-none" />
         </button>
       </template>
     </SidebarPanelHeader>

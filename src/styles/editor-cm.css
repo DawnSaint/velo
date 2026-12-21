@@ -36,6 +36,7 @@
   .cm-editor .cm-scroller {
     font-family: var(--font-mono, 'JetBrains Mono', Menlo, Consolas, monospace);
     line-height: 1.7;
+    padding-inline: 16px;
   }
 
   /* 行内容兜底色(无 token 包裹的空白走 :root --shiki-light) */
@@ -115,17 +116,19 @@
     box-shadow: inset 2px 0 0 rgba(255, 215, 0, 0.85);
   }
 
-  /* 文本居中收窄(对齐 WYSIWYG 的 max-w-[64vw] 居中列),且行号 gutter 紧贴 */
+  /* 文本居中收窄(对齐 WYSIWYG 的 max-w-[max(64vw,900px)] 居中列),且行号 gutter 紧贴 */
   /* 文本列左侧。.cm-scroller 是 flex 行,gutter + content 是其两个 flex 子项: */
   /* gutter 的 margin-left:auto 吃掉左侧空隙、content 的 margin-right:auto 吃掉 */
   /* 右侧空隙 → 两个 auto margin 平分剩余空间 → 「gutter+content」整组居中; */
+  /* 窄屏/分屏时 auto margin 退归 0,由 .cm-scroller 的 padding-inline 保底留白; */
   /* content 的 margin-left:0 使 gutter 紧贴其左缘。.cm-scroller 全宽自滚 → */
   /* 滚动条落卡片最右 + CM6 auto-scroll 完整保留。 */
   .cm-gutters {
     margin-left: auto;
   }
   .cm-content {
-    max-width: 64vw;
+    min-width: 0;
+    max-width: max(64vw, 900px);
     margin-left: 0;
     margin-right: auto;
     /* 文末 32vh 过滚留白（对齐 WYSIWYG）：CM6 内置 scrollPastEnd() 会给短文档也撑出整屏滚动条，

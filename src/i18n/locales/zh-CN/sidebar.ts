@@ -13,6 +13,7 @@ export default {
     noWorkspace: '无工作区',
     noWorkspaceTitle: '未打开工作区',
     current: '当前',
+    removeWorkspace: '从列表中移除',
     noHistoryWorkspaces: '暂无历史工作区',
     openFolderEllipsis: '打开文件夹…',
     closeWorkspace: '关闭工作区',
@@ -20,13 +21,14 @@ export default {
   outline: {
     title: '大纲',
     collapseAll: '全部折叠',
+    expandAll: '全部展开',
     loading: '正在加载大纲…',
     empty: '暂无标题',
   },
   fileTree: {
     title: '工作区',
     loading: '正在加载文件树…',
-    openFolderPrompt: '打开一个文件夹作为工作区',
+    openFolderPrompt: '打开文件夹',
     readDirFailed: '读取目录失败',
     untitledFile: '未命名',
     untitledFolder: '未命名文件夹',

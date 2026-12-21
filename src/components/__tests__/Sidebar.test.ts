@@ -202,4 +202,28 @@ describe('Sidebar', () => {
     expect(preview.index).toBe(1)
     expect(preview.images[1].absPath).toBe('/test/ws/pic.png')
   })
+
+  it('底栏工作区菜单按最近打开降序展示,点 × 可移除且菜单不关闭', async () => {
+    const workspace = useWorkspaceStore()
+    workspace.setActiveRoot('/work/alpha')
+    workspace.setActiveRoot('/work/beta')
+
+    const wrapper = mount(Sidebar, {
+      props: { modelValue: '', filePath: null },
+    })
+
+    await wrapper.find('button[aria-haspopup="menu"]').trigger('click')
+    await nextTick()
+
+    const items = wrapper.findAll('[role="menu"] [role="menuitem"]').slice(0, 2)
+    expect(items.map(i => i.text())).toEqual(['/work/beta当前', '/work/alpha'])
+
+    const removeButtons = wrapper.findAll('[data-testid="remove-recent-workspace"]')
+    await removeButtons[1].trigger('click')
+    await nextTick()
+
+    expect(workspace.knownRoots).toEqual(['/work/beta'])
+    // 菜单保持打开,方便连续清理
+    expect(wrapper.find('[role="menu"]').exists()).toBe(true)
+  })
 })

@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { schema } from '@/components/ProseMirrorEditor/editor/schema'
+import { fromMarkdown } from '@/components/ProseMirrorEditor/editor/markdownIO'
 import { parseHeadings, stripFormatting, stripFencedCodeBlocks, unescapeMarkdown, type HeadingItem } from '../outline'
 
 describe('stripFormatting', () => {
@@ -45,6 +47,66 @@ describe('stripFormatting', () => {
   })
   it('非转义的普通字符不被改', () => {
     expect(stripFormatting('plain text with no escapes')).toBe('plain text with no escapes')
+  })
+
+  it('保留词内下划线（如表名 / 标识符），不误判为斜体或加粗', () => {
+    expect(stripFormatting('3.6 flow_data_jkgx_issue_log 问题流转过程记录表'))
+      .toBe('3.6 flow_data_jkgx_issue_log 问题流转过程记录表')
+    expect(stripFormatting('foo_bar_baz')).toBe('foo_bar_baz')
+    expect(stripFormatting('v1_2_3')).toBe('v1_2_3')
+    expect(stripFormatting('测试_变量_名称')).toBe('测试_变量_名称')
+    expect(stripFormatting('foo__bar__baz')).toBe('foo__bar__baz')
+    expect(stripFormatting('foo___bar___baz')).toBe('foo___bar___baz')
+    expect(stripFormatting('_private_var_1 and _private_var_2'))
+      .toBe('_private_var_1 and _private_var_2')
+  })
+
+  it('转义后的成对符号不被后续格式规则吞掉', () => {
+    expect(stripFormatting('3.6 flow\\_data\\_jkgx\\_issue\\_log 问题流转过程记录表'))
+      .toBe('3.6 flow_data_jkgx_issue_log 问题流转过程记录表')
+    expect(stripFormatting('\\_italic\\_')).toBe('_italic_')
+    expect(stripFormatting('\\*not italic\\*')).toBe('*not italic*')
+    expect(stripFormatting('\\_\\_not bold\\_\\_')).toBe('__not bold__')
+  })
+
+  it('合法强调边界仍正常剥离，算式空格包裹的 * 保留', () => {
+    expect(stripFormatting('_flow_data_')).toBe('flow_data')
+    expect(stripFormatting('(_italic_)')).toBe('(italic)')
+    expect(stripFormatting('中文__粗体__中文')).toBe('中文粗体中文')
+    expect(stripFormatting('___bold italic___')).toBe('bold italic')
+    expect(stripFormatting('***bold italic***')).toBe('bold italic')
+    expect(stripFormatting('2 * 3 * 4')).toBe('2 * 3 * 4')
+  })
+
+  it('行内代码内的下划线 / 星号 / 反斜杠保持原样', () => {
+    expect(stripFormatting('`flow_data_jkgx`')).toBe('flow_data_jkgx')
+    expect(stripFormatting('`*not italic*`')).toBe('*not italic*')
+    expect(stripFormatting('`a\\_b`')).toBe('a\\_b')
+  })
+
+  it('链接 URL 中的下划线不干扰强调剥离', () => {
+    expect(stripFormatting('[a](https://example.com/_1) and [b](https://example.com/2_)'))
+      .toBe('a and b')
+    expect(stripFormatting('[**bold** link](https://example.com/a_b_c)'))
+      .toBe('bold link')
+  })
+
+  it('与 ProseMirror fromMarkdown 渲染出的 heading textContent 保持一致', () => {
+    const cases = [
+      '### 3.6 flow_data_jkgx_issue_log 问题流转过程记录表',
+      '### 3.6 flow\\_data\\_jkgx\\_issue\\_log 问题流转过程记录表',
+      '### foo__bar__baz',
+      '### \\_literal\\_',
+      '### `flow_data_jkgx` 表',
+      '### _flow_data_ 说明',
+      '### 中文__粗体__标题',
+    ]
+    for (const md of cases) {
+      const doc = fromMarkdown(md, schema)
+      const heading = doc.firstChild!
+      const tree = parseHeadings(md)
+      expect(tree[0].displayText).toBe(heading.textContent.trim())
+    }
   })
 })
 

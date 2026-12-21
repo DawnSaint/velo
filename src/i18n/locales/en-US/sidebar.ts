@@ -13,6 +13,7 @@ export default {
     noWorkspace: 'No Workspace',
     noWorkspaceTitle: 'No workspace open',
     current: 'Current',
+    removeWorkspace: 'Remove from recent',
     noHistoryWorkspaces: 'No recent workspaces',
     openFolderEllipsis: 'Open Folder…',
     closeWorkspace: 'Close Workspace',
@@ -20,13 +21,14 @@ export default {
   outline: {
     title: 'Outline',
     collapseAll: 'Collapse All',
+    expandAll: 'Expand All',
     loading: 'Loading outline…',
     empty: 'No headings',
   },
   fileTree: {
     title: 'Workspace',
     loading: 'Loading file tree…',
-    openFolderPrompt: 'Open a folder as workspace',
+    openFolderPrompt: 'Open Folder',
     readDirFailed: 'Failed to read directory',
     untitledFile: 'Untitled',
     untitledFolder: 'Untitled Folder',

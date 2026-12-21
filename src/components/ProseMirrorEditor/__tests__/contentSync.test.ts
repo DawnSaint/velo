@@ -14,6 +14,7 @@ import type { Node as PMNode } from 'prosemirror-model'
 import { useDocumentStore } from '@/stores/document'
 import EditorInner from '../EditorInner.vue'
 import EditorOutline from '@/components/Sidebar/EditorOutline.vue'
+import { t } from '@/i18n'
 
 const INITIAL = '# A\n\ntext\n\n## B\n\ntext2\n\n## C\n\ntext3\n'
 
@@ -149,5 +150,143 @@ describe('内容回写与大纲同步', () => {
 
     expect(wrapper.text()).not.toContain('B')
     expect(wrapper.text()).toContain('C')
+  })
+
+  it('含下划线的标题在大纲中保留下划线且点击可正常跳转高亮', async () => {
+    const title = '3.6 flow_data_jkgx_issue_log 问题流转过程记录表'
+    const editor = document.createElement('div')
+    editor.className = 'velo-editor'
+    editor.innerHTML = `<div class="ProseMirror"><h3>${title}</h3></div>`
+    document.body.appendChild(editor)
+
+    const h3 = editor.querySelector('h3')!
+    const scrollIntoView = vi.fn()
+    h3.scrollIntoView = scrollIntoView
+
+    const wrapper = mount(EditorOutline, {
+      props: { modelValue: `### ${title}\n`, filePath: null },
+      attachTo: document.body,
+    })
+    await nextTick()
+
+    const row = wrapper.find(`[title="${title}"]`)
+    expect(row.exists()).toBe(true)
+    expect(row.text()).toBe(title)
+
+    await row.trigger('click')
+    expect(scrollIntoView).toHaveBeenCalledTimes(1)
+    expect(h3.classList.contains('outline-highlight')).toBe(true)
+  })
+
+  it('文末标题内容较短无法到达顶线时：点击可选中且滚到底部自动高亮末项，短文档首屏仍高亮首项', async () => {
+    const scroller = document.createElement('div')
+    const editor = document.createElement('div')
+    editor.className = 'velo-editor'
+    editor.innerHTML = [
+      '<div class="ProseMirror">',
+      '<h2>问题分析</h2>',
+      '<h3>3. GRPO的理论上限是多少?</h3>',
+      '<h2>优化方向</h2>',
+      '</div>',
+    ].join('')
+    scroller.appendChild(editor)
+    document.body.appendChild(scroller)
+
+    const [hAnalysis, hGrpo, hOpt] = Array.from(editor.querySelectorAll<HTMLElement>('h2, h3'))
+    hAnalysis.scrollIntoView = vi.fn()
+    hGrpo.scrollIntoView = vi.fn()
+    hOpt.scrollIntoView = vi.fn()
+
+    scroller.getBoundingClientRect = () => ({ top: 0 } as DOMRect)
+    hAnalysis.getBoundingClientRect = () => ({ top: 10 } as DOMRect)
+    hGrpo.getBoundingClientRect = () => ({ top: 120 } as DOMRect)
+    hOpt.getBoundingClientRect = () => ({ top: 240 } as DOMRect)
+
+    // 1. 短文档（scrollTop=0 且 scrollHeight===clientHeight）首屏应高亮第一项，不误高亮末项
+    let scrollTop = 0
+    const clientHeight = 600
+    let scrollHeight = 600
+    Object.defineProperties(scroller, {
+      scrollTop: { configurable: true, get: () => scrollTop, set: (v: number) => { scrollTop = v } },
+      clientHeight: { configurable: true, get: () => clientHeight },
+      scrollHeight: { configurable: true, get: () => scrollHeight },
+    })
+
+    const wrapper = mount(EditorOutline, {
+      props: {
+        modelValue: '## 问题分析\n\n### 3. GRPO的理论上限是多少?\n\n## 优化方向\n',
+        filePath: null,
+      },
+      attachTo: document.body,
+    })
+    await nextTick()
+    expect(wrapper.find('[title="问题分析"]').classes()).toContain('outline-current-row')
+
+    // 2. 长文档中段：点击底部短标题「优化方向」立即选中，且平滑滚动期间不被 scroll-spy 冲掉
+    scrollHeight = 1100
+    scrollTop = 300
+    hAnalysis.getBoundingClientRect = () => ({ top: -300 } as DOMRect)
+    hGrpo.getBoundingClientRect = () => ({ top: 10 } as DOMRect)
+    hOpt.getBoundingClientRect = () => ({ top: 180 } as DOMRect)
+
+    await wrapper.find('[title="优化方向"]').trigger('click')
+    await nextTick()
+    expect(wrapper.find('[title="优化方向"]').classes()).toContain('outline-current-row')
+
+    scroller.dispatchEvent(new Event('scroll'))
+    vi.advanceTimersByTime(50)
+    await nextTick()
+    expect(wrapper.find('[title="优化方向"]').classes()).toContain('outline-current-row')
+
+    // 3. 用户滚回中段并手动滚到底部：wheel 解锁后，到达底部自动高亮最后一个标题「优化方向」
+    scroller.dispatchEvent(new Event('wheel'))
+    scroller.dispatchEvent(new Event('scroll'))
+    vi.advanceTimersByTime(30)
+    await nextTick()
+    expect(wrapper.find('[title="3. GRPO的理论上限是多少?"]').classes()).toContain('outline-current-row')
+
+    scrollTop = 500 // scrollTop + clientHeight === scrollHeight (1100)
+    scroller.dispatchEvent(new Event('scroll'))
+    vi.advanceTimersByTime(30)
+    await nextTick()
+    expect(wrapper.find('[title="优化方向"]').classes()).toContain('outline-current-row')
+  })
+
+  it('大纲全折叠态时「全部折叠」图标与提示切换为「全部展开」', async () => {
+    const md = '# A\n## A1\n### A1a\n# B\n## B1\n# C\n'
+    const wrapper = mount(EditorOutline, {
+      props: { modelValue: md, filePath: '/doc.md' },
+      attachTo: document.body,
+    })
+    await nextTick()
+
+    const headerBtn = () => wrapper.find('button')
+    expect(headerBtn().attributes('title')).toBe(t('sidebar.outline.collapseAll'))
+    expect(wrapper.text()).toContain('A1')
+    expect(wrapper.text()).toContain('B1')
+
+    // 一键全部折叠 → 切换为全部展开
+    await headerBtn().trigger('click')
+    await nextTick()
+    expect(wrapper.text()).not.toContain('A1')
+    expect(wrapper.text()).not.toContain('B1')
+    expect(headerBtn().attributes('title')).toBe(t('sidebar.outline.expandAll'))
+
+    // 再次点击 → 全部展开，图标切回全部折叠
+    await headerBtn().trigger('click')
+    await nextTick()
+    expect(wrapper.text()).toContain('A1')
+    expect(wrapper.text()).toContain('A1a')
+    expect(wrapper.text()).toContain('B1')
+    expect(headerBtn().attributes('title')).toBe(t('sidebar.outline.collapseAll'))
+
+    // 手动逐一折叠全部顶层可折叠项 → 同样进入全折叠态并切换为全部展开
+    await wrapper.find('[title="A"] span').trigger('click')
+    await nextTick()
+    expect(headerBtn().attributes('title')).toBe(t('sidebar.outline.collapseAll'))
+
+    await wrapper.find('[title="B"] span').trigger('click')
+    await nextTick()
+    expect(headerBtn().attributes('title')).toBe(t('sidebar.outline.expandAll'))
   })
 })

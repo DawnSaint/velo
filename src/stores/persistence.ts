@@ -719,6 +719,8 @@ export interface WorkspaceState {
   /** 该工作区上次活动的标签绝对路径。restore 时用作 switchTab 目标;
    *  路径不在 openTabs 内(漂移) → 回退到最后一个装载成功的。 */
   activeTab?: string | null
+  /** 最近一次打开该工作区的时间戳(ms)，用于最近工作区列表按打开时间降序排序。 */
+  lastOpenedAt?: number
 }
 
 export interface PersistedWorkspaces {

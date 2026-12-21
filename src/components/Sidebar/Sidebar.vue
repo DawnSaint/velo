@@ -8,7 +8,7 @@
 // onBeforeUnmount 自动 cancel 当前搜索 run,避免悬挂 controller。
 
 import { computed, onBeforeUnmount, ref } from 'vue'
-import { ChevronDown, Settings } from '@lucide/vue'
+import { ChevronDown, Settings, X } from '@lucide/vue'
 import { useI18n } from '@/i18n'
 import EditorOutline from './EditorOutline.vue'
 import FileTree from './FileTree.vue'
@@ -84,6 +84,10 @@ function selectRoot(root: string | null) {
 function pickWorkspace() {
   emit('pick-workspace')
   closeWorkspaceMenu()
+}
+
+function removeWorkspace(root: string) {
+  workspace.removeRoot(root)
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
@@ -232,26 +236,41 @@ function onReorganizeAsset(payload: { oldAbsPath: string; newSrc: string; mode: 
 
       <div
         v-if="workspaceMenuOpen"
-        class="absolute bottom-10 left-2.5 right-2.5 z-30 min-w-[210px] overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] py-1 text-xs text-[var(--chrome-text-primary)] shadow-[var(--shadow-popover)]"
+        class="absolute bottom-10 left-2.5 right-2.5 z-30 min-w-[210px] overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface-3)] pb-1 text-xs text-[var(--chrome-text-primary)] shadow-[var(--shadow-popover)]"
         role="menu"
       >
-        <div v-if="workspace.knownRoots.length" v-velo-scroll class="max-h-56 overflow-auto py-0.5">
-          <button
+        <div v-if="workspace.knownRoots.length" v-velo-scroll class="max-h-56 overflow-auto rounded-t-xl py-1">
+          <div
             v-for="root in workspace.knownRoots"
             :key="root"
-            type="button"
-            class="flex w-full min-w-0 items-center justify-between gap-2 px-3 py-1.5 text-left transition-colors hover:bg-[var(--surface-hover)]"
+            class="group flex w-full min-w-0 items-center gap-1 transition-colors hover:bg-[var(--surface-hover)]"
             :class="{ 'bg-[var(--surface-hover)] font-medium text-[var(--chrome-text-active)]': root === workspace.activeRoot }"
-            :title="normalizeDisplayPath(root)"
-            role="menuitem"
-            @click="selectRoot(root)"
           >
-            <span class="truncate">{{ normalizeDisplayPath(root) }}</span>
-            <span v-if="root === workspace.activeRoot" class="shrink-0 text-[10px] opacity-65">{{ t('sidebar.footer.current') }}</span>
-          </button>
+            <button
+              type="button"
+              class="flex min-w-0 flex-1 items-center justify-between gap-2 py-1.5 pl-3 text-left"
+              :title="normalizeDisplayPath(root)"
+              role="menuitem"
+              @click="selectRoot(root)"
+            >
+              <span class="truncate">{{ normalizeDisplayPath(root) }}</span>
+              <span v-if="root === workspace.activeRoot" class="shrink-0 text-[10px] opacity-65">{{ t('sidebar.footer.current') }}</span>
+            </button>
+            <!-- mr-3.5(14px) 避让右侧浮动 .velo-scroll-thumb(宽 6px + 右距 2px)，避免删除按钮被滚动条覆盖 -->
+            <button
+              type="button"
+              class="mr-3.5 flex size-5 shrink-0 items-center justify-center rounded text-[var(--chrome-text-secondary)] opacity-0 transition-opacity hover:bg-[var(--surface-pressed)] hover:text-[var(--chrome-text-primary)] group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
+              :title="t('sidebar.footer.removeWorkspace')"
+              :aria-label="t('sidebar.footer.removeWorkspace')"
+              data-testid="remove-recent-workspace"
+              @click.stop="removeWorkspace(root)"
+            >
+              <X :size="12" aria-hidden="true" />
+            </button>
+          </div>
         </div>
-        <div v-else class="px-3 py-2 text-[var(--chrome-text-secondary)]">{{ t('sidebar.footer.noHistoryWorkspaces') }}</div>
-        <div class="my-1 border-t border-[var(--surface-border)]" />
+        <div v-else class="px-3 py-2.5 text-[var(--chrome-text-secondary)]">{{ t('sidebar.footer.noHistoryWorkspaces') }}</div>
+        <div class="mb-1 border-t border-[var(--surface-border)]" />
         <button
           type="button"
           class="flex w-full items-center px-3 py-1.5 text-left transition-colors hover:bg-[var(--surface-hover)]"

@@ -220,6 +220,49 @@ describe('workspace store', () => {
     expect(store.snapshotActiveForPersistence().active).toBeNull()
   })
 
+  it('removeRoot 后同会话重新打开同一目录:从 removedRoots 撤回,不再误删', () => {
+    const store = useWorkspaceStore()
+    store.setActiveRoot('/reopen')
+    store.removeRoot('/reopen')
+    expect(store.snapshotActiveForPersistence().removedRoots).toEqual(['/reopen'])
+
+    store.setActiveRoot('/reopen')
+    expect(store.knownRoots).toEqual(['/reopen'])
+    expect(store.snapshotActiveForPersistence().removedRoots).toEqual([])
+  })
+
+  it('knownRoots 按最近打开时间降序排序,重开旧目录置顶并可持久化还原', () => {
+    const store = useWorkspaceStore()
+    store.setActiveRoot('/first')
+    store.setActiveRoot('/second')
+    store.setActiveRoot('/third')
+    expect(store.knownRoots).toEqual(['/third', '/second', '/first'])
+
+    // 重新打开 /first → 排到最前
+    store.setActiveRoot('/first')
+    expect(store.knownRoots).toEqual(['/first', '/third', '/second'])
+
+    const snap = store.snapshot()
+    setActivePinia(createPinia())
+    const next = useWorkspaceStore()
+    next.loadFrom(snap)
+    expect(next.knownRoots).toEqual(['/first', '/third', '/second'])
+  })
+
+  it('loadFrom 兼容无 lastOpenedAt 的旧记录:有时间戳的在前,无时间戳的按插入逆序兜底', () => {
+    const store = useWorkspaceStore()
+    store.loadFrom({
+      version: 5,
+      active: null,
+      workspaces: {
+        '/legacy-old': { expandedDirs: [] },
+        '/legacy-new': { expandedDirs: [] },
+        '/timed': { expandedDirs: [], lastOpenedAt: 1000 },
+      },
+    })
+    expect(store.knownRoots).toEqual(['/timed', '/legacy-new', '/legacy-old'])
+  })
+
   it('loadFrom 重置 removedRoots,不把上一会话的清理带进新会话', () => {
     const store = useWorkspaceStore()
     store.setActiveRoot('/gone')
