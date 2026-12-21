@@ -4,7 +4,7 @@
 >
 > **何时阅读**：改 schema、markdownIO、插件链、NodeView / Decoration、代码高亮、源码模式、快捷键，或新增 markdown 语法时。
 >
-> **代码入口**：`src/lib/markdown/`（remark 插件链 / `parseProcessor` / `markdownWorker` / `extractLangs` / `escapeUtils`）、`src/lib/codeHighlight/`（shiki 语言与主题 / `themePalettes` / `mermaidTokenizer` / `langIcons`）、`src/components/editor/`（`WysiwygEditorHandle` 契约 / 通用 `findreplace` / `shikiCmPlugin` / `treeDrop`）、`src/components/ProseMirrorEditor/`（PM 装配、schema、markdownIO、plugins、nodes、syntax、PM 查找后端）；源码模式 `src/components/SourceModeEditor.vue`；跨模式同步 `src/components/crossModeSync.ts` + `src/composables/useCrossModeSync.ts`。
+> **代码入口**：`src/lib/markdown/`（remark 插件链 / `parseProcessor` / `markdownWorker` / `extractLangs` / `escapeUtils` / `sanitizeHtml` / `imageSource` / `mdastUtils`）、`src/lib/codeHighlight/`（shiki 语言与主题 / `themePalettes` / `mermaidTokenizer` / `langIcons`）、`src/components/editor/`（`WysiwygEditorHandle` 契约 / 通用 `findreplace` / `shikiCmPlugin` / `treeDrop`）、`src/components/ProseMirrorEditor/`（PM 装配、schema、markdownIO、plugins、nodes、syntax、PM 查找后端）；源码模式 `src/components/SourceModeEditor.vue`；跨模式同步 `src/components/crossModeSync.ts` + `src/composables/useCrossModeSync.ts`。
 >
 > **相关文档**：[架构入口](../ARCHITECTURE.md) · [查找替换](./find-replace.md) · [导出](./export.md) · [样式](./styles.md)
 

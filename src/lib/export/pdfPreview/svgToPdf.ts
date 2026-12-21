@@ -37,18 +37,18 @@ const DEFAULT_STATE: State = {
 
 const f = (n: number): string => (Math.round(n * 100) / 100).toString()
 
-/** pele 用 CSS 变量着色，PDF 不解析 var()；按 SVG 内的 fallback 静态展开。 */
-function expandVars(svg: string): string {
+/** pele 用 CSS 变量着色，PDF 不解析 var()；按覆盖主题变量（暗色/亮色）或 SVG 内 fallback 静态展开。 */
+function expandVars(svg: string, overrides?: Readonly<Record<string, string>>): string {
   const vars: Record<string, string> = {}
   const rootStyle = /<svg[^>]*style="([^"]*)"/i.exec(svg)?.[1] ?? ''
-  for (const m of rootStyle.matchAll(/--(_[\w-]+)\s*:\s*var\(--[\w-]+\s*,\s*([^)]+)\)/g)) {
-    vars[m[1]] = m[2].trim()
+  for (const m of rootStyle.matchAll(/--(_[\w-]+)\s*:\s*var\((--[\w-]+)\s*,\s*([^)]+)\)/g)) {
+    vars[m[1]] = overrides?.[m[2]] ?? m[3].trim()
   }
   for (const m of rootStyle.matchAll(/--(_[\w-]+)\s*:\s*([^;]+);/g)) {
     if (!(m[1] in vars) && !m[2].includes('var(')) vars[m[1]] = m[2].trim()
   }
   let s = svg.replace(/var\(--(_[\w-]+)(?:\s*,\s*([^)]+))?\)/g, (_a, name, fb) => vars[name] || fb || '#1f1f1f')
-  s = s.replace(/var\(--[\w-]+\s*,\s*([^)]+)\)/g, '$1')
+  s = s.replace(/var\((--[\w-]+)\s*,\s*([^)]+)\)/g, (_a, name, fb) => overrides?.[name] ?? fb)
   return s
 }
 
@@ -331,9 +331,13 @@ function colorOf(value: string | null, fallback: string): string | null {
  * 由 PdfWriter 包一层正缩放 cm。图内文字走 PDF text 算子 + 子集字体 + ToUnicode，
  * 因此在最终 PDF 里可选中 / 可搜索（不是 path outline）。
  */
-export function svgToPdf(svgSource: string, tokens: Tokens): SvgToPdfResult {
+export function svgToPdf(
+  svgSource: string,
+  tokens: Tokens,
+  varOverrides?: Readonly<Record<string, string>>,
+): SvgToPdfResult {
   const warnings: string[] = []
-  const svg = expandVars(svgSource)
+  const svg = expandVars(svgSource, varOverrides)
   const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
   const root = doc.documentElement
   if (!root || root.nodeName === 'parsererror') {

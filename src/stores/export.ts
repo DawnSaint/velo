@@ -38,13 +38,16 @@ import type { buildExportDocx } from '@/lib/export/docxRenderer'
 
 export type ExportType = 'pdf' | 'docx' | 'html' | 'image'
 export type ImageExportFormat = 'png' | 'jpeg'
-export type ImageColorScheme = 'auto' | 'light' | 'dark'
+export type ExportColorScheme = 'auto' | 'light' | 'dark'
+export type ImageColorScheme = ExportColorScheme
 
 export interface ExportDocumentOverrides {
   /** 覆盖正文字号（px string，如 '16px'） */
   fontSize?: string
   /** 覆盖行距（如 1.75） */
   lineHeight?: number
+  /** HTML 导出配色方案（默认 auto 跟随应用设置） */
+  htmlColorScheme?: ExportColorScheme
   /** 图片导出首选格式 */
   imageFormat?: ImageExportFormat
   /** 图片导出画布宽度（px，默认 880） */
@@ -54,7 +57,7 @@ export interface ExportDocumentOverrides {
   /** 图片导出垂直边距（px） */
   imagePaddingY?: number
   /** 图片导出配色方案（默认 auto 跟随应用主题） */
-  imageColorScheme?: ImageColorScheme
+  imageColorScheme?: ExportColorScheme
 }
 
 export interface ExportTypeSpec {
@@ -201,7 +204,7 @@ export const useExportStore = defineStore('export', () => {
         await exportToDocx(target, opts)
       }
       else {
-        await exportToHtml(target, opts)
+        await exportToHtml(target, opts, overrides, editorStore.themeMode)
       }
       succeeded = true
     }
@@ -265,9 +268,25 @@ export const useExportStore = defineStore('export', () => {
    * HTML 导出:buildExportHtml + writeTextFile
    * 失败抛错由 exportDocument 外层 catch + Toast 兜底。
    */
-  async function exportToHtml(target: string, opts: Parameters<typeof buildExportHtml>[0]): Promise<void> {
+  async function exportToHtml(
+    target: string,
+    opts: Parameters<typeof buildExportHtml>[0],
+    overrides?: ExportDocumentOverrides,
+    appThemeMode: 'system' | 'light' | 'dark' = 'system',
+  ): Promise<void> {
     const { buildExportHtml } = await loadExportHtml()
-    const { html } = await buildExportHtml(opts)
+    const scheme = overrides?.htmlColorScheme ?? 'auto'
+    let forceColorScheme: 'light' | 'dark' | undefined
+    let darkMode = false
+    if (scheme === 'light' || scheme === 'dark') {
+      forceColorScheme = scheme
+      darkMode = scheme === 'dark'
+    } else if (appThemeMode === 'light' || appThemeMode === 'dark') {
+      forceColorScheme = appThemeMode
+      darkMode = appThemeMode === 'dark'
+    }
+    // scheme === 'auto' 且应用设置为 system 时不传 forceColorScheme，导出 HTML 自适应浏览器系统主题
+    const { html } = await buildExportHtml({ ...opts, darkMode, forceColorScheme })
     await writeTextFile(target, html)
   }
 
@@ -302,6 +321,7 @@ export const useExportStore = defineStore('export', () => {
     const { buildExportHtml } = await loadExportHtml()
     const { html } = await buildExportHtml({
       ...opts,
+      darkMode: forceColorScheme === 'dark',
       inlineAssets: true,
       forceColorScheme,
       maxWidth: imageWidth,

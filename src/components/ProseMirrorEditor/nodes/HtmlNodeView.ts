@@ -27,30 +27,16 @@
 // - markdownIO 双向(在 editor/markdownIO.ts)
 // - 块级源码编辑 session 管理(在 plugins/htmlSourceEdit.ts)
 
-import DOMPurify from 'dompurify'
 import { Plugin, PluginKey, TextSelection } from 'prosemirror-state'
 import type { EditorView, NodeView } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
 import { codeXmlSvg } from '@/components/icons/widgetIcons'
 import { onLocaleChange, t } from '@/i18n'
+import { sanitizeHtml } from '@/lib/markdown/sanitizeHtml'
 import { attachImageErrorFallback } from '../editor/imageErrorPlaceholder'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { htmlSourceEditKey } from '../plugins/htmlSourceEdit'
 import { navigateLink } from '../plugins/linkClick'
-
-// dompurify v3:Config 通过 Parameters<typeof sanitize>[1] 拿,namespace 不再导出
-type PurifyConfig = Parameters<typeof DOMPurify.sanitize>[1]
-
-const PURIFY_CONFIG: PurifyConfig = {
-  // 显式禁危险项;dompurify 默认就禁掉这些,显式更稳防默认放宽
-  FORBID_TAGS: ['script', 'iframe', 'form', 'object', 'embed'],
-  FORBID_ATTR: [
-    'onerror', 'onload', 'onclick', 'onmouseover', 'onfocus', 'onblur',
-    'onchange', 'onsubmit', 'onkeydown', 'onkeyup', 'onkeypress',
-  ],
-  // 不允许 javascript: URL —— 默认就禁,显式更稳
-  ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|ftp|asset|file):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
-}
 
 /** 把 HTML 块内的 <img> src 转成浏览器可展示 url —— 与 image NodeView 同款
  *  resolveImageSrc(Tauri asset:// 代理)。sanitize 后再代理:DOMPurify 已过滤
@@ -70,8 +56,7 @@ function safeRender(
   raw: string,
   proxyDomURL?: (url: string) => string,
 ): void {
-  // dompurify 默认返回 string;ts 类型有几种重载,这里强制为 string
-  target.innerHTML = DOMPurify.sanitize(raw, PURIFY_CONFIG) as unknown as string
+  target.innerHTML = sanitizeHtml(raw)
   if (proxyDomURL) proxyImageSrcs(target, proxyDomURL)
 }
 

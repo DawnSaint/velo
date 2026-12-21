@@ -11,6 +11,8 @@
 
 import type { Root } from 'mdast'
 import { get as emojiGet, has as emojiHas } from 'node-emoji'
+import { parseHtmlImageSource } from '@/lib/markdown/imageSource'
+import { footnoteSlug, isEmptyBrPlaceholder, isTocParagraph, slugifyHeading as headingSlug } from '@/lib/markdown/mdastUtils'
 import { renderCodeBlockHtml } from '../shikiHtml'
 import type { FragmentBuild } from './fragmentBuilder'
 import { parseNativeHtmlDoc, readElementAlign, type HtmlTextAlign } from './htmlToBlocks'
@@ -41,6 +43,8 @@ export interface Run {
   hexDark?: string
   bgKey?: keyof Tokens
   strike?: boolean
+  /** 下划线（<u>...</u>） */
+  underline?: boolean
   /** 斜体（*em* / _em_） */
   italic?: boolean
   /**
@@ -97,6 +101,8 @@ interface Block {
   quoteItems?: { depth: number; runs: Run[] }[]
   /** <details><summary> 折叠块标题 */
   summary?: string
+  /** <details> 内部折叠内容块（在静态 PDF 中随折叠卡片一起包裹展示） */
+  detailsBody?: Block[]
   codeLines?: Run[][]
   level?: number
   /** heading / footnoteDefinition 的锚点名（PDF 命名目标） */
@@ -137,24 +143,6 @@ function plainText(nodes: any[]): string {
     else if (Array.isArray(n.children)) out.push(plainText(n.children))
   }
   return out.join('')
-}
-
-// ---- 锚点 slug：与 htmlRenderer.ts 同源，保证 HTML / PDF 两条导出路径
-//     的目录、脚注跳转指向同一个目标名 ----------------------------------------
-
-/** heading id 用：小写 + 空白替 `-`（对齐 htmlRenderer.slugify） */
-function headingSlug(s: string): string {
-  return s
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, '-')
-    .replace(/[^\p{Letter}\p{Number}\-_]/gu, '')
-    .slice(0, 80)
-}
-
-/** 脚注 label 用：大小写敏感、非 [A-Za-z0-9_-] 替 `_`（对齐 htmlRenderer.footnoteSlug） */
-function footnoteSlug(label: string): string {
-  return label.replace(/[^a-zA-Z0-9_-]/g, '_') || 'fn'
 }
 
 /** raw HTML → 纯文本（行内 kbd / sub / sup 等只保留文字）。 */
@@ -336,6 +324,9 @@ function inlineRuns(nodes: any[], style: Partial<Run>, ctx: BuildCtx): Run[] {
       case 'strong': out.push(...inlineRuns(n.children, { ...style, font: 'bold' }, ctx)); i++; continue
       case 'emphasis': out.push(...inlineRuns(n.children, { ...style, italic: true }, ctx)); i++; continue
       case 'delete': out.push(...inlineRuns(n.children, { ...style, strike: true }, ctx)); i++; continue
+      case 'underline': out.push(...inlineRuns(n.children, { ...style, underline: true }, ctx)); i++; continue
+      case 'superscript': out.push(...inlineRuns(n.children, { ...style, deco: { scale: 0.75, shiftEm: -0.5 } }, ctx)); i++; continue
+      case 'subscript': out.push(...inlineRuns(n.children, { ...style, deco: { scale: 0.75, shiftEm: 0.25 } }, ctx)); i++; continue
       case 'highlight': out.push(...inlineRuns(n.children, { ...style, bgKey: 'highlight' }, ctx)); i++; continue
       case 'link': {
         // 内部锚点（#fragment）→ PDF 命名目标；外部地址 → /URI。
@@ -496,18 +487,20 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
   const walkNode = async (node: any): Promise<void> => {
     switch (node.type) {
       case 'paragraph': {
-        if (node.children?.length === 1 && node.children[0].type === 'text'
-          && String(node.children[0].value ?? '').trim() === '[TOC]') {
+        if (isTocParagraph(node)) {
           blocks.push({ kind: 'toc' }); break
         }
         const kids = node.children ?? []
-        if (kids.length === 1 && kids[0].type === 'html'
-          && /^<br\s*\/?>$/i.test(String(kids[0].value ?? '').trim())) {
+        if (isEmptyBrPlaceholder(node)) {
           blocks.push({ kind: 'para', runs: [] }); break
         }
         if (kids.length === 1 && kids[0].type === 'image') {
           const id = fb.byNode.get(kids[0] as object)
           if (id) { blocks.push({ kind: 'fragment', fragId: id, fragMode: 'image' }); break }
+        }
+        if (kids.length === 1 && kids[0].type === 'html' && parseHtmlImageSource(String(kids[0].value ?? '')) !== null) {
+          const imgIds = fb.htmlImages?.get(kids[0] as object) ?? []
+          if (imgIds[0]) { blocks.push({ kind: 'fragment', fragId: imgIds[0], fragMode: 'image' }); break }
         }
         const runs = inlineRuns(kids, {}, ctx)
         if (runs.length) blocks.push({ kind: 'para', runs })
@@ -564,6 +557,11 @@ export async function buildBlocks(tree: Root, src: PdfSource, fb: FragmentBuild)
         const nativeBody = parseNativeHtmlDoc(raw)
         if (nativeBody) {
           const imgIds = fb.htmlImages?.get(node as object) ?? []
+          // 独立 `<img ...>` 与 Markdown 图片一致走居中 fragment（按 zoom/width/height 与版心自适应缩放）
+          if (parseHtmlImageSource(raw) !== null && imgIds[0]) {
+            blocks.push({ kind: 'fragment', fragId: imgIds[0], fragMode: 'image' })
+            break
+          }
           convertHtmlDomToBlocks(nativeBody, imgIds, fb, blocks)
           break
         }
@@ -645,6 +643,7 @@ function domInlineRuns(
   else if (tag === 'em' || tag === 'i') patch = { italic: true }
   else if (tag === 'code') patch = { font: 'mono', scale: 0.9, bgKey: 'inlineBg', padX: 3 }
   else if (tag === 'del' || tag === 's' || tag === 'strike') patch = { strike: true }
+  else if (tag === 'u') patch = { underline: true }
   else if (tag === 'small') patch = { scale: 0.85 }
   else if (tag === 'a') {
     let url = el.getAttribute('href')?.trim() ?? ''
@@ -676,14 +675,20 @@ function convertHtmlDomToBlocks(
 ): void {
   const imgCursor = { idx: 0 }
 
-  const walkContainer = (container: HTMLElement, inheritedAlign?: HtmlTextAlign): void => {
+  const walkContainer = (
+    container: HTMLElement,
+    targetBlocks: Block[],
+    inheritedAlign?: HtmlTextAlign,
+    skipFirstSummary = false,
+  ): void => {
     const align = readElementAlign(container, inheritedAlign)
     let inlineBuf: Run[] = []
+    let skippedSummary = !skipFirstSummary
     const flushInline = () => {
       const cleaned = trimRunsWhitespace(inlineBuf)
       inlineBuf = []
       if (cleaned.length) {
-        blocks.push({ kind: 'para', runs: cleaned, ...(align ? { textAlign: align } : {}) })
+        targetBlocks.push({ kind: 'para', runs: cleaned, ...(align ? { textAlign: align } : {}) })
       }
     }
 
@@ -694,6 +699,10 @@ function convertHtmlDomToBlocks(
         if (HTML_BLOCK_TAGS.has(tag)) {
           flushInline()
           const childAlign = readElementAlign(el, align)
+          if (tag === 'summary' && !skippedSummary) {
+            skippedSummary = true
+            continue
+          }
           if (/^h[1-6]$/.test(tag)) {
             const level = Number(tag[1])
             const baseStyle: Partial<Run> = { font: BOLD, colorKey: level <= 5 ? 'primary' : 'ink' }
@@ -703,22 +712,22 @@ function convertHtmlDomToBlocks(
             const text = runs.map(r => r.text).join('').trim()
             const anchor = headingSlug(text) ? `h-${headingSlug(text)}` : ''
             if (runs.length) {
-              blocks.push({ kind: 'heading', level, anchor, runs, ...(childAlign ? { textAlign: childAlign } : {}) })
+              targetBlocks.push({ kind: 'heading', level, anchor, runs, ...(childAlign ? { textAlign: childAlign } : {}) })
             }
           } else if (tag === 'p') {
             const runs = trimRunsWhitespace(
               Array.from(el.childNodes).flatMap(c => domInlineRuns(c, {}, imgIds, imgCursor, fb)),
             )
             if (runs.length) {
-              blocks.push({ kind: 'para', runs, ...(childAlign ? { textAlign: childAlign } : {}) })
+              targetBlocks.push({ kind: 'para', runs, ...(childAlign ? { textAlign: childAlign } : {}) })
             }
           } else if (tag === 'hr') {
-            blocks.push({ kind: 'hr' })
+            targetBlocks.push({ kind: 'hr' })
           } else if (tag === 'blockquote') {
             const runs = trimRunsWhitespace(
               Array.from(el.childNodes).flatMap(c => domInlineRuns(c, { colorKey: 'muted' }, imgIds, imgCursor, fb)),
             )
-            if (runs.length) blocks.push({ kind: 'quote', runs })
+            if (runs.length) targetBlocks.push({ kind: 'quote', runs })
           } else if (tag === 'ul' || tag === 'ol') {
             const ordered = tag === 'ol'
             let ordinal = Number(el.getAttribute('start') ?? 1) || 1
@@ -728,22 +737,24 @@ function convertHtmlDomToBlocks(
                 Array.from(li.childNodes).flatMap(c => domInlineRuns(c, {}, imgIds, imgCursor, fb)),
               )
               if (runs.length) {
-                blocks.push({ kind: 'listItem', depth: 0, markerDepth: 0, ordered, ordinal: ordinal++, runs })
+                targetBlocks.push({ kind: 'listItem', depth: 0, markerDepth: 0, ordered, ordinal: ordinal++, runs })
               }
             }
           } else if (tag === 'details') {
-            const hasSummary = Array.from(el.children).some(c => c.tagName.toLowerCase() === 'summary')
-            if (!hasSummary) blocks.push({ kind: 'details', summary: 'Details' })
-            walkContainer(el, childAlign)
+            const summaryEl = Array.from(el.children).find(c => c.tagName.toLowerCase() === 'summary')
+            const summary = (summaryEl?.textContent ?? '').replace(/\s+/g, ' ').trim() || 'Details'
+            const detailsBody: Block[] = []
+            walkContainer(el, detailsBody, childAlign, Boolean(summaryEl))
+            targetBlocks.push({ kind: 'details', summary, detailsBody })
           } else if (tag === 'summary') {
             const summary = (el.textContent ?? '').replace(/\s+/g, ' ').trim() || 'Details'
-            blocks.push({ kind: 'details', summary })
+            targetBlocks.push({ kind: 'details', summary })
           } else if (tag === 'pre') {
             const rawCode = (el.textContent ?? '').replace(/^\n/, '').replace(/\n$/, '')
             const codeLines = rawCode.replace(/\t/g, '    ').split('\n').map(line => [run(line, { font: 'mono', scale: 0.9 })])
-            blocks.push({ kind: 'code', codeLines })
+            targetBlocks.push({ kind: 'code', codeLines })
           } else {
-            walkContainer(el, childAlign)
+            walkContainer(el, targetBlocks, childAlign)
           }
           continue
         }
@@ -753,7 +764,7 @@ function convertHtmlDomToBlocks(
     flushInline()
   }
 
-  walkContainer(root, undefined)
+  walkContainer(root, blocks, undefined)
 }
 
 // ---- 断行 / 分页 --------------------------------------------------------------
@@ -804,18 +815,149 @@ interface WrapOpts {
   pre?: boolean
 }
 
-/** 断行：优先按空白分词，超长单词再逐字拆；富片段当原子盒。 */
+/** 不得出现在行首的禁则标点（避头：句末 / 停顿 / 右括号 / 右引号等） */
+const NO_LINE_START_RE = /^[。，、；：？！』」】》〉）｝〕〗〙〛”’…—～·々.,;:?!)\]}%‰℃°]$/
+/** 不得孤立留在行尾的禁则标点（避尾：左括号 / 左引号 / 货币开符号等） */
+const NO_LINE_END_RE = /^[（【《〈「『｛〔〖〘〚“‘￥([{]$/
+const ASCII_WORD_CHAR_RE = /^[A-Za-z0-9_'’\-+]$/
+
+function firstGrapheme(s: string): string {
+  for (const g of segmentGraphemes(s)) return g
+  return ''
+}
+
+function lastGrapheme(s: string): string {
+  let last = ''
+  for (const g of segmentGraphemes(s)) last = g
+  return last
+}
+
+/**
+ * 将单个非空白词段切分为遵守 CJK / 拉丁避头尾禁则（Kinsoku）的不可拆断原子单元：
+ * 1. 连续拉丁词字符（如 `MLA`、`DeepSeek-V2`）保词不拆；
+ * 2. 行尾禁则开标点（`“` / `（` / `《` / `(`）粘到后继单元前端，防止孤立留在行尾；
+ * 3. 行首禁则闭/停顿标点（`。` / `，` / `”` / `）` / `.` / `,`）粘到前驱单元末尾，
+ *    防止标点符号打头（如 `MLA。` 作为整体换行，不再出现孤立 `。` 起行）。
+ */
+function splitKinsokuUnits(chunk: string): string[] {
+  const base: string[] = []
+  let asciiBuf = ''
+  const flushAscii = () => {
+    if (asciiBuf) { base.push(asciiBuf); asciiBuf = '' }
+  }
+  for (const g of segmentGraphemes(chunk)) {
+    if (ASCII_WORD_CHAR_RE.test(g)) {
+      asciiBuf += g
+    } else {
+      flushAscii()
+      base.push(g)
+    }
+  }
+  flushAscii()
+
+  // Pass 1（避尾）：开标点粘到下一个单元前面
+  const gluedStart: string[] = []
+  let pendingOpen = ''
+  for (const seg of base) {
+    if (NO_LINE_END_RE.test(seg)) {
+      pendingOpen += seg
+    } else {
+      gluedStart.push(pendingOpen + seg)
+      pendingOpen = ''
+    }
+  }
+  if (pendingOpen) gluedStart.push(pendingOpen)
+
+  // Pass 2（避头）：闭/停顿标点粘到前一个单元末尾
+  const units: string[] = []
+  for (const seg of gluedStart) {
+    const fg = firstGrapheme(seg)
+    if (fg && NO_LINE_START_RE.test(fg) && units.length > 0) {
+      units[units.length - 1] += seg
+    } else {
+      units.push(seg)
+    }
+  }
+  return units
+}
+
+/** 断行：优先按空白分词，超长单词再逐字拆；正文遵守 CJK 避头尾禁则；富片段当原子盒。 */
 function wrap(runs: Run[], maxW: number, base: number, opts: WrapOpts = {}): Line[] {
   const lines: Line[] = []
   let cur: Line = { pieces: [], w: 0, fragH: 0 }
   const fresh = (): Line => ({ pieces: [], w: 0, fragH: 0 })
-  const flush = () => { if (cur.pieces.length) lines.push(cur); cur = fresh() }
+  const pieceSize = (r: Run) => base * r.scale * (r.deco?.scale ?? 1)
+  /** 从行末 piece 拆出最后一个禁则原子带到下一行（合并段只拆末原子，避免整行回退）。 */
+  const pullLastAtom = (): Piece | null => {
+    if (!cur.pieces.length) return null
+    const tail = cur.pieces[cur.pieces.length - 1]
+    if (!tail.frag && !tail.padX && !tail.padR && !tail.run.deco && !/^\s+$/.test(tail.text)) {
+      const units = splitKinsokuUnits(tail.text)
+      if (units.length > 1) {
+        const lastUnit = units[units.length - 1]
+        const headText = units.slice(0, -1).join('')
+        const sz = pieceSize(tail.run)
+        const headW = measureMixed(headText, tail.run.font, sz)
+        const lastW = measureMixed(lastUnit, tail.run.font, sz)
+        cur.w -= tail.w - headW
+        tail.text = headText
+        tail.w = headW
+        return { run: tail.run, text: lastUnit, w: lastW, frag: false, h: 0 }
+      }
+    }
+    if (cur.pieces.length <= 1) return null
+    if (!tail.frag && /^\s+$/.test(tail.text)) return null
+    cur.pieces.pop()
+    cur.w -= tail.w
+    return tail
+  }
+  const flush = (nextStartsWithNoStart = false) => {
+    if (!cur.pieces.length) return
+    const carry: Piece[] = []
+    if (!opts.pre) {
+      // 跨 run 避头：新行即将以禁则标点（如 `**MLA**。` 的 `。`）起头时，
+      // 把当前行末最后一个非空白原子拉到下一行与标点同行。
+      if (nextStartsWithNoStart) {
+        const pulled = pullLastAtom()
+        if (pulled) carry.unshift(pulled)
+      }
+      // 跨 run 避尾：当前行末残留孤立开标点（如 `“` / `（`）时一并带到下一行。
+      while (cur.pieces.length > 0) {
+        const tail = cur.pieces[cur.pieces.length - 1]
+        if (tail.frag || /^\s+$/.test(tail.text)) break
+        const lg = lastGrapheme(tail.text)
+        if (!lg || !NO_LINE_END_RE.test(lg)) break
+        const pulled = pullLastAtom()
+        if (!pulled) break
+        carry.unshift(pulled)
+      }
+      // 剥离行尾残留空白片段，避免右对齐 / 居中受尾随空格偏移
+      while (cur.pieces.length > 1) {
+        const tail = cur.pieces[cur.pieces.length - 1]
+        if (!tail.frag && /^\s+$/.test(tail.text)) {
+          cur.pieces.pop()
+          cur.w -= tail.w
+        } else {
+          break
+        }
+      }
+    }
+    if (cur.pieces.length) lines.push(cur)
+    cur = fresh()
+    for (const c of carry) {
+      cur.pieces.push(c)
+      cur.w += c.w
+      if (c.frag) cur.fragH = Math.max(cur.fragH, c.h)
+    }
+  }
 
   // 0.5pt 容差：正好填满一行时浮点误差（504.58000000000004 > 504.58）
   // 会把已经排好的前缀单独挤成一行，视觉上出现「Markdown」孤字行。
   const EPS = 0.5
   const pushRaw = (r: Run, text: string, w: number, padX = 0, padR = 0): { piece: Piece; line: Line } => {
-    if (cur.w + w > maxW + EPS && cur.pieces.length) flush()
+    const fg = !opts.pre && text ? firstGrapheme(text) : ''
+    const isNoLineStart = Boolean(fg && NO_LINE_START_RE.test(fg))
+    if (cur.w + w > maxW + EPS && cur.pieces.length) flush(isNoLineStart)
     const piece: Piece = { run: r, text, w, frag: false, h: 0, padX, padR }
     cur.pieces.push(piece)
     cur.w += w
@@ -832,7 +974,7 @@ function wrap(runs: Run[], maxW: number, base: number, opts: WrapOpts = {}): Lin
       cur.fragH = Math.max(cur.fragH, h)
       continue
     }
-    const size = base * r.scale * (r.deco?.scale ?? 1)
+    const size = pieceSize(r)
     const chunks = r.text.match(/\s+|[^\s]+/g) ?? []
     // run 级内边距：首块加左侧 pad，末块加右侧 pad（单块 run 则左右都在同一块上），
     // 保证含空格的行内代码（如 `- [ ]`）首尾各有一次完整内边距。
@@ -868,22 +1010,53 @@ function wrap(runs: Run[], maxW: number, base: number, opts: WrapOpts = {}): Lin
         else if (cur.pieces.length) flush()
         continue
       }
-      // 中文可以逐字断行；若把整句当成「一个词」，一句接近页宽的中文会
-      // 被整体挪到下一行，把行首的 "Markdown " 孤零零留在上一行。
-      // 拉丁词仍按词换行（不拆单词），超长 URL / 代码则逐字拆。
+      // 代码块保留纯按字符硬断行；正文按避头尾禁则原子单元断行并同行合并，
+      // 既保证标点不打头 / 开标点不滞尾 / 英文词不被腰斩，又保持每行最少 TextOp。
+      if (opts.pre) {
+        if (cw <= maxW) {
+          if (cur.w + cw > maxW + EPS && cur.pieces.length) flush()
+          pushRun(chunk, cw)
+          continue
+        }
+        let buf = '', bw = 0
+        for (const seg of segmentGraphemes(chunk)) {
+          const w = measureMixed(seg, r.font, size)
+          if (cur.w + bw + w > maxW + EPS && buf) { pushRun(buf, bw); buf = ''; bw = 0 }
+          buf += seg; bw += w
+        }
+        if (buf) pushRun(buf, bw)
+        continue
+      }
+
       const cjk = /[\u3400-\u9FFF\u3000-\u303F\uFF00-\uFFEF]/.test(chunk)
       if (!cjk && cw <= maxW) {
-        if (cur.w + cw > maxW + EPS && cur.pieces.length) flush()
         pushRun(chunk, cw)
         continue
       }
       let buf = '', bw = 0
-      for (const seg of segmentGraphemes(chunk)) {
-        const w = measureMixed(seg, r.font, size)
-        if (cur.w + bw + w > maxW + EPS && buf) { pushRun(buf, bw); buf = ''; bw = 0 }
-        buf += seg; bw += w
+      const flushBuf = () => {
+        if (buf) { pushRun(buf, bw); buf = ''; bw = 0 }
       }
-      if (buf) pushRun(buf, bw)
+      for (const unit of splitKinsokuUnits(chunk)) {
+        const uw = measureMixed(unit, r.font, size)
+        if (uw > maxW) {
+          flushBuf()
+          let sbuf = '', sbw = 0
+          for (const seg of segmentGraphemes(unit)) {
+            const w = measureMixed(seg, r.font, size)
+            if (cur.w + sbw + w > maxW + EPS && sbuf) { pushRun(sbuf, sbw); sbuf = ''; sbw = 0 }
+            sbuf += seg; sbw += w
+          }
+          if (sbuf) pushRun(sbuf, sbw)
+          continue
+        }
+        if (cur.w + bw + uw > maxW + EPS && buf) {
+          flushBuf()
+        }
+        buf += unit
+        bw += uw
+      }
+      flushBuf()
     }
     const last = pushed[pushed.length - 1]
     if (pad > 0 && last) {
@@ -1055,6 +1228,9 @@ class Painter {
       this.text(x + padL, baseline + shift * pSize, p.text, p.run, pSize)
       if (p.run.strike) {
         this.cur.ops.push({ op: 'line', x1: x + padL, y1: baseline - pSize * 0.3, x2: x + padL + textW, y2: baseline - pSize * 0.3, color: runColor(p.run, this.t, this.opts.dark), width: 0.6 })
+      }
+      if (p.run.underline) {
+        this.cur.ops.push({ op: 'line', x1: x + padL, y1: baseline + pSize * 0.16, x2: x + padL + textW, y2: baseline + pSize * 0.16, color: runColor(p.run, this.t, this.opts.dark), width: 0.65 })
       }
       if (p.run.deco?.dottedUnderline) {
         this.cur.ops.push({ op: 'line', x1: x + padL, y1: baseline + pSize * 0.16, x2: x + padL + textW, y2: baseline + pSize * 0.16, color: runColor(p.run, this.t, this.opts.dark), width: 0.85, dotted: true })
@@ -1610,10 +1786,10 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
           p.rule(p.y, x0, x0 + contentW, t.tableBorder, 0.5)
           let gx = x0
           for (const w of cw) {
-            p.cur.ops.push({ op: 'line', x1: gx, y1: top, x2: gx, y2: p.y, color: t.tableBorder, width: 0.4 })
+            p.cur.ops.push({ op: 'line', x1: gx, y1: top, x2: gx, y2: p.y, color: t.tableBorder, width: 0.5 })
             gx += w
           }
-          p.cur.ops.push({ op: 'line', x1: x0 + contentW, y1: top, x2: x0 + contentW, y2: p.y, color: t.tableBorder, width: 0.4 })
+          p.cur.ops.push({ op: 'line', x1: x0 + contentW, y1: top, x2: x0 + contentW, y2: p.y, color: t.tableBorder, width: 0.5 })
         }
         break
       }
@@ -1627,44 +1803,179 @@ export function relayout(ir: BlockIR, fragments: Record<string, RichFragment>, o
       }
 
       case 'details': {
-        // 对齐 _editor-typography.scss 的 details / summary：圆角浅底边框 + 左侧 ▶ + 粗体标题
-        const padV = body * 0.35
+        // 对齐 editor-typography.css 的 details / summary：圆角浅底边框容器，
+        // 静态 PDF 无法点击展开，因此将折叠正文直接包裹在容器卡片内（有正文时三角朝下 ▼）。
+        const padV = body * 0.4
         const padH = body * 0.75
         const triSize = body * 0.65
         const triGap = body * 0.45
-        const summaryLines = wrap([run(b.summary ?? 'Details', { font: 'bold', colorKey: 'ink' })], Math.max(body * 4, contentW - padH * 2 - triSize - triGap), body)
-        const lines = summaryLines.length ? summaryLines : [{ pieces: [], w: 0, fragH: 0 } as Line]
-        const textH = lines.reduce((s, l) => s + Math.max(lineH, l.fragH), 0)
-        const boxH = padV * 2 + textH
-        p.ensure(boxH)
-        const top = p.y
-        p.cur.ops.push({
-          op: 'deco',
-          x: x0,
-          y: top,
-          w: contentW,
-          h: boxH,
-          fill: opts.dark ? '#262626' : '#fafafa',
-          stroke: opts.dark ? '#383838' : '#e5e5e5',
-          width: 0.75,
-          radius: 3,
-        })
-        const lh0 = Math.max(lineH, lines[0].fragH)
-        p.cur.ops.push({
-          op: 'path',
-          x: x0 + padH,
-          y: top + padV + (lh0 - triSize) / 2,
-          w: triSize,
-          h: triSize,
-          viewBox: 16,
-          d: 'M4.5 2.5 L12.5 8 L4.5 13.5 Z',
-          fill: t.ink,
-        })
-        p.y = top + padV
-        for (const l of lines) {
-          p.drawLine(l, x0 + padH + triSize + triGap, body, { lh: Math.max(lineH, l.fragH), skipEnsure: true })
+        const innerW = Math.max(body * 4, contentW - padH * 2)
+        const summaryLines = wrap(
+          [run(b.summary ?? 'Details', { font: 'bold', colorKey: 'ink' })],
+          Math.max(body * 4, innerW - triSize - triGap),
+          body,
+        )
+        const sumLines = summaryLines.length ? summaryLines : [{ pieces: [], w: 0, fragH: 0 } as Line]
+        const hasBody = Boolean(b.detailsBody?.length)
+
+        interface DetailsRow {
+          kind: 'line' | 'hr'
+          line?: Line
+          x: number
+          h: number
+          size: number
+          gapBefore: number
+          isSummaryHead?: boolean
+          quoteBarX?: number
         }
-        p.y = top + boxH
+        const rows: DetailsRow[] = []
+        sumLines.forEach((l, li) => {
+          rows.push({
+            kind: 'line',
+            line: l,
+            x: x0 + padH + triSize + triGap,
+            h: Math.max(lineH, l.fragH),
+            size: body,
+            gapBefore: 0,
+            isSummaryHead: li === 0,
+          })
+        })
+
+        const pushBodyBlocks = (bodyList: Block[], extraIndent = 0): void => {
+          const bx = x0 + padH + extraIndent
+          const bw = Math.max(body * 4, innerW - extraIndent)
+          for (const child of bodyList) {
+            const gapBefore = body * 0.35
+            if (child.kind === 'hr') {
+              rows.push({ kind: 'hr', x: bx, h: 4, size: body, gapBefore })
+              continue
+            }
+            if (child.kind === 'heading') {
+              const lvl = child.level ?? 3
+              const hSize = body * (HEADING_SCALE[lvl - 1] ?? 1)
+              const hLh = hSize * 1.5
+              const hLines = wrap(child.runs ?? [], bw, hSize)
+              hLines.forEach((l, li) => {
+                const lx = child.textAlign === 'center' ? bx + (bw - l.w) / 2
+                  : child.textAlign === 'right' ? bx + bw - l.w
+                  : bx
+                rows.push({ kind: 'line', line: l, x: lx, h: Math.max(hLh, l.fragH), size: hSize, gapBefore: li === 0 ? gapBefore : 0 })
+              })
+              continue
+            }
+            if (child.kind === 'quote') {
+              const qIndent = 10
+              const qLines = wrap(child.runs ?? [], Math.max(body * 4, bw - qIndent), body)
+              qLines.forEach((l, li) => {
+                rows.push({ kind: 'line', line: l, x: bx + qIndent, h: Math.max(lineH, l.fragH), size: body, gapBefore: li === 0 ? gapBefore : 0, quoteBarX: bx + 2 })
+              })
+              continue
+            }
+            if (child.kind === 'listItem') {
+              const bullet = child.ordered ? `${child.ordinal ?? 1}. ` : '• '
+              const itemRuns = [run(bullet, { colorKey: 'primary' }), ...(child.runs ?? [])]
+              const lLines = wrap(itemRuns, Math.max(body * 4, bw - body), body)
+              lLines.forEach((l, li) => {
+                rows.push({ kind: 'line', line: l, x: bx + body * 0.8, h: Math.max(lineH, l.fragH), size: body, gapBefore: li === 0 ? body * 0.2 : 0 })
+              })
+              continue
+            }
+            if (child.kind === 'code') {
+              const cSize = body * 0.9
+              const cLh = body * 1.5
+              let first = true
+              for (const cl of child.codeLines ?? []) {
+                const wLines = wrap(cl.length ? cl : [run('', { font: 'mono', scale: 0.9 })], bw, body, { pre: true })
+                for (const l of (wLines.length ? wLines : [{ pieces: [], w: 0, fragH: 0 } as Line])) {
+                  rows.push({ kind: 'line', line: l, x: bx, h: cLh, size: cSize, gapBefore: first ? gapBefore : 0 })
+                  first = false
+                }
+              }
+              continue
+            }
+            if (child.kind === 'details') {
+              const subLines = wrap([run(`▾ ${child.summary ?? 'Details'}`, { font: 'bold', colorKey: 'ink' })], bw, body)
+              subLines.forEach((l, li) => {
+                rows.push({ kind: 'line', line: l, x: bx, h: Math.max(lineH, l.fragH), size: body, gapBefore: li === 0 ? gapBefore : 0 })
+              })
+              if (child.detailsBody?.length) pushBodyBlocks(child.detailsBody, extraIndent + body * 0.75)
+              continue
+            }
+            const pLines = wrap(child.runs ?? [], bw, body)
+            pLines.forEach((l, li) => {
+              const lx = child.textAlign === 'center' ? bx + (bw - l.w) / 2
+                : child.textAlign === 'right' ? bx + bw - l.w
+                : bx
+              rows.push({ kind: 'line', line: l, x: lx, h: Math.max(lineH, l.fragH), size: body, gapBefore: li === 0 ? gapBefore : 0 })
+            })
+          }
+        }
+        if (b.detailsBody?.length) pushBodyBlocks(b.detailsBody)
+
+        const totalH = padV * 2 + rows.reduce((s, r) => s + r.gapBefore + r.h, 0)
+        if (totalH <= p.contentH()) p.ensure(totalH)
+        let idx = 0
+        while (idx < rows.length) {
+          const slicePadTop = idx === 0 ? padV : padV * 0.5
+          p.ensure(slicePadTop + rows[idx].h + (idx + 1 >= rows.length ? padV : padV * 0.5))
+          const avail = p.bottom() - p.y
+          let count = 0
+          let usedH = 0
+          while (idx + count < rows.length) {
+            const r = rows[idx + count]
+            const g = count === 0 ? 0 : r.gapBefore
+            const wouldBeLast = idx + count + 1 >= rows.length
+            const need = slicePadTop + usedH + g + r.h + (wouldBeLast ? padV : padV * 0.5)
+            if (count > 0 && need > avail) break
+            usedH += g + r.h
+            count++
+          }
+          const isLast = idx + count >= rows.length
+          const slicePadBottom = isLast ? padV : padV * 0.5
+          const sliceH = slicePadTop + usedH + slicePadBottom
+          const top = p.y
+          p.cur.ops.push({
+            op: 'deco',
+            x: x0,
+            y: top,
+            w: contentW,
+            h: sliceH,
+            fill: opts.dark ? '#151820' : '#f7f8fa',
+            stroke: opts.dark ? '#30363d' : '#e1e4e8',
+            width: 0.75,
+            radius: 4,
+          })
+          p.y = top + slicePadTop
+          for (let k = 0; k < count; k++) {
+            const r = rows[idx + k]
+            if (k > 0 && r.gapBefore > 0) p.y += r.gapBefore
+            if (r.isSummaryHead) {
+              p.cur.ops.push({
+                op: 'path',
+                x: x0 + padH,
+                y: p.y + (r.h - triSize) / 2,
+                w: triSize,
+                h: triSize,
+                viewBox: 16,
+                d: hasBody ? 'M2.5 5 L8 12 L13.5 5 Z' : 'M4.5 2.5 L12.5 8 L4.5 13.5 Z',
+                fill: t.ink,
+              })
+            }
+            if (r.kind === 'hr') {
+              p.rule(p.y + r.h / 2, r.x, x0 + contentW - padH, t.hr, 0.75)
+              p.y += r.h
+            } else if (r.line) {
+              const rowTop = p.y
+              p.drawLine(r.line, r.x, r.size, { lh: r.h, size: r.size, skipEnsure: true })
+              if (r.quoteBarX !== undefined) {
+                p.cur.ops.push({ op: 'line', x1: r.quoteBarX, y1: rowTop, x2: r.quoteBarX, y2: p.y, color: t.quoteBorder, width: 2.5 })
+              }
+            }
+          }
+          p.y = top + sliceH
+          idx += count
+          if (idx < rows.length) p.newPage()
+        }
         break
       }
 

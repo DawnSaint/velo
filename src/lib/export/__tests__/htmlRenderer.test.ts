@@ -22,8 +22,12 @@ vi.mock('../svgRaster', () => ({
 // 用于 SCSS 源读取:vitest 跑 `?inline` / `?raw` 对 .scss 都返回空(同 katex
 // woff2 测试,见 katexCss.ts 注释)。直接从 fs 读 SCSS 源更可靠。
 const FOOTNOTE_CSS_PATH = resolvePath(__dirname, '../../../styles/footnote.css')
+const EXPORT_CSS_PATH = resolvePath(__dirname, '../exportStyles.css')
 function readFootnoteCss(): string {
   return readFileSync(FOOTNOTE_CSS_PATH, 'utf8')
+}
+function readExportCss(): string {
+  return readFileSync(EXPORT_CSS_PATH, 'utf8')
 }
 
 const baseOpts = (content: string) => resolveExportThemes({
@@ -449,12 +453,58 @@ describe('htmlRenderer', () => {
   })
 
   it('forceColorScheme rewrites the dark media query (image export follows app theme)', async () => {
-    const light = await buildExportHtml({ ...baseOpts('hi'), forceColorScheme: 'light' })
+    const light = await buildExportHtml({ ...baseOpts('hi'), darkMode: true, forceColorScheme: 'light' })
     expect(light.html).not.toContain('@media (prefers-color-scheme: dark)')
     expect(light.html).toContain('@media not all')
-    const dark = await buildExportHtml({ ...baseOpts('hi'), forceColorScheme: 'dark' })
+    // forceColorScheme='light' 时即使 darkMode=true 也不得给 body 挂 .dark class
+    expect(light.html).not.toMatch(/<body[^>]*\bdark\b/)
+    const dark = await buildExportHtml({ ...baseOpts('hi'), darkMode: false, forceColorScheme: 'dark' })
     expect(dark.html).not.toContain('@media (prefers-color-scheme: dark)')
     expect(dark.html).toContain('@media all')
+    expect(dark.html).toMatch(/<body[^>]*\bdark\b/)
+  })
+
+  it('centers standalone Markdown images and standalone HTML <img> via .velo-image-inline', async () => {
+    const md = [
+      '![pic](assets/a.png)',
+      '',
+      '<img src="assets/b.png" alt="b" style="zoom:33%;">',
+    ].join('\n')
+    const { html } = await buildExportHtml(baseOpts(md))
+    expect(html).toContain('<div class="velo-image-inline"><img src="assets/a.png" alt="pic" /></div>')
+    expect(html).toMatch(/<div class="velo-image-inline"><img[^>]*src="assets\/b\.png"[^>]*zoom:33%/)
+    expect(html).not.toContain('<div class="velo-html-block"><img')
+  })
+
+  it('exportStyles.css defines dark surface tokens and dark rules for table headers & details', () => {
+    const css = readExportCss()
+    expect(css).toContain("editor-dark.css")
+    expect(css).toMatch(/@media\s*\(prefers-color-scheme:\s*dark\)/)
+    expect(css).toContain('--surface-1: #151820')
+    expect(css).toContain('--velo-table-header-bg: var(--surface-1)')
+    expect(css).toMatch(/\.velo-editor\s+th\s*\{[\s\S]*?background:\s*var\(--surface-1\)/)
+    expect(css).toMatch(/\.velo-editor\s+details\s*\{[\s\S]*?background:\s*var\(--surface-1\)/)
+  })
+
+  it('shares main editor parseProcessor (underline, sup/sub, CJK emphasis, blank-line details)', async () => {
+    const md = [
+      '<u>下划线</u> x^2^ H~2~O **中文：**正文',
+      '',
+      '<details>',
+      '<summary>点击展开</summary>',
+      '',
+      '带标题的缩写：<abbr title="Cascading Style Sheets">CSS</abbr>',
+      '',
+      '</details>',
+    ].join('\n')
+    const { html } = await buildExportHtml(baseOpts(md))
+    expect(html).toContain('<u>下划线</u>')
+    expect(html).toContain('<sup>2</sup>')
+    expect(html).toContain('<sub>2</sub>')
+    expect(html).toContain('<strong>中文：</strong>正文')
+    expect((html.match(/class="velo-html-block"/g) ?? []).length).toBe(1)
+    expect(html).toContain('<summary>点击展开</summary>')
+    expect(html).toContain('<abbr title="Cascading Style Sheets">CSS</abbr>')
   })
 
   it('returns warnings array (empty when all renders succeed)', async () => {

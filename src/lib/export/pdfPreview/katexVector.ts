@@ -114,12 +114,13 @@ function ensureFontsLoaded(): Promise<void> {
 export async function measureKatexVector(
   el: HTMLElement,
   bodyPt: number,
+  inkColor = '#333333',
 ): Promise<{ box: FormulaBox; ops: RawOps } | null> {
   // 探针字号 = bodyPt × 10（.katex 自身 1.21em → basePt × 10），÷10 后即 pt
   const wrap = document.createElement('div')
   wrap.style.cssText =
     `display:inline-block;font-size:${bodyPt * KATEX_PROBE_SCALE}px;line-height:1.2;`
-    + 'white-space:nowrap;color:#333333;'
+    + `white-space:nowrap;color:${inkColor};`
   wrap.appendChild(el)
   const host = measureHost()
   host.appendChild(wrap)

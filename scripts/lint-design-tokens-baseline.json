@@ -35,6 +35,14 @@
     "color": "rgba(255",
     "type": "rgb"
   },
+  "src/lib/export/exportStyles.css:#151820": {
+    "color": "#151820",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#181b22": {
+    "color": "#181b22",
+    "type": "hex"
+  },
   "src/lib/export/exportStyles.css:#1a1a1a": {
     "color": "#1a1a1a",
     "type": "hex"
@@ -51,20 +59,52 @@
     "color": "#333333",
     "type": "hex"
   },
+  "src/lib/export/exportStyles.css:#3fb950": {
+    "color": "#3fb950",
+    "type": "hex"
+  },
   "src/lib/export/exportStyles.css:#555555": {
     "color": "#555555",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#58a6ff": {
+    "color": "#58a6ff",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#5d4d00": {
+    "color": "#5d4d00",
     "type": "hex"
   },
   "src/lib/export/exportStyles.css:#6aa3e0": {
     "color": "#6aa3e0",
     "type": "hex"
   },
+  "src/lib/export/exportStyles.css:#6b7280": {
+    "color": "#6b7280",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#7aa6d8": {
+    "color": "#7aa6d8",
+    "type": "hex"
+  },
   "src/lib/export/exportStyles.css:#888": {
     "color": "#888",
     "type": "hex"
   },
+  "src/lib/export/exportStyles.css:#8b93a1": {
+    "color": "#8b93a1",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#93b9e0": {
+    "color": "#93b9e0",
+    "type": "hex"
+  },
   "src/lib/export/exportStyles.css:#999999": {
     "color": "#999999",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#a371f7": {
+    "color": "#a371f7",
     "type": "hex"
   },
   "src/lib/export/exportStyles.css:#aaa": {
@@ -75,17 +115,49 @@
     "color": "#c9c9c9",
     "type": "hex"
   },
+  "src/lib/export/exportStyles.css:#c9d1d9": {
+    "color": "#c9d1d9",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#d29922": {
+    "color": "#d29922",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#d4d4d4": {
+    "color": "#d4d4d4",
+    "type": "hex"
+  },
   "src/lib/export/exportStyles.css:#e5e5e5": {
     "color": "#e5e5e5",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#f0d96f": {
+    "color": "#f0d96f",
     "type": "hex"
   },
   "src/lib/export/exportStyles.css:#f77878": {
     "color": "#f77878",
     "type": "hex"
   },
+  "src/lib/export/exportStyles.css:#f85149": {
+    "color": "#f85149",
+    "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:#f9fafc": {
+    "color": "#f9fafc",
+    "type": "hex"
+  },
   "src/lib/export/exportStyles.css:#ffffff": {
     "color": "#ffffff",
     "type": "hex"
+  },
+  "src/lib/export/exportStyles.css:rgba(15": {
+    "color": "rgba(15",
+    "type": "rgb"
+  },
+  "src/lib/export/exportStyles.css:rgba(255": {
+    "color": "rgba(255",
+    "type": "rgb"
   },
   "src/styles/editor-alerts.css:#0969da": {
     "color": "#0969da",

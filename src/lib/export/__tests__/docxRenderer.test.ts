@@ -6,6 +6,7 @@
 // 3) Velo 自定义语法(alert / 高亮 / 脚注 / 公式 / mermaid)不中断导出
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFile } from '@/tauri/fs'
 import { buildExportDocx } from '../docxRenderer'
 import { resolveExportThemes } from '../htmlRenderer'
 import { rasterizeSvgToPngDataUri } from '../svgRaster'
@@ -84,5 +85,25 @@ describe('buildExportDocx', () => {
     )
     expect(bytes.length).toBeGreaterThan(1000)
     expect(warnings.some(w => w.includes('unsupported-element'))).toBe(true)
+  })
+
+  it('handles zoomed standalone HTML <img> cleanly even when editor darkMode is true', async () => {
+    // 最小合法 1×1 PNG（IHDR width=1, height=1）
+    const tinyPng = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x64, 0x00, 0x00, 0x00, 0x64,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x70, 0xe2, 0x95, 0x54,
+      0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ])
+    vi.mocked(readFile).mockResolvedValue(tinyPng)
+    const { bytes, warnings } = await buildExportDocx({
+      ...baseOpts('<img src="assets/sample.png" alt="sample" style="zoom:33%;">'),
+      darkMode: true,
+      currentFilePath: '/docs/a.md',
+    })
+    expect(bytes[0]).toBe(0x50)
+    expect(bytes[1]).toBe(0x4b)
+    expect(warnings).toEqual([])
   })
 })

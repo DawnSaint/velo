@@ -8,19 +8,9 @@
 // 之后改页边距 / 字号 / 行距 / 页眉页脚只调同步的 relayout，不重跑任何异步渲染。
 // 正文内容变化才重新 buildPdf（按内容 hash 命中缓存，切回来不重复付代价）。
 
-import { unified } from 'unified'
-import remarkParse from 'remark-parse'
-import remarkGfm from 'remark-gfm'
-import remarkFrontmatter from 'remark-frontmatter'
 import type { Root } from 'mdast'
 import { get as emojiGet, has as emojiHas } from 'node-emoji'
-import { remarkPreserveEmptyLine } from '@/lib/markdown/plugins/preserveEmptyLine'
-import { remarkAlert } from '@/lib/markdown/plugins/remarkAlert'
-import { remarkEncodeLinkUrls } from '@/lib/markdown/plugins/remarkEncodeLinkUrls'
-import { remarkHighlight } from '@/lib/markdown/plugins/remarkHighlight'
-import { remarkStrictMath } from '@/lib/markdown/plugins/strictMath'
-import { remarkEmoji } from '@/lib/markdown/plugins/remarkEmoji'
-import { remarkMergeHtmlBlocks } from '@/lib/markdown/plugins/remarkMergeHtmlBlocks'
+import { createParseProcessor } from '@/lib/markdown/parseProcessor'
 import { buildFragments } from './fragmentBuilder'
 import { buildBlocks, relayout, type BlockIR } from './layoutEngine'
 import { ensurePreviewDomStyles } from './previewRenderer'
@@ -67,19 +57,8 @@ function hash(s: string): string {
 }
 
 function parse(content: string): Root {
-  // 与 htmlRenderer.ts 同一份 pipeline：transformer 插件必须走 runSync 才生效，
-  // 只 parse 会丢 alert / highlight / 严格数学节点。
-  const processor = unified()
-    .use(remarkParse)
-    .use(remarkPreserveEmptyLine)
-    .use(remarkEncodeLinkUrls)
-    .use(remarkGfm)
-    .use(remarkStrictMath)
-    .use(remarkAlert)
-    .use(remarkHighlight)
-    .use(remarkEmoji)
-    .use(remarkFrontmatter, ['yaml', 'toml'])
-    .use(remarkMergeHtmlBlocks)
+  // 与主编辑器、htmlRenderer 共用同一份 createParseProcessor()，避免解析漂移。
+  const processor = createParseProcessor()
   return processor.runSync(processor.parse(content) as Root) as Root
 }
 
@@ -103,7 +82,7 @@ export async function buildPdf(source: PdfSource, opts: PdfLayoutOptions): Promi
   // 字体先行：运行时子集化 + 度量注入必须在任何 glyph()/measure 之前完成。
   // 字符集 = 文档全文 + 版式字面量（页眉文字 / 目录标题 / alert 标签等）。
   // buildFontSet 内部按字符集缓存，与下面的 IR 缓存互不依赖。
-  const key = hash(`${source.content}\u0000${source.currentFilePath}\u0000${source.lightTheme}\u0000${source.darkTheme}\u0000${source.fontFamily ?? ''}\u0000${source.fontMono ?? ''}`)
+  const key = hash(`${source.content}\u0000${source.currentFilePath}\u0000${source.lightTheme}\u0000${source.darkTheme}\u0000${source.fontFamily ?? ''}\u0000${source.fontMono ?? ''}\u0000${opts.dark ? '1' : '0'}`)
   let entry = cache.get(key)
   if (!entry) {
     // 字符集 = 文档全文 + shortcode 展开后的 emoji + 版式字面量（页眉 / 目录标题 / alert 标签 / 页码）。

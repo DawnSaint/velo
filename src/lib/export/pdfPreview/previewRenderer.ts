@@ -300,7 +300,9 @@ export function renderPageDom(doc: PdfDocument, index: number, scale: number): H
       default: break
     }
   }
-  if (lineCount) root.insertBefore(svg, root.firstChild)
+  // 线条 SVG 挂在末尾（pointer-events:none 不挡文字选取），保证表格表头竖/横边框、
+  // 引用/警告框竖条与删除线/下划线不会被不透明背景 rect 盖住（对齐 pdfWriter 顺序绘制）。
+  if (lineCount) root.appendChild(svg)
   return root
 }
 

@@ -16,7 +16,7 @@ import { encodeExportDiag } from '../diagnostics'
 import { svgPathToPdfOps } from './svgToPdf'
 import {
   fontMeta, fontSlotKeys, FONT_RES, colorToRgb, encodeGidsHex, encodeMixed, formulaFontList,
-  loadFontBytes, type3FontData,
+  loadFontBytes, tokensOf, type3FontData,
   type FontMeta, type Type3FontData,
 } from './tokens'
 import type { DisplayOp, PdfDocument, RichFragment } from './types'
@@ -234,6 +234,11 @@ function contentStream(
   const page = doc.pages[pageIndex]
   let out = ''
   const color = (c: string, stroke = false) => `${colorToRgb(c)} ${stroke ? 'RG' : 'rg'}\n`
+  // 暗色版式需先铺整页底色（PDF 页面默认透明/白纸，否则浅色文字落在白纸上不可读）
+  if (doc.options.dark) {
+    const pageBg = tokensOf(doc.options).pageBg
+    out += `${color(pageBg)}0 0 ${f(doc.pageWidth)} ${f(H)} re f\n`
+  }
   const resNameOf = (font: string): string | null => {
     if (font in FONT_RES) return `/${FONT_RES[font]}`
     const i = formulaFonts.findIndex(e => e.key === font)

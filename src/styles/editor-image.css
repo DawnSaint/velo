@@ -10,7 +10,6 @@
   /* !important 兜底,这里再收窄选择器做双保险)。 */
   .velo-image-inline img {
     max-width: 100%;
-    max-height: 400px;
     height: auto;
     display: block;
     margin: 0 auto;
@@ -57,7 +56,6 @@
     display: inline-block;
     vertical-align: middle;
     max-width: 100%;
-    max-height: 400px;
     height: auto;
     border-radius: 4px;
   }
@@ -228,7 +226,6 @@
 
 img.velo-image-source-preview {
   max-width: 100%;
-  max-height: 400px;
   height: auto;
   border-radius: 4px;
   user-select: none;

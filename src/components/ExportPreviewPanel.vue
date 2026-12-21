@@ -15,8 +15,8 @@ import {
   EXPORT_TYPES,
   loadExportHtml,
   useExportStore,
+  type ExportColorScheme,
   type ExportType,
-  type ImageColorScheme,
   type ImageExportFormat,
 } from '@/stores/export'
 import { useNotifyStore } from '@/stores/notify'
@@ -54,6 +54,8 @@ const buildMs = ref(0)
 const layoutMs = ref(0)
 const renderMs = ref(0)
 let pdfBuildSeq = 0
+let lastPdfBuildKey = ''
+let pdfLayoutDirty = false
 /** 构建 / 重排 / 绘制耗时仅 dev 环境展示 */
 const isDev = import.meta.env.DEV
 
@@ -64,6 +66,8 @@ const webPreviewLoading = ref(false)
 const webPreviewReady = ref(false)
 const webIframeRef = ref<HTMLIFrameElement | null>(null)
 let webPreviewSeq = 0
+let lastWebContentKey = ''
+let webStyleRaf = 0
 
 const canvasRef = ref<HTMLElement | null>(null)
 const errorText = ref('')
@@ -77,6 +81,7 @@ function defaultEditorFontSizePx(): number {
 }
 
 // ---- 各格式独立参数 ----
+const pdfColorScheme = ref<ExportColorScheme>('auto')
 const pdfOpts = reactive<PdfLayoutOptions>({
   margins: { horizontal: 16, vertical: 18 },
   paperSize: 'a4',
@@ -85,7 +90,7 @@ const pdfOpts = reactive<PdfLayoutOptions>({
   showHeader: false,
   showFooter: true,
   headerText: '',
-  dark: false,
+  dark: editorStore.darkMode,
   primaryColor: editorStore.primaryColor,
 })
 
@@ -94,9 +99,14 @@ const docxOpts = reactive({
   lineHeight: 1.75,
 })
 
-const htmlOpts = reactive({
+const htmlOpts = reactive<{
+  fontSize: number
+  lineHeight: number
+  colorScheme: ExportColorScheme
+}>({
   fontSize: defaultEditorFontSizePx(),
   lineHeight: 1.75,
+  colorScheme: 'auto',
 })
 
 const imageOpts = reactive<{
@@ -106,7 +116,7 @@ const imageOpts = reactive<{
   paddingY: number
   fontSize: number
   lineHeight: number
-  colorScheme: ImageColorScheme
+  colorScheme: ExportColorScheme
 }>({
   format: 'png',
   width: 880,
@@ -125,15 +135,17 @@ const IMAGE_PADDING_MIN = 16
 const IMAGE_PADDING_MAX = 96
 const DEFAULT_IMAGE_PADDING = 40
 
+function resolveColorSchemeDark(scheme: ExportColorScheme): boolean {
+  return scheme === 'auto' ? editorStore.darkMode : scheme === 'dark'
+}
+
+const resolvedPdfDark = computed(() => resolveColorSchemeDark(pdfColorScheme.value))
+
 const webPreviewWidth = computed(() => (activeType.value === 'image' ? imageOpts.width : DEFAULT_WEB_PREVIEW_WIDTH))
 const webPreviewDark = computed(() => {
   if (activeType.value === 'docx') return false
-  if (activeType.value === 'image') {
-    return imageOpts.colorScheme === 'auto'
-      ? editorStore.darkMode
-      : imageOpts.colorScheme === 'dark'
-  }
-  return editorStore.darkMode
+  if (activeType.value === 'image') return resolveColorSchemeDark(imageOpts.colorScheme)
+  return resolveColorSchemeDark(htmlOpts.colorScheme)
 })
 
 /** 纸张下拉选项直接来自 PDF_PAPER_SIZES —— 新增纸张不必改这里。 */
@@ -155,14 +167,22 @@ const imageFormatModel = computed({
   set: (v: string) => { imageOpts.format = v as ImageExportFormat },
 })
 
-const imageColorSchemeOptions = computed<{ value: ImageColorScheme; label: string }[]>(() => [
+const colorSchemeOptions = computed<{ value: ExportColorScheme; label: string }[]>(() => [
   { value: 'auto', label: t('export.preview.colorSchemeAuto') },
   { value: 'light', label: t('export.preview.colorSchemeLight') },
   { value: 'dark', label: t('export.preview.colorSchemeDark') },
 ])
+const pdfColorSchemeModel = computed({
+  get: () => pdfColorScheme.value,
+  set: (v: string) => { pdfColorScheme.value = v as ExportColorScheme },
+})
+const htmlColorSchemeModel = computed({
+  get: () => htmlOpts.colorScheme,
+  set: (v: string) => { htmlOpts.colorScheme = v as ExportColorScheme },
+})
 const imageColorSchemeModel = computed({
   get: () => imageOpts.colorScheme,
-  set: (v: string) => { imageOpts.colorScheme = v as ImageColorScheme },
+  set: (v: string) => { imageOpts.colorScheme = v as ExportColorScheme },
 })
 
 /** 预览视图缩放范围与步进（与页面字号 / 纸张大小正交，仅缩放画布视图）。 */
@@ -192,22 +212,23 @@ const hasPreviewContent = computed(() => (
 
 const pdfPaperSpec = computed(() => PDF_PAPER_SIZES[pdfOpts.paperSize ?? 'a4'])
 
-const stageSizerStyle = computed(() => {
-  if (isPdf.value) {
-    if (showPdfSkeleton.value) {
-      return {
-        width: `${pdfPaperSpec.value.width * zoom.value}px`,
-        height: `${pdfPaperSpec.value.height * zoom.value}px`,
-      }
-    }
-    const d = doc.value
-    if (!d || d.pages.length === 0) return {}
-    const n = d.pages.length
+const pdfStageSizerStyle = computed(() => {
+  if (showPdfSkeleton.value) {
     return {
-      width: `${d.pageWidth * zoom.value}px`,
-      height: `${(n * d.pageHeight + Math.max(0, n - 1) * PAGE_GAP) * zoom.value}px`,
+      width: `${pdfPaperSpec.value.width * zoom.value}px`,
+      height: `${pdfPaperSpec.value.height * zoom.value}px`,
     }
   }
+  const d = doc.value
+  if (!d || d.pages.length === 0) return {}
+  const n = d.pages.length
+  return {
+    width: `${d.pageWidth * zoom.value}px`,
+    height: `${(n * d.pageHeight + Math.max(0, n - 1) * PAGE_GAP) * zoom.value}px`,
+  }
+})
+
+const webStageSizerStyle = computed(() => {
   const h = showWebSkeleton.value ? WEB_SKELETON_HEIGHT : webPreviewHeight.value
   return {
     width: `${webPreviewWidth.value * zoom.value}px`,
@@ -507,9 +528,35 @@ async function drawPdf() {
   renderedScale.value = targetScale
 }
 
+function currentPdfBuildKey(): string {
+  return [
+    documentStore.content,
+    documentStore.currentFilePath ?? '',
+    editorStore.codeLightTheme,
+    editorStore.codeDarkTheme,
+    editorStore.fontFamily,
+    editorStore.fontMono,
+    pdfOpts.dark ? '1' : '0',
+  ].join('\u0000')
+}
+
+function currentWebContentKey(): string {
+  return [
+    documentStore.content,
+    documentStore.fileName,
+    documentStore.currentFilePath ?? '',
+    editorStore.codeLightTheme,
+    editorStore.codeDarkTheme,
+    editorStore.fontFamily,
+    editorStore.fontMono,
+    currentLocale.value,
+  ].join('\u0000')
+}
+
 async function rebuildPdf() {
   if (!open.value || !isPdf.value) return
   const seq = ++pdfBuildSeq
+  const key = currentPdfBuildKey()
   pdfLoading.value = true
   errorText.value = ''
   try {
@@ -517,6 +564,8 @@ async function rebuildPdf() {
     if (seq !== pdfBuildSeq || !open.value || !isPdf.value) return
     const b = await mod.buildPdf(pdfSource(), pdfOpts)
     if (seq !== pdfBuildSeq || !open.value || !isPdf.value) return
+    lastPdfBuildKey = key
+    pdfLayoutDirty = false
     build.value = b
     doc.value = b.doc
     buildMs.value = b.buildMs
@@ -536,17 +585,86 @@ async function ensurePdfEngine() {
   return engine.value
 }
 
-// ---- 非 PDF 实时 HTML 预览 ----
+// ---- 非 PDF 实时 HTML 预览（iframe 保活 + 原地更新 CSS 变量 / class） ----
+function measureWebIframeHeight() {
+  if (isPdf.value) return
+  const iframe = webIframeRef.value
+  const idoc = iframe?.contentDocument
+  if (!iframe || !idoc || !idoc.body) return
+  // 先把 iframe 瞬时压到 1px 再测量，避免旧的更大视口高度把 documentElement.scrollHeight 撑住导致变宽后底部留白。
+  iframe.style.height = '1px'
+  const h = Math.max(idoc.body.scrollHeight, idoc.documentElement.scrollHeight)
+  iframe.style.height = ''
+  if (h > 0) webPreviewHeight.value = h
+}
+
+function applyWebPreviewStyles() {
+  const iframe = webIframeRef.value
+  const idoc = iframe?.contentDocument
+  if (!iframe || !idoc || !idoc.body) return
+  const type = activeType.value
+  if (type === 'pdf') return
+
+  const rootStyle = idoc.documentElement.style
+  const fontSize = type === 'docx'
+    ? `${docxOpts.fontSize}px`
+    : type === 'html'
+      ? `${htmlOpts.fontSize}px`
+      : `${imageOpts.fontSize}px`
+  const lineHeight = type === 'docx'
+    ? docxOpts.lineHeight
+    : type === 'html'
+      ? htmlOpts.lineHeight
+      : imageOpts.lineHeight
+
+  rootStyle.setProperty('--md-primary-color', editorStore.primaryColor)
+  if (editorStore.themeColorAffectsDoc) {
+    rootStyle.setProperty('--md-doc-primary-color', editorStore.primaryColor)
+  } else {
+    rootStyle.removeProperty('--md-doc-primary-color')
+  }
+  rootStyle.setProperty('--md-font-size', fontSize)
+  rootStyle.setProperty('--md-line-height', String(lineHeight))
+
+  if (type === 'image') {
+    rootStyle.setProperty('--md-max-width', `${imageOpts.width}px`)
+    rootStyle.setProperty('--md-padding-x', `${imageOpts.paddingX}px`)
+    rootStyle.setProperty('--md-padding-y', `${imageOpts.paddingY}px`)
+  } else {
+    rootStyle.removeProperty('--md-max-width')
+    rootStyle.removeProperty('--md-padding-x')
+    rootStyle.removeProperty('--md-padding-y')
+  }
+
+  const isDark = webPreviewDark.value
+  idoc.documentElement.classList.toggle('dark', isDark)
+  idoc.body.classList.toggle('dark', isDark)
+  idoc.body.classList.toggle('velo-wrap-code', type === 'image')
+
+  measureWebIframeHeight()
+}
+
+/** 合并同帧多次样式变更并在 Vue 更新完外层容器宽度后原地刷新 iframe 样式与高度。 */
+function scheduleWebStyleSync() {
+  if (webStyleRaf) cancelAnimationFrame(webStyleRaf)
+  webStyleRaf = requestAnimationFrame(() => {
+    webStyleRaf = 0
+    if (!open.value || isPdf.value || !webPreviewReady.value) return
+    void nextTick(() => applyWebPreviewStyles())
+  })
+}
+
 async function rebuildWebPreview() {
   if (!open.value || isPdf.value) return
   const seq = ++webPreviewSeq
-  const type = activeType.value
+  const key = currentWebContentKey()
   webPreviewLoading.value = true
   errorText.value = ''
   try {
     const { buildExportHtml } = await loadExportHtml()
-    if (seq !== webPreviewSeq || !open.value || activeType.value !== type) return
+    if (seq !== webPreviewSeq || !open.value || isPdf.value) return
 
+    const type = activeType.value
     const fontSize = type === 'docx'
       ? `${docxOpts.fontSize}px`
       : type === 'html'
@@ -558,22 +676,12 @@ async function rebuildWebPreview() {
         ? htmlOpts.lineHeight
         : imageOpts.lineHeight
 
-    // Word 导出固定 light；图片按所选配色方案；HTML 预览跟随当前应用明暗
-    let forceColorScheme: 'light' | 'dark'
-    if (type === 'docx') {
-      forceColorScheme = 'light'
-    } else if (type === 'image') {
-      forceColorScheme = imageOpts.colorScheme === 'auto'
-        ? (editorStore.darkMode ? 'dark' : 'light')
-        : imageOpts.colorScheme
-    } else {
-      forceColorScheme = editorStore.darkMode ? 'dark' : 'light'
-    }
-
+    // 预览 iframe 统一以 forceColorScheme:'light' 中和 OS 媒体查询，
+    // 亮暗与排版参数全部通过 html/body class + CSS 变量原地切换，避免 Word/HTML/图片互切时重建 DOM。
     const { html } = await buildExportHtml({
       content: documentStore.content,
       fileName: documentStore.fileName,
-      darkMode: forceColorScheme === 'dark',
+      darkMode: false,
       primaryColor: editorStore.primaryColor,
       applyThemeColorToContent: editorStore.themeColorAffectsDoc,
       fontFamily: editorStore.fontFamily,
@@ -590,9 +698,10 @@ async function rebuildWebPreview() {
       darkTheme: editorStore.codeDarkTheme,
       // 预览在同源 WebView 内走 asset:// 即可，避免大图/多图预览期重复 base64 编码开销
       inlineAssets: false,
-      forceColorScheme,
+      forceColorScheme: 'light',
     })
-    if (seq !== webPreviewSeq || !open.value || activeType.value !== type) return
+    if (seq !== webPreviewSeq || !open.value) return
+    lastWebContentKey = key
     webPreviewHtml.value = html
   } catch (e) {
     if (seq !== webPreviewSeq) return
@@ -622,38 +731,40 @@ function onWebIframeLoad() {
   }, { passive: false })
   idoc.addEventListener('keydown', onKeydown, true)
 
-  const update = () => {
-    // 先把 iframe 瞬时压到 1px 再测量，避免旧的更大视口高度把 documentElement.scrollHeight 撑住导致变宽后底部留白。
-    iframe.style.height = '1px'
-    const h = Math.max(idoc.body.scrollHeight, idoc.documentElement.scrollHeight)
-    iframe.style.height = ''
-    if (h > 0) webPreviewHeight.value = h
-  }
-  update()
+  applyWebPreviewStyles()
   webPreviewReady.value = true
-  void idoc.fonts?.ready.then(update).catch(() => {})
+  void idoc.fonts?.ready.then(measureWebIframeHeight).catch(() => {})
   for (const img of Array.from(idoc.images)) {
     if (!img.complete) {
-      img.addEventListener('load', update, { once: true })
-      img.addEventListener('error', update, { once: true })
+      img.addEventListener('load', measureWebIframeHeight, { once: true })
+      img.addEventListener('error', measureWebIframeHeight, { once: true })
     }
   }
-}
-
-let webRebuildTimer: ReturnType<typeof setTimeout> | null = null
-function scheduleWebRebuild(delay = 60) {
-  if (webRebuildTimer) clearTimeout(webRebuildTimer)
-  webRebuildTimer = setTimeout(() => {
-    webRebuildTimer = null
-    void rebuildWebPreview()
-  }, delay)
 }
 
 async function refreshActivePreview() {
   if (!open.value) return
   if (isPdf.value) {
+    if (doc.value && build.value && lastPdfBuildKey === currentPdfBuildKey()) {
+      if (pdfLayoutDirty) {
+        pdfLayoutDirty = false
+        layoutMs.value = performance.now()
+        doc.value = build.value.relayout({ ...pdfOpts, margins: { ...pdfOpts.margins } })
+        layoutMs.value = performance.now() - layoutMs.value
+        await drawPdf()
+        return
+      }
+      await nextTick()
+      if (Math.abs(zoom.value - renderedScale.value) > 0.0005) scheduleDraw()
+      return
+    }
     await rebuildPdf()
   } else {
+    if (webPreviewHtml.value && webPreviewReady.value && lastWebContentKey === currentWebContentKey()) {
+      await nextTick()
+      applyWebPreviewStyles()
+      return
+    }
     await rebuildWebPreview()
   }
 }
@@ -666,29 +777,58 @@ watch(() => documentStore.content, () => {
   contentTimer = setTimeout(() => { void refreshActivePreview() }, 180)
 })
 
-watch(pdfOpts, () => {
-  const b = build.value
-  if (!b || !open.value || !isPdf.value) return
-  layoutMs.value = performance.now()
-  doc.value = b.relayout({ ...pdfOpts, margins: { ...pdfOpts.margins } })
-  layoutMs.value = performance.now() - layoutMs.value
-  scheduleDraw()
-}, { deep: true })
+watch(resolvedPdfDark, (isDark) => {
+  if (pdfOpts.dark === isDark) return
+  pdfOpts.dark = isDark
+  if (open.value && isPdf.value) void rebuildPdf()
+}, { immediate: true })
+
+watch(
+  () => [
+    pdfOpts.margins.horizontal,
+    pdfOpts.margins.vertical,
+    pdfOpts.paperSize,
+    pdfOpts.fontSize,
+    pdfOpts.lineHeight,
+    pdfOpts.showHeader,
+    pdfOpts.showFooter,
+    pdfOpts.headerText,
+    pdfOpts.primaryColor,
+  ],
+  () => {
+    const b = build.value
+    if (!b || !open.value) return
+    if (!isPdf.value) {
+      pdfLayoutDirty = true
+      return
+    }
+    pdfLayoutDirty = false
+    layoutMs.value = performance.now()
+    doc.value = b.relayout({ ...pdfOpts, margins: { ...pdfOpts.margins } })
+    layoutMs.value = performance.now() - layoutMs.value
+    scheduleDraw()
+  },
+)
 
 watch([docxOpts, htmlOpts, imageOpts], () => {
-  if (!open.value || isPdf.value) return
-  scheduleWebRebuild()
+  if (!open.value || isPdf.value || !webPreviewReady.value) return
+  scheduleWebStyleSync()
 }, { deep: true })
 
-watch(() => editorStore.primaryColor, () => {
+watch(() => [editorStore.primaryColor, editorStore.themeColorAffectsDoc], () => {
   if (!open.value) return
   pdfOpts.primaryColor = editorStore.primaryColor
-  if (!isPdf.value) scheduleWebRebuild()
+  if (!isPdf.value && webPreviewReady.value) scheduleWebStyleSync()
 })
 
-watch(() => [editorStore.fontFamily, editorStore.fontMono, editorStore.darkMode, editorStore.themeColorAffectsDoc], () => {
+watch(() => [editorStore.fontFamily, editorStore.fontMono, editorStore.codeLightTheme, editorStore.codeDarkTheme], () => {
   if (!open.value) return
   void refreshActivePreview()
+})
+
+watch(() => editorStore.darkMode, () => {
+  if (!open.value || isPdf.value || !webPreviewReady.value) return
+  scheduleWebStyleSync()
 })
 
 watch(activeType, async () => {
@@ -698,10 +838,6 @@ watch(activeType, async () => {
   if (canvasRef.value) {
     canvasRef.value.scrollTop = 0
     canvasRef.value.scrollLeft = 0
-  }
-  if (!isPdf.value) {
-    webPreviewHtml.value = ''
-    webPreviewReady.value = false
   }
   applyFitZoom()
   await refreshActivePreview()
@@ -722,11 +858,13 @@ watch(open, async (v) => {
   if (!v) {
     pdfBuildSeq++
     webPreviewSeq++
+    lastPdfBuildKey = ''
+    lastWebContentKey = ''
     pdfLoading.value = false
     webPreviewLoading.value = false
     if (contentTimer) { clearTimeout(contentTimer); contentTimer = null }
     if (zoomRedrawTimer) { clearTimeout(zoomRedrawTimer); zoomRedrawTimer = null }
-    if (webRebuildTimer) { clearTimeout(webRebuildTimer); webRebuildTimer = null }
+    if (webStyleRaf) { cancelAnimationFrame(webStyleRaf); webStyleRaf = 0 }
     return
   }
   userZoomed.value = false
@@ -734,6 +872,8 @@ watch(open, async (v) => {
   renderedScale.value = DEFAULT_ZOOM
   doc.value = null
   build.value = null
+  lastPdfBuildKey = ''
+  lastWebContentKey = ''
   webPreviewHtml.value = ''
   webPreviewReady.value = false
   await nextTick()
@@ -779,12 +919,13 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', onWindowResize)
   if (contentTimer) clearTimeout(contentTimer)
   if (zoomRedrawTimer) clearTimeout(zoomRedrawTimer)
-  if (webRebuildTimer) clearTimeout(webRebuildTimer)
+  if (webStyleRaf) cancelAnimationFrame(webStyleRaf)
   if (raf) cancelAnimationFrame(raf)
 })
 
 function resetCurrentOpts() {
   if (activeType.value === 'pdf') {
+    pdfColorScheme.value = 'auto'
     pdfOpts.margins = { horizontal: 16, vertical: 18 }
     pdfOpts.paperSize = 'a4'
     pdfOpts.fontSize = 12
@@ -796,6 +937,7 @@ function resetCurrentOpts() {
   } else if (activeType.value === 'html') {
     htmlOpts.fontSize = defaultEditorFontSizePx()
     htmlOpts.lineHeight = 1.75
+    htmlOpts.colorScheme = 'auto'
   } else if (activeType.value === 'image') {
     imageOpts.format = 'png'
     imageOpts.width = 880
@@ -817,7 +959,11 @@ async function doExport() {
   const overrides = type === 'docx'
     ? { fontSize: `${docxOpts.fontSize}px`, lineHeight: docxOpts.lineHeight }
     : type === 'html'
-      ? { fontSize: `${htmlOpts.fontSize}px`, lineHeight: htmlOpts.lineHeight }
+      ? {
+          fontSize: `${htmlOpts.fontSize}px`,
+          lineHeight: htmlOpts.lineHeight,
+          htmlColorScheme: htmlOpts.colorScheme,
+        }
       : {
           fontSize: `${imageOpts.fontSize}px`,
           lineHeight: imageOpts.lineHeight,
@@ -1004,13 +1150,25 @@ async function doExportPdf() {
 
               <!-- ========== PDF 专属参数 ========== -->
               <template v-if="activeType === 'pdf'">
-                <div class="mb-6">
+                <div class="mb-4">
                   <div class="mb-1.5 text-[11px] text-[var(--chrome-text-secondary)]">{{ t('export.pdfPreview.paperSize') }}</div>
                   <VeloSelect
                     v-model="paperSize"
                     :options="paperOptions"
                     width-class="w-full"
                     :aria-label="t('export.pdfPreview.paperSize')"
+                    :panel-z-index="1500"
+                  />
+                </div>
+
+                <!-- PDF 配色主题（跟随应用 / 浅色 / 深色） -->
+                <div class="mb-5">
+                  <div class="mb-1.5 text-[11px] text-[var(--chrome-text-secondary)]">{{ t('export.preview.colorScheme') }}</div>
+                  <VeloSelect
+                    v-model="pdfColorSchemeModel"
+                    :options="colorSchemeOptions"
+                    width-class="w-full"
+                    :aria-label="t('export.preview.colorScheme')"
                     :panel-z-index="1500"
                   />
                 </div>
@@ -1154,12 +1312,24 @@ async function doExportPdf() {
                   />
                 </div>
 
+                <!-- HTML 配色主题（跟随应用 / 浅色 / 深色） -->
+                <div v-if="activeType === 'html'" class="mb-5">
+                  <div class="mb-1.5 text-[11px] text-[var(--chrome-text-secondary)]">{{ t('export.preview.colorScheme') }}</div>
+                  <VeloSelect
+                    v-model="htmlColorSchemeModel"
+                    :options="colorSchemeOptions"
+                    width-class="w-full"
+                    :aria-label="t('export.preview.colorScheme')"
+                    :panel-z-index="1500"
+                  />
+                </div>
+
                 <!-- 图片配色主题（跟随应用 / 浅色 / 深色） -->
                 <div v-if="activeType === 'image'" class="mb-5">
                   <div class="mb-1.5 text-[11px] text-[var(--chrome-text-secondary)]">{{ t('export.preview.colorScheme') }}</div>
                   <VeloSelect
                     v-model="imageColorSchemeModel"
-                    :options="imageColorSchemeOptions"
+                    :options="colorSchemeOptions"
                     width-class="w-full"
                     :aria-label="t('export.preview.colorScheme')"
                     :panel-z-index="1500"
@@ -1328,41 +1498,42 @@ async function doExportPdf() {
 
             <!-- 预览画布 -->
             <main ref="canvasRef" v-velo-scroll class="relative min-w-0 flex-1 overflow-auto bg-[var(--surface-2)] p-6">
-              <!-- PDF 分页画布 -->
-              <div v-if="isPdf" class="mx-auto" :style="stageSizerStyle">
+              <!-- PDF 分页画布（v-show 保活，切回 PDF 免重绘） -->
+              <div v-show="isPdf" class="mx-auto" :style="pdfStageSizerStyle">
                 <div
                   v-if="showPdfSkeleton"
                   role="status"
                   :aria-label="t('export.preview.rendering')"
-                  class="velo-export-web-sheet flex flex-col justify-between bg-white px-12 py-14"
+                  class="velo-export-web-sheet flex flex-col justify-between px-12 py-14"
+                  :class="pdfOpts.dark ? 'bg-neutral-900' : 'bg-white'"
                   :style="pdfSkeletonStyle"
                 >
                   <div class="animate-pulse space-y-6" aria-hidden="true">
                     <div class="space-y-3">
-                      <div class="h-7 w-3/5 rounded-md bg-neutral-200/85" />
-                      <div class="h-3.5 w-2/5 rounded bg-neutral-200/60" />
+                      <div class="h-7 w-3/5 rounded-md" :class="pdfOpts.dark ? 'bg-neutral-800' : 'bg-neutral-200/85'" />
+                      <div class="h-3.5 w-2/5 rounded" :class="pdfOpts.dark ? 'bg-neutral-800/70' : 'bg-neutral-200/60'" />
                     </div>
                     <div class="space-y-2.5 pt-2">
-                      <div class="h-3.5 w-full rounded bg-neutral-200/75" />
-                      <div class="h-3.5 w-11/12 rounded bg-neutral-200/75" />
-                      <div class="h-3.5 w-full rounded bg-neutral-200/75" />
-                      <div class="h-3.5 w-4/5 rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-full rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-11/12 rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-full rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-4/5 rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
                     </div>
-                    <div class="h-5 w-1/3 rounded bg-neutral-200/85 pt-2" />
+                    <div class="h-5 w-1/3 rounded pt-2" :class="pdfOpts.dark ? 'bg-neutral-800' : 'bg-neutral-200/85'" />
                     <div class="space-y-2.5">
-                      <div class="h-3.5 w-full rounded bg-neutral-200/75" />
-                      <div class="h-3.5 w-10/12 rounded bg-neutral-200/75" />
-                      <div class="h-3.5 w-9/12 rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-full rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-10/12 rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-9/12 rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
                     </div>
-                    <div class="h-36 w-full rounded-lg bg-neutral-100" />
+                    <div class="h-36 w-full rounded-lg" :class="pdfOpts.dark ? 'bg-neutral-800/50' : 'bg-neutral-100'" />
                     <div class="space-y-2.5">
-                      <div class="h-3.5 w-full rounded bg-neutral-200/75" />
-                      <div class="h-3.5 w-11/12 rounded bg-neutral-200/75" />
-                      <div class="h-3.5 w-3/4 rounded bg-neutral-200/75" />
+                      <div class="h-3.5 w-full rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-11/12 rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
+                      <div class="h-3.5 w-3/4 rounded" :class="pdfOpts.dark ? 'bg-neutral-800/80' : 'bg-neutral-200/75'" />
                     </div>
                   </div>
                   <div v-if="pdfOpts.showFooter" class="flex justify-center pt-6" aria-hidden="true">
-                    <div class="h-3 w-8 animate-pulse rounded bg-neutral-200/70" />
+                    <div class="h-3 w-8 animate-pulse rounded" :class="pdfOpts.dark ? 'bg-neutral-800' : 'bg-neutral-200/70'" />
                   </div>
                 </div>
                 <div
@@ -1373,8 +1544,8 @@ async function doExportPdf() {
                 />
               </div>
 
-              <!-- Word / HTML / 图片 连续流式画布 -->
-              <div v-else class="relative mx-auto" :style="stageSizerStyle">
+              <!-- Word / HTML / 图片 连续流式画布（v-show 保活同一 iframe，切格式与调参原地更新 CSS 变量） -->
+              <div v-show="!isPdf" class="relative mx-auto" :style="webStageSizerStyle">
                 <div
                   v-if="showWebSkeleton"
                   role="status"

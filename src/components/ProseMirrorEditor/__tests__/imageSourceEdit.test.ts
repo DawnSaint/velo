@@ -628,18 +628,18 @@ describe('imageNodeView intrinsic size locking', () => {
     Object.defineProperty(img, 'naturalHeight', { value: height, configurable: true })
   }
 
-  it('naturalHeight 超过 400px 时按 max-height 等比预钳制 width/height,避免被横向拉宽', () => {
+  it('未设置 max-height 时保持原始固有宽高(由 CSS max-width:100% + height:auto 等比适配)', () => {
     const view = makeView(imageNode({ src: 'wide.png' }))
     const img = view.dom.querySelector('img.image-inline') as HTMLImageElement
     mockNaturalSize(img, 1200, 800)
     img.dispatchEvent(new Event('load'))
 
-    expect(img.getAttribute('width')).toBe('600')
-    expect(img.getAttribute('height')).toBe('400')
+    expect(img.getAttribute('width')).toBe('1200')
+    expect(img.getAttribute('height')).toBe('800')
     view.destroy()
   })
 
-  it('naturalHeight 不超过 400px 时保持原始固有宽高', () => {
+  it('小图保持原始固有宽高', () => {
     const view = makeView(imageNode({ src: 'small.png' }))
     const img = view.dom.querySelector('img.image-inline') as HTMLImageElement
     mockNaturalSize(img, 300, 200)

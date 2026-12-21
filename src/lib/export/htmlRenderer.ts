@@ -35,20 +35,12 @@
 //    HTML 在 Tauri webview 内打开能正常显示;若用户拿导出 HTML 到外部浏览器
 //    看,asset:// 不会解析(已知限制,见 DECISIONS ADR-20251231-...)
 
-import { unified } from 'unified'
-import remarkParse from 'remark-parse'
-import remarkGfm from 'remark-gfm'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import type { Root, RootContent, PhrasingContent, Table } from 'mdast'
 
-import { remarkPreserveEmptyLine } from '@/lib/markdown/plugins/preserveEmptyLine'
-import { remarkAlert } from '@/lib/markdown/plugins/remarkAlert'
-import { remarkEncodeLinkUrls } from '@/lib/markdown/plugins/remarkEncodeLinkUrls'
-import { remarkHighlight } from '@/lib/markdown/plugins/remarkHighlight'
-import { remarkStrictMath } from '@/lib/markdown/plugins/strictMath'
-import { remarkEmoji } from '@/lib/markdown/plugins/remarkEmoji'
-import { remarkMergeHtmlBlocks } from '@/lib/markdown/plugins/remarkMergeHtmlBlocks'
-import remarkFrontmatter from 'remark-frontmatter'
+import { createParseProcessor } from '@/lib/markdown/parseProcessor'
+import { parseHtmlImageSource } from '@/lib/markdown/imageSource'
+import { footnoteSlug, isEmptyBrPlaceholder, isTocParagraph, slugifyHeading } from '@/lib/markdown/mdastUtils'
 import {
   ensureLanguage,
   DEFAULT_LIGHT_THEME,
@@ -169,26 +161,9 @@ export async function buildExportHtml(opts: ExportOptions): Promise<ExportResult
   const warnings: string[] = []
   const { content, fileName, darkMode, primaryColor, applyThemeColorToContent, fontFamily, fontMono, fontSize, currentFilePath, lightTheme, darkTheme } = opts
 
-  // 1) markdown → mdast(复用 editor/markdownIO.ts 的同一份 pipeline)
-  const processor = unified()
-    .use(remarkParse)
-    .use(remarkPreserveEmptyLine)
-    .use(remarkEncodeLinkUrls)
-    .use(remarkGfm)
-    // 自写严格 math 扩展,取代 remark-math + remarkMathFenceGuard,与编辑器解析链一致。
-    .use(remarkStrictMath)
-    .use(remarkAlert)
-    .use(remarkHighlight)
-.use(remarkEmoji)
-    // 启用 yaml(---) 与 toml(+++) 两种 frontmatter;默认仅 yaml,不传参会丢 toml 节点。
-    .use(remarkFrontmatter, ['yaml', 'toml'])
-    .use(remarkMergeHtmlBlocks)
-  // 必须走 runSync —— remarkAlert / remarkHighlight / remarkEncodeLinkUrls 是
-  // transformer(返回 `tree => {...}`),在 run 阶段才执行,parse 只跑 parser。
-  // 只 parse 不 run 会导致 alert 节点不被改写(仍是 blockquote)、`==高亮==`
-  // 不生效等。对齐 editor/markdownIO.ts:fromMarkdown 的 processor.runSync(parse)。
-  // (preserveEmptyLine 是 parser 拦截,parse 期已生效;它注入的 <br /> 空段占位
-  // 由下方 walker 的 isEmptyBrPlaceholder 兜成 '',导出 HTML 不保留空行占位。)
+  // 1) markdown → mdast(复用主编辑器的 createParseProcessor 唯一解析链)
+  const processor = createParseProcessor()
+  // 必须走 runSync —— transformer 插件在 run 阶段才执行,parse 只跑 parser。
   const tree = processor.runSync(processor.parse(content) as Root) as Root
 
   // 2) 预装 doc 用到的 lang(getTokensSync miss 会触发 ensureLanguage,
@@ -213,8 +188,10 @@ export async function buildExportHtml(opts: ExportOptions): Promise<ExportResult
   })
 
   // 4) 组装完整 HTML 文档
+  const isDarkBody = opts.forceColorScheme ? opts.forceColorScheme === 'dark' : darkMode
   const bodyClasses = ['velo-editor']
-  if (darkMode) bodyClasses.push('dark')
+  if (isDarkBody) bodyClasses.push('dark')
+  if (opts.wrapCodeBlocks) bodyClasses.push('velo-wrap-code')
 
   // editor stylesheet 通过 ?inline 拿到编译后 CSS 字符串(同 _editor-base.scss 等所有 partials)
   // 走 Vite ?inline 静态 import 编译时 inline 进 bundle,运行时是字符串变量
@@ -267,9 +244,21 @@ ${opts.wrapCodeBlocks
   : ''}
 /* Adaptive dark mode for exported HTML via prefers-color-scheme */
 @media (prefers-color-scheme: dark) {
+  :root {
+    --surface-1: #151820;
+    --surface-2: #181b22;
+    --surface-border: rgba(255, 255, 255, 0.07);
+    --surface-hover: rgba(255, 255, 255, 0.05);
+    --editor-text-muted: #aaa;
+    --chrome-text-secondary: #8b93a1;
+  }
   .velo-editor {
-    background: #1a1a1a;
-    color: #e5e5e5;
+    background: var(--surface-2);
+    color: #d4d4d4;
+    --velo-table-border: var(--surface-border);
+    --velo-table-header-bg: var(--surface-1);
+    --velo-table-header-text: var(--chrome-text-secondary);
+    --velo-table-row-hover: var(--surface-hover);
   }
   .velo-editor pre,
   .velo-editor pre span {
@@ -277,26 +266,53 @@ ${opts.wrapCodeBlocks
     border-color: var(--shiki-dark-border, #30363d);
     color: var(--shiki-dark, #c9d1d9);
   }
-  .velo-editor blockquote { color: #aaa; }
-  .velo-editor h1, .velo-editor h2, .velo-editor h3, .velo-editor h4 {
-    color: var(--md-doc-primary-color, #6aa3e0);
+  .velo-editor blockquote { color: var(--editor-text-muted); }
+  .velo-editor h1, .velo-editor h2, .velo-editor h3, .velo-editor h4, .velo-editor h5, .velo-editor h6 {
+    color: color-mix(in srgb, var(--md-doc-primary-color, #e0e0e0) 70%, white);
   }
-  .velo-editor th, .velo-editor td { border-color: #30363d; }
-  .velo-editor hr { border-top-color: #30363d; }
+  .velo-editor h2 {
+    border-bottom-color: color-mix(in srgb, var(--md-doc-primary-color, #555) 40%, transparent);
+  }
+  .velo-editor a { color: #7aa6d8; }
+  .velo-editor a:hover { color: #93b9e0; }
+  .velo-editor th {
+    background: var(--surface-1);
+    color: var(--chrome-text-secondary);
+  }
+  .velo-editor th, .velo-editor td { border-color: var(--surface-border); }
+  .velo-editor hr { border-top-color: var(--surface-border); }
   .velo-editor kbd {
     color: #c9d1d9;
-    background: #161b22;
-    border-color: #30363d;
+    background: var(--surface-1);
+    border-color: var(--surface-border);
   }
-  .velo-editor mark { background: #664d03; }
+  .velo-editor mark {
+    background: #5d4d00;
+    color: #f0d96f;
+  }
+  .velo-editor details {
+    background: var(--surface-1);
+    border-color: var(--surface-border);
+  }
+  .velo-editor .velo-toc { background: var(--surface-1); }
+  .velo-editor .velo-toc-link { color: var(--editor-text-muted); }
+  .velo-editor .velo-alert { background: rgba(255, 255, 255, 0.04); }
 }
 @media print {
-  .velo-editor { background: white; color: #1a1a1a; }
+  .velo-editor {
+    background: white;
+    color: #333;
+    --velo-table-border: #eceef1;
+    --velo-table-header-bg: #f7f8fa;
+    --velo-table-header-text: #646a73;
+  }
   .velo-editor pre, .velo-editor pre span {
-    background-color: var(--shiki-light-bg, #f6f8fa) !important;
+    background-color: var(--shiki-light-bg, #f7f8fa) !important;
     border-color: var(--shiki-light-border, #e1e4e8) !important;
     color: var(--shiki-light, #24292e) !important;
   }
+  .velo-editor th { background: #f7f8fa; color: #646a73; }
+  .velo-editor details { background: #f7f8fa; border-color: #e1e4e8; }
   .velo-editor a { color: #576b95; }
 }
 </style>
@@ -354,14 +370,25 @@ async function mdastNodeToHtml(node: RootContent | any, ctx: WalkContext): Promi
       // 区别:编辑器走 span + JS click 滚动;导出 HTML 是静态,改用
       // <a href="#slug"> 让浏览器原生锚点跳转生效(对应 heading id)。
       if (isTocParagraph(node)) return renderTocHtml(ctx.tocTree)
-      const children = await mdastInlineToHtml(node.children as PhrasingContent[], ctx)
       // preserveEmptyLine 注入的 <br /> 占位代表"1 个空段" —— 不渲染空 <p>
-      if (isEmptyBrPlaceholder(node) || !children.trim()) return ''
+      if (isEmptyBrPlaceholder(node)) return ''
+      const kids = (node.children as PhrasingContent[]) ?? []
+      // 独占图片段落（Markdown `![alt](src)` 或独立 `<img>` HTML）复用 `.velo-image-inline`
+      // 容器以对齐主编辑器的水平居中、圆角与最大尺寸限制。
+      if (kids.length === 1 && (
+        kids[0].type === 'image'
+        || (kids[0].type === 'html' && parseHtmlImageSource(String((kids[0] as any).value ?? '')) !== null)
+      )) {
+        const inner = await mdastInlineToHtml(kids, ctx)
+        return inner.trim() ? `<div class="velo-image-inline">${inner}</div>` : ''
+      }
+      const children = await mdastInlineToHtml(kids, ctx)
+      if (!children.trim()) return ''
       return `<p>${children}</p>`
     }
     case 'heading': {
       const level = Math.min(Math.max(node.depth, 1), 6)
-      const id = slugify(textOfChildren(node.children))
+      const id = slugifyHeading(textOfChildren(node.children))
       const children = await mdastInlineToHtml(node.children as PhrasingContent[], ctx)
       return `<h${level}${id ? ` id="${escapeHtml(id)}"` : ''}>${children}</h${level}>`
     }
@@ -432,8 +459,14 @@ async function mdastNodeToHtml(node: RootContent | any, ctx: WalkContext): Promi
       return await tableToHtml(node, ctx)
     case 'html': {
       // mdast html 节点(块级),原 attrs.value 是 raw HTML —— 走 DOMPurify 并重写内部本地 <img> src
-      const clean = sanitizeHtml(node.value ?? '')
+      const raw = String(node.value ?? '')
+      if (/^<br\s*\/?>$/i.test(raw.trim())) return ''
+      const clean = sanitizeHtml(raw)
       const withImgs = await resolveHtmlImgSrcs(clean, ctx)
+      // 独立 `<img ...>` 与主编辑器 markdownIO 一致，走 `.velo-image-inline` 实现水平居中
+      if (parseHtmlImageSource(raw) !== null) {
+        return `<div class="velo-image-inline">${withImgs}</div>`
+      }
       return `<div class="velo-html-block">${withImgs}</div>`
     }
     case 'footnoteDefinition': {
@@ -604,6 +637,18 @@ async function inlineNodeToHtml(node: PhrasingContent | any, ctx: WalkContext): 
       const inner = await mdastInlineToHtml(node.children, ctx)
       return `<mark>${inner}</mark>`
     }
+    case 'underline': {
+      const inner = await mdastInlineToHtml(node.children, ctx)
+      return `<u>${inner}</u>`
+    }
+    case 'superscript': {
+      const inner = await mdastInlineToHtml(node.children, ctx)
+      return `<sup>${inner}</sup>`
+    }
+    case 'subscript': {
+      const inner = await mdastInlineToHtml(node.children, ctx)
+      return `<sub>${inner}</sub>`
+    }
     case 'link': {
       // remarkEncodeLinkUrls 已把内部空格 encode 成 %20;导出 HTML 在外部
       // 浏览器里展示时需要可读 href,这里 decode 回原值(对照 markdownIO.ts:366-373)
@@ -617,7 +662,7 @@ async function inlineNodeToHtml(node: PhrasingContent | any, ctx: WalkContext): 
       // 写对。外部 URL 的 fragment(https://x.com/page#sec)不动 —— 远端 id
       // 由远端决定。
       if (href.startsWith('#')) {
-        href = '#' + slugify(href.slice(1))
+        href = '#' + slugifyHeading(href.slice(1))
       }
       const title = node.title ? ` title="${escapeHtml(node.title)}"` : ''
       const inner = await mdastInlineToHtml(node.children, ctx)
@@ -696,13 +741,6 @@ async function inlineNodeToHtml(node: PhrasingContent | any, ctx: WalkContext): 
 
 // ========== helper ==========
 
-function isEmptyBrPlaceholder(para: any): boolean {
-  // preserveEmptyLine 注入的占位是 <br /> html 节点
-  return Array.isArray(para.children) && para.children.length === 1
-    && para.children[0].type === 'html'
-    && para.children[0].value === '<br />'
-}
-
 function textOfChildren(children: any[]): string {
   const parts: string[] = []
   for (const c of children ?? []) {
@@ -723,20 +761,6 @@ interface TocTreeNode {
 }
 
 /**
- * 判断 mdast paragraph 是否就是 [TOC] 占位 —— 对齐 markdownIO.ts:121-124
- * 的识别规则(整段只有一个 text 节点 + value 是 "[TOC]" + 容忍首尾空白)。
- * 正文段落里含 `[TOC]` 不会被误识别,因为那些段落的 children 不止一个 text 节点
- * (含 strong/em/link 等,或 text 值长度/内容不同)。
- */
-function isTocParagraph(node: any): boolean {
-  if (!node || node.type !== 'paragraph') return false
-  const children = node.children ?? []
-  if (children.length !== 1) return false
-  if (children[0].type !== 'text') return false
-  return (children[0].value ?? '').trim() === '[TOC]'
-}
-
-/**
  * 预扫整篇 mdast 树收集所有 heading —— 给 [TOC] 用。对齐编辑器
  * TocDecoration.ts:collectHeadings(doc.descendants) 走全文(不看 [TOC]
  * 出现位置)。heading 文本走 textOfChildren 抽 plain text,与 walker
@@ -750,7 +774,7 @@ function collectMdastHeadings(nodes: any[]): { level: number; text: string; slug
       if (n.type === 'heading') {
         const level = Math.min(Math.max(n.depth ?? 1, 1), 6)
         const text = textOfChildren(n.children ?? [])
-        if (text) headings.push({ level, text, slug: slugify(text) })
+        if (text) headings.push({ level, text, slug: slugifyHeading(text) })
         continue  // heading 不递归(它没有 block children)
       }
       if (Array.isArray(n.children)) visit(n.children)
@@ -842,25 +866,6 @@ async function resolveHtmlImgSrcs(html: string, ctx: WalkContext): Promise<strin
   }
   out += html.slice(lastIdx)
   return out
-}
-
-function slugify(s: string): string {
-  return s
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, '-')
-    .replace(/[^\p{Letter}\p{Number}\-_]/gu, '')
-    .slice(0, 80)
-}
-
-/**
- * 脚注 id 用的 slug —— 对齐编辑器 NodeView 的 slug 规则
- * (FootnoteNodeViews.ts:67),保证 ref ↔ def 的锚点能互跳。
- * 注:不复用上面 `slugify` —— 那个是 heading id 用,会 toLowerCase,
- * 脚注 label 大小写敏感不能丢。
- */
-function footnoteSlug(label: string): string {
-  return label.replace(/[^a-zA-Z0-9_-]/g, '_') || 'fn'
 }
 
 /** 给测试用:把缺省 light / dark 主题填充成 DEFAULT_*。 */

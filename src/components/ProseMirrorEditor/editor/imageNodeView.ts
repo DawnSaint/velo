@@ -62,8 +62,6 @@ function openDocImagePreview(view: EditorView, targetSrc: string, opts: ImageVie
   }
 }
 
-const IMAGE_FALLBACK_MAX_HEIGHT = 400
-
 /**
  * 把已加载图片的固有尺寸写回 width/height 属性,给 shrink-to-fit 布局一个确定基准。
  *
@@ -72,12 +70,9 @@ const IMAGE_FALLBACK_MAX_HEIGHT = 400
  * 态的预览 widget 是块级容器,不受影响,所以只在渲染态复现)。写回尺寸后
  * `.image-frame` 才能收缩到图片宽度,编辑按钮也仍贴在图片右上角。
  *
- * 写回 HTML `width` 会使 CSS `width` 变为确定值(非 `auto`),若直接写原始
- * `naturalWidth/naturalHeight`,当 `naturalHeight > max-height`(400px)时,CSS 钳制
- * 高度却不会同步收缩 `width`,导致宽图被横向拉满到文档宽度且失真。写回前按有效
- * `max-height` 等比预钳制:此时 `h <= max-height`,容器更窄时 `max-width: 100%` +
- * `height: auto` 仍按正确宽高比缩小,与源码预览态一致;已有 `width` / `height` /
- * `style`(`<img width=...>` 之类)不覆盖。
+ * 默认不限制 max-height(对齐 Typora / Obsidian / GitHub,仅靠 `max-width: 100%;
+ * height: auto` 随容器宽度等比缩放);若外部样式显式声明了数值 max-height,则先按
+ * 其等比预钳制防宽高比失真;已有 `width` / `height` / `style` 不覆盖。
  */
 function lockImageIntrinsicSize(img: HTMLImageElement): void {
   if (img.hasAttribute('width') || img.hasAttribute('height') || img.hasAttribute('style')) return
@@ -85,10 +80,9 @@ function lockImageIntrinsicSize(img: HTMLImageElement): void {
   let h = img.naturalHeight
   if (w <= 0 || h <= 0) return
   const parsedMaxH = Number.parseFloat(getComputedStyle(img).maxHeight)
-  const maxH = Number.isFinite(parsedMaxH) && parsedMaxH > 0 ? parsedMaxH : IMAGE_FALLBACK_MAX_HEIGHT
-  if (h > maxH) {
-    w = Math.max(1, Math.round((w * maxH) / h))
-    h = Math.round(maxH)
+  if (Number.isFinite(parsedMaxH) && parsedMaxH > 0 && h > parsedMaxH) {
+    w = Math.max(1, Math.round((w * parsedMaxH) / h))
+    h = Math.round(parsedMaxH)
   }
   img.setAttribute('width', String(w))
   img.setAttribute('height', String(h))

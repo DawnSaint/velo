@@ -23,6 +23,7 @@
 import { Document, Packer } from 'docx'
 import { htmlToContent } from 'docx/html'
 
+import { parseCssZoom } from '@/lib/markdown/imageSource'
 import { buildExportHtml } from './htmlRenderer'
 import type { ExportOptions } from './htmlRenderer'
 
@@ -31,6 +32,83 @@ export interface DocxExportResult {
   bytes: Uint8Array
   /** 渲染 / 转换过程中的警告（mermaid 失败、htmlToContent 丢弃的元素等）。 */
   warnings: string[]
+}
+
+function decodeBase64Prefix(b64: string, maxBytes = 65536): Uint8Array | null {
+  try {
+    const clean = b64.replace(/\s+/g, '')
+    const maxChars = Math.min(clean.length, Math.ceil(maxBytes / 3) * 4)
+    const bin = atob(clean.slice(0, maxChars))
+    const out = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+    return out
+  } catch {
+    return null
+  }
+}
+
+function readImageDimensions(bytes: Uint8Array): { w: number; h: number } | null {
+  // PNG: 89 50 4E 47 ... IHDR width@16, height@20 (big-endian)
+  if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const w = view.getUint32(16, false)
+    const h = view.getUint32(20, false)
+    return w > 0 && h > 0 ? { w, h } : null
+  }
+  // GIF: GIF87a / GIF89a width@6, height@8 (little-endian)
+  if (bytes.length >= 10 && bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const w = view.getUint16(6, true)
+    const h = view.getUint16(8, true)
+    return w > 0 && h > 0 ? { w, h } : null
+  }
+  // JPEG: scan SOF0/SOF1/SOF2 markers
+  if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
+    let i = 2
+    while (i + 9 < bytes.length) {
+      if (bytes[i] !== 0xff) break
+      const marker = bytes[i + 1]
+      if (marker === 0xd8 || marker === 0xd9) { i += 2; continue }
+      const len = (bytes[i + 2] << 8) | bytes[i + 3]
+      if (len < 2) break
+      if (marker === 0xc0 || marker === 0xc1 || marker === 0xc2) {
+        const h = (bytes[i + 5] << 8) | bytes[i + 6]
+        const w = (bytes[i + 7] << 8) | bytes[i + 8]
+        return w > 0 && h > 0 ? { w, h } : null
+      }
+      i += 2 + len
+    }
+  }
+  return null
+}
+
+/**
+ * docx.js 的 htmlToContent 不支持 CSS `zoom`，将内联 data URI 图片上的
+ * `style="...zoom:33%..."` 折算为显式像素宽高写入 style，使 Word 导出同步生效。
+ */
+function applyImgZoomForDocx(html: string): string {
+  if (!/zoom\s*:/i.test(html)) return html
+  return html.replace(/<img\b[^>]*>/gi, (tag) => {
+    const styleMatch = /\bstyle=(["'])([^"']*)\1/i.exec(tag)
+    if (!styleMatch) return tag
+    const style = styleMatch[2]
+    const zoom = parseCssZoom(style)
+    if (!zoom) return tag
+    // 已有显式 width/height 时不覆盖
+    if (/\b(?:width|height)\s*=/i.test(tag) || /(?:^|;)\s*(?:width|height)\s*:/i.test(style)) {
+      return tag
+    }
+    const srcMatch = /\bsrc=(["'])data:image\/[^;]+;base64,([^"']+)\1/i.exec(tag)
+    if (!srcMatch) return tag
+    const bytes = decodeBase64Prefix(srcMatch[2])
+    const dims = bytes ? readImageDimensions(bytes) : null
+    if (!dims) return tag
+    const w = Math.max(1, Math.round(dims.w * zoom))
+    const h = Math.max(1, Math.round(dims.h * zoom))
+    const sep = style.trim().endsWith(';') || !style.trim() ? '' : ';'
+    const nextStyle = `${style}${sep}width:${w}px;height:${h}px;`
+    return tag.replace(styleMatch[0], `style=${styleMatch[1]}${nextStyle}${styleMatch[1]}`)
+  })
 }
 
 /**
@@ -43,12 +121,15 @@ export interface DocxExportResult {
 export async function buildExportDocx(opts: ExportOptions): Promise<DocxExportResult> {
   const warnings: string[] = []
 
-  const { html, warnings: renderWarnings } = await buildExportHtml({
+  const { html: rawHtml, warnings: renderWarnings } = await buildExportHtml({
     ...opts,
+    darkMode: false,
+    forceColorScheme: 'light',
     inlineAssets: true,
   })
   warnings.push(...renderWarnings)
 
+  const html = applyImgZoomForDocx(rawHtml)
   const content = htmlToContent(html, {
     notes: 'footnotes',
     onWarning: (w) => warnings.push(`[${w.code}] ${w.message}`),

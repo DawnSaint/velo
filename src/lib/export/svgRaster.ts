@@ -11,7 +11,7 @@
 // 所以光栅化前把 `--pele-*` 显式写进 SVG 根元素的 style，固定走 light 主题
 // （DOCX 通常白底查看，暗色图在 Word 里是一块黑底，不合适）。
 
-/** pele light 主题变量，对齐 `styles/_mermaid.scss` 的 `.velo-mermaid-block`。 */
+/** pele light 主题变量，对齐 `styles/mermaid.css` 的 `.velo-mermaid-block`。 */
 export const PELE_LIGHT_VARS: Readonly<Record<string, string>> = {
   '--pele-bg': '#ffffff',
   '--pele-fg': '#1f1f1f',
@@ -28,6 +28,23 @@ export const PELE_LIGHT_VARS: Readonly<Record<string, string>> = {
   '--pele-radius': '4px',
 }
 
+/** pele dark 主题变量，对齐 `styles/mermaid.css` 与 `exportStyles.css` 的暗色规则。 */
+export const PELE_DARK_VARS: Readonly<Record<string, string>> = {
+  '--pele-bg': '#1e1e1e',
+  '--pele-fg': '#e5e5e5',
+  '--pele-fg-on-light': '#1f1f1f',
+  '--pele-fg-on-dark': '#ffffff',
+  '--pele-muted': '#999999',
+  '--pele-line': '#c9c9c9',
+  '--pele-surface': '#2a2a2a',
+  '--pele-surface-alt': '#333333',
+  '--pele-border': '#555555',
+  '--pele-accent': '#6aa3e0',
+  '--pele-critical': '#f77878',
+  '--pele-error': '#f77878',
+  '--pele-radius': '4px',
+}
+
 import { encodeExportDiag } from './diagnostics'
 
 export interface RasterizeOptions {
@@ -35,6 +52,8 @@ export interface RasterizeOptions {
   scale?: number
   /** canvas 底色，默认白。SVG 自身有 `--pele-bg`，铺底是防 SVG 无背景时透出页面。 */
   background?: string
+  /** 可选 pele 主题变量覆盖，默认走 PELE_LIGHT_VARS。 */
+  vars?: Readonly<Record<string, string>>
 }
 
 /**
@@ -50,7 +69,7 @@ export async function rasterizeSvgToPngDataUri(
   const scale = opts.scale ?? 2
   const background = opts.background ?? '#ffffff'
   try {
-    const withVars = applyCssVars(svg, PELE_LIGHT_VARS)
+    const withVars = applyCssVars(svg, opts.vars ?? PELE_LIGHT_VARS)
     const { width, height } = svgDimensions(withVars)
     if (!width || !height) return null
 

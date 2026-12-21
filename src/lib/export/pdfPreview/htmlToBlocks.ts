@@ -4,6 +4,7 @@
 // 仅在包含无法映射的复杂标签（table / svg / form 等）时回退 A 档位图。
 
 import { sanitizeHtml } from '../sanitizeHtml'
+import { parseCssZoom } from '@/lib/markdown/imageSource'
 
 const NATIVE_HTML_TAGS = new Set([
   // 块级容器与排版
@@ -22,6 +23,7 @@ export interface HtmlImageSpec {
   alt: string
   width?: number
   height?: number
+  zoom?: number
 }
 
 /**
@@ -68,7 +70,8 @@ export function collectNativeHtmlImages(root: HTMLElement): HtmlImageSpec[] {
     const alt = img.getAttribute('alt') ?? ''
     const width = parsePxDimension(img.getAttribute('width'), img.style?.width ?? '')
     const height = parsePxDimension(img.getAttribute('height'), img.style?.height ?? '')
-    out.push({ src, alt, width, height })
+    const zoom = parseCssZoom(img.getAttribute('style'))
+    out.push({ src, alt, width, height, zoom })
   }
   return out
 }

@@ -15,10 +15,11 @@ import type { Root } from 'mdast'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { renderKatexHtml } from '../katexHtml'
 import { renderMermaidSvg } from '../mermaidHtml'
-import { rasterizeSvgToPngDataUri, PELE_LIGHT_VARS } from '../svgRaster'
+import { rasterizeSvgToPngDataUri, PELE_DARK_VARS, PELE_LIGHT_VARS } from '../svgRaster'
 import { sanitizeHtml } from '../sanitizeHtml'
 import { loadKatexCssWithFontsInlined } from '../katexCss'
 import { encodeExportDiag } from '../diagnostics'
+import { parseHtmlImageSource } from '@/lib/markdown/imageSource'
 import { resolveImageAssetAbsPath, extFromFileName, extToMime } from '@/utils/imagePath'
 import { readFile } from '@/tauri/fs'
 import { svgToPdf } from './svgToPdf'
@@ -58,6 +59,23 @@ function findNodes(nodes: any[], blockContext: boolean, out: Found[]): void {
       case 'code':
         if (String(n.lang ?? '').toLowerCase() === 'mermaid') out.push({ node: n, kind: 'mermaid' })
         break
+      case 'paragraph': {
+        // 段落内独占 `<img ...>`（无前空行时 remark 会将其解析为行内 html）也按 html-img 处理
+        const kids = n.children ?? []
+        if (kids.length === 1 && kids[0]?.type === 'html') {
+          const v = String(kids[0].value ?? '').trim()
+          if (parseHtmlImageSource(v) !== null) {
+            const nativeBody = parseNativeHtmlDoc(v)
+            if (nativeBody) {
+              const imgs = collectNativeHtmlImages(nativeBody)
+              imgs.forEach((imgSpec, imgIndex) => {
+                if (imgSpec.src) out.push({ node: kids[0], kind: 'html-img', imgIndex, imgSpec })
+              })
+            }
+          }
+        }
+        break
+      }
       case 'html': {
         // preserveEmptyLine 会在每个空行处注入块级 `<br />` 占位节点，
         // 它不是用户内容，不能光栅化成一张 700px 位图；
@@ -295,6 +313,7 @@ async function rasterizeTrimmed(
   el: Element,
   css: string,
   bg: string,
+  ink: string,
   ownW: number,
   ownH: number,
   trimX = true,
@@ -308,7 +327,7 @@ async function rasterizeTrimmed(
     // SVG 用 2 倍物理像素 + viewBox 映射：字体按 2x 光栅化而不是事后放大位图。
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${pxW}" height="${pxH}" viewBox="0 0 ${cw} ${ch}">`
       + `<foreignObject x="0" y="0" width="${cw}" height="${ch}">`
-      + `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${cw}px;height:${ch}px;overflow:visible;background:${bg};font-size:16px;color:#333;box-sizing:border-box;position:relative">`
+      + `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${cw}px;height:${ch}px;overflow:visible;background:${bg};font-size:16px;color:${ink};box-sizing:border-box;position:relative">`
       + `<style><![CDATA[${css.replace(/]]>/g, ']]&gt;')}]]></style>`
       // 固定宽度让 .katex-display 的 text-align:center 有确定参考宽度
       + `<div style="position:absolute;left:${RASTER_BLEED}px;top:${RASTER_BLEED}px;width:${Math.ceil(ownW)}px">${xhtml}</div>`
@@ -378,6 +397,7 @@ async function rasterizeElement(
   w: number,
   h: number,
   bg: string,
+  ink: string,
   contentSize: { w: number; h: number },
   contentOffset: { x: number; y: number },
 ): Promise<FragmentImage | null> {
@@ -385,7 +405,7 @@ async function rasterizeElement(
     const xhtml = new XMLSerializer().serializeToString(el)
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">`
       + `<foreignObject width="100%" height="100%">`
-      + `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;overflow:hidden;font-size:16px;color:#333;box-sizing:border-box;position:relative">`
+      + `<div xmlns="http://www.w3.org/1999/xhtml" style="width:${w}px;height:${h}px;overflow:hidden;font-size:16px;color:${ink};box-sizing:border-box;position:relative">`
       + `<style><![CDATA[${css.replace(/]]>/g, ']]&gt;')}]]></style>`
       // 内容按溢出量平移，保证上下标 / 分母落在画布内；固定宽度让
       // .katex-display 的 text-align:center 有确定的参考宽度。
@@ -399,19 +419,23 @@ async function rasterizeElement(
 }
 
 /** pele SVG 的 CSS 变量显式写进根 style，保证脱离外部 CSS 后颜色正确。 */
-function fixPeleVars(svg: string): string {
+function fixPeleVars(svg: string, dark = false): string {
   try {
     const doc = new DOMParser().parseFromString(svg, 'image/svg+xml')
     const root = doc.documentElement
     if (!root || root.nodeName === 'parsererror') return svg
-    for (const [name, value] of Object.entries(PELE_LIGHT_VARS)) root.style.setProperty(name, value)
+    const vars = dark ? PELE_DARK_VARS : PELE_LIGHT_VARS
+    for (const [name, value] of Object.entries(vars)) root.style.setProperty(name, value)
     return new XMLSerializer().serializeToString(doc)
   } catch { return svg }
 }
 
-async function svgToJpeg(svg: string, bg: string): Promise<FragmentImage | null> {
+async function svgToJpeg(svg: string, bg: string, dark = false): Promise<FragmentImage | null> {
   try {
-    const png = await rasterizeSvgToPngDataUri(svg)
+    const png = await rasterizeSvgToPngDataUri(svg, {
+      background: bg,
+      vars: dark ? PELE_DARK_VARS : PELE_LIGHT_VARS,
+    })
     if (!png) return null
     const img = await loadImage(png)
     const w = img.naturalWidth / 2, h = img.naturalHeight / 2
@@ -440,7 +464,7 @@ async function imageSrcToUrl(url: string, src: PdfSource): Promise<string | null
 async function imageToJpeg(
   url: string,
   bg: string,
-  sizing?: { width?: number; height?: number },
+  sizing?: { width?: number; height?: number; zoom?: number },
 ): Promise<{ image: FragmentImage; w: number; h: number } | null> {
   try {
     const img = await loadImage(url)
@@ -453,6 +477,10 @@ async function imageToJpeg(
       w = sizing.width; h = natH * (sizing.width / natW)
     } else if (sizing?.height) {
       h = sizing.height; w = natW * (sizing.height / natH)
+    }
+    if (sizing?.zoom && sizing.zoom > 0) {
+      w *= sizing.zoom
+      h *= sizing.zoom
     }
     // 小图标 / 徽章（如 shields.io SVG badge）用 3× 采样保锐利，避免缩放发糊
     const scale = w <= 220 ? 3 : 2
@@ -489,12 +517,13 @@ async function buildBitmapFragment(
   el: Element,
   css: string,
   bg: string,
+  ink: string,
   alt: string,
   opts?: { trimX?: boolean; measured?: { w: number; h: number; links?: FragmentLink[] } },
 ): Promise<RichFragment> {
   const own = opts?.measured ?? measureOwn(el)
   const trimX = opts?.trimX ?? true
-  const got = await rasterizeTrimmed(el, css, bg, own.w, own.h, trimX)
+  const got = await rasterizeTrimmed(el, css, bg, ink, own.w, own.h, trimX)
   if (got) {
     const img = document.createElement('img')
     img.setAttribute('src', `data:image/jpeg;base64,${uint8ToBase64(got.image.jpeg)}`)
@@ -537,7 +566,7 @@ async function buildBitmapFragment(
     previewEl: el,
     pdf: null, formula: null, srcW: 0, srcH: 0,
     image: null,
-    rasterize: () => rasterizeElement(el, css, w, h, bg, { w: own.w, h: own.h }, { x: 16, y: 16 }),
+    rasterize: () => rasterizeElement(el, css, w, h, bg, ink, { w: own.w, h: own.h }, { x: 16, y: 16 }),
     links,
     fallbackText: alt,
   }
@@ -556,6 +585,8 @@ export async function buildFragments(
 
   const tokens: Tokens = tokensOf(opts)
   const bg = tokens.pageBg
+  const ink = tokens.ink
+  const peleVars = opts.dark ? PELE_DARK_VARS : PELE_LIGHT_VARS
   const needsKatex = found.some(f => f.kind === 'katex-inline' || f.kind === 'katex-block')
   const katexCss = needsKatex ? await ensurePreviewStyles() : ''
 
@@ -580,12 +611,12 @@ export async function buildFragments(
       const el = elementFromHtml(html)
       if (error || !el.querySelector('.katex-html')) {
         // 语法错误占位 / 无 katex-html：保持旧的位图降级路径
-        frag = await buildBitmapFragment(id, item.kind, el, katexCss, bg, tex)
+        frag = await buildBitmapFragment(id, item.kind, el, katexCss, bg, ink, tex)
       } else {
-        const measured = await measureKatexVector(el as HTMLElement, opts.fontSize)
+        const measured = await measureKatexVector(el as HTMLElement, opts.fontSize, ink)
         if (!measured) {
           warnings.push(encodeExportDiag('WARN_PDF_MATH_VECTOR_FALLBACK', { tex: tex.slice(0, 40) }))
-          frag = await buildBitmapFragment(id, item.kind, el, katexCss, bg, tex)
+          frag = await buildBitmapFragment(id, item.kind, el, katexCss, bg, ink, tex)
         } else {
           pendingFormula.push({ id, kind: item.kind, tex, box: measured.box, ops: measured.ops })
           formulaEls.set(id, el)
@@ -599,9 +630,9 @@ export async function buildFragments(
         warnings.push(encodeExportDiag('WARN_PDF_MERMAID_RENDER_FAILED', { error: error ?? 'unknown error' }))
         return
       }
-      const v = svgToPdf(svg, tokens)
+      const v = svgToPdf(svg, tokens, peleVars)
       if (v.warnings.length) warnings.push(...v.warnings.map(w => encodeExportDiag('WARN_PDF_MERMAID_VECTOR_FALLBACK', { reason: w })))
-      const sized = fixPeleVars(svg)
+      const sized = fixPeleVars(svg, opts.dark)
       const el = new DOMParser().parseFromString(sized, 'image/svg+xml').documentElement
       frag = {
         id, kind: 'mermaid',
@@ -612,12 +643,12 @@ export async function buildFragments(
         formula: null,
         srcW: v.width, srcH: v.height,
         image: null,
-        rasterize: () => svgToJpeg(sized, bg),
+        rasterize: () => svgToJpeg(sized, bg, opts.dark),
         fallbackText: String(node.value ?? ''),
       }
     } else if (item.kind === 'raw-html') {
       const clean = sanitizeHtml(String(node.value ?? ''))
-      const el = elementFromHtml(`<div class="velo-editor"><div class="velo-html-block">${clean}</div></div>`)
+      const el = elementFromHtml(`<div class="velo-editor${opts.dark ? ' dark' : ''}"><div class="velo-html-block">${clean}</div></div>`)
       await inlineHtmlImages(el, src)
       const measured = await measureHtmlWithLinks(el)
       // 复用导出 HTML 的同一份编辑器 CSS，让 details / summary / abbr / kbd /
@@ -633,7 +664,7 @@ export async function buildFragments(
       const css = scopedEditorCss
         + '\n.velo-editor{max-width:none!important;margin:0!important;padding:0!important;background:transparent!important;}'
       frag = await buildBitmapFragment(
-        id, 'image', el, css, bg, clean.replace(/<[^>]+>/g, ' ').trim(),
+        id, 'image', el, css, bg, ink, clean.replace(/<[^>]+>/g, ' ').trim(),
         { trimX: false, measured },
       )
     } else if (item.kind === 'html-img' && item.imgSpec) {
@@ -642,7 +673,11 @@ export async function buildFragments(
         ? await fetchRemoteImageDataUri(spec.src)
         : await imageSrcToUrl(spec.src, src)
       if (!rawUrl) { warnings.push(encodeExportDiag('WARN_PDF_IMAGE_READ_FAILED', { src: spec.src })); return }
-      const got = await imageToJpeg(rawUrl, bg, { width: spec.width, height: spec.height })
+      const got = await imageToJpeg(rawUrl, bg, {
+        width: spec.width,
+        height: spec.height,
+        zoom: spec.zoom,
+      })
       if (!got) { warnings.push(encodeExportDiag('WARN_PDF_IMAGE_LOAD_FAILED', { src: spec.src })); return }
       const el = document.createElement('img')
       el.setAttribute('src', rawUrl)
@@ -717,7 +752,7 @@ export async function buildFragments(
       } else if (el) {
         // 缺字 / 未适配形状 → 与 mermaid 同策略回退位图，保证内容不丢
         fragments[item.id] = await buildBitmapFragment(
-          item.id, item.kind, el, katexCss, bg, item.tex,
+          item.id, item.kind, el, katexCss, bg, ink, item.tex,
         )
       }
       byNode.set(formulaNodes.get(item.id) as object, item.id)
