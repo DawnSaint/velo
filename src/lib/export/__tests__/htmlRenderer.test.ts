@@ -220,16 +220,10 @@ describe('htmlRenderer', () => {
   })
 
 
-  it('exportStyles drops the empty code-block header strip (exports have no header widget)', () => {
-    // editor 的 `.velo-code-block:not(.velo-code-has-header)` 会画一条预留
-    // header(::before + padding-top),与仅 editor 存在的 CodeHighlightWidget
-    // 共用高度保持两态外框等高;导出 walker 只输出裸 <pre>,这条就是纯空条。
-    // 断言 exportStyles.css 末尾有 export-only 覆盖(同 footnote 的源断言)。
-    const css = readFileSync(resolvePath(__dirname, '../exportStyles.css'), 'utf8')
-    expect(css).toMatch(
-      /\.velo-editor\s+pre\.velo-code-block:not\(\.velo-code-has-header\):not\(\[data-language='mermaid'\]\)\s*\{[^}]*padding-top:\s*0\.75em/s,
-    )
-    expect(css).toMatch(/&::before\s*\{[^}]*display:\s*none/s)
+  it('editor-code.css does not inject an empty header strip onto bare exported code blocks', () => {
+    // 悬浮胶囊展开态零文档流高度,不再需要预留高度的 `::before` 空条,导出裸 <pre> 天然干净。
+    const codeCss = readFileSync(resolvePath(__dirname, '../../../styles/editor-code.css'), 'utf8')
+    expect(codeCss).not.toContain('velo-code-has-header')
   })
 
   it('renders GitHub-flavored alerts ([!TYPE]) as velo-alert divs', async () => {

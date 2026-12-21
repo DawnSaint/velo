@@ -1,19 +1,19 @@
-/* 代码:行内 code + 块级 pre/code + 工具条 + 语言选择浮层。 */
+/* 代码:行内 code + 块级 pre/code + 悬浮胶囊 + 语言选择与更多浮层。 */
 /* */
 /* 设计要点: */
 /* - **块级 pre/code**:高亮走 shiki v1 Dual Themes 集成(真实主题 */
 /*   vitesse-light + vitesse-dark,见 CodeBlockLangs.ts),token span 内联 */
 /*   style 写局部 CSS 变量 `--shiki-light` / `--shiki-dark`;切 darkMode = */
 /*   切 <html class="dark"> → CSS 变量值变化 → token 颜色自动变, */
-/*   **ProseMirror 不知道、不参与**(零重渲)。手写 30 个色板变量已删, */
-/*   色板由 shiki 真实主题提供,改色直接换 themes。 */
-/* - **工具条 widget**:side: -1 渲染在 code_block 之前,absolute 定位到右上; */
-/*   默认 opacity 0.4,容器 :hover / :focus-within 时 opacity 1,工具条始终 */
-/*   可达但不抢眼(决策 3-B 简化版) */
-/* - **语言选择浮层**:Teleport to="body",不抢 ProseMirror 焦点 */
+/*   **ProseMirror 不知道、不参与**(零重渲)。 */
+/* - **悬浮胶囊 widget**:side: -1 渲染在 code_block 之前,展开态零文档流高 */
+/*   度(height: 0),胶囊跨骑在 <pre> 右上边框外沿,hover / 光标落入 / 菜单 */
+/*   打开时显现;折叠按钮外移至左侧 gutter(对齐 heading/list fold);静默态 */
+/*   完全隐藏;折叠态退回纯展示紧凑卡片横条。 */
+/* - **语言选择 / 更多菜单浮层**:挂 body(fixed 定位),不抢 ProseMirror 焦点 */
 /* */
 /* 注意:PreView 里 `<pre>` 是 schema toDOM 输出的默认结构(为了保留文本选取 */
-/*  / 复制走 ProseMirror 标准路径);工具条 widget 加在 pre **之前**(side: -1), */
+/*  / 复制走 ProseMirror 标准路径);widget 加在 pre **之前**(side: -1), */
 /* 两者并列在父级里不嵌套。 */
 
 /* ============================================================ */
@@ -64,16 +64,13 @@
 :root {
   --shiki-light: #24292e;
   --shiki-dark: #c9d1d9;
-  --shiki-light-bg: #fafbfc;
+  --shiki-light-bg: #f7f8fa;
   --shiki-dark-bg: #0d1117;
   --shiki-light-border: #e1e4e8;
   --shiki-dark-border: #30363d;
 }
 
-/* code header 固定高度(1.75em 图标按钮内容行 + 1em 原 padding):header */
-/* 自身与下方"懒加载预留区"共用,保证有/无 header 两态外框高度相等。 */
 .velo-editor {
-  --velo-code-header-h: 2.75em;
   /* 行号 gutter 宽度。pre 的 padding-left 与行号的 width / 负 margin 三处 */
   /* 必须一致,否则行号与代码列错位。em 在两个上下文里都解析成 pre 的字号 */
   /* ——行号自身 font-size: calc(1em / 0.9) 正好把 code 的 0.9em 还原回来。 */
@@ -94,10 +91,12 @@ html.dark .velo-editor,
 
 .velo-editor pre {
   position: relative;
+  box-sizing: border-box;
   margin: 1em 0;
   padding: 0.75em 1em;
   border-radius: 8px;
   overflow-x: auto;
+  font-family: var(--font-mono);
   background-color: var(--shiki-light-bg);
   /* border: 1px solid var(--shiki-light-border); */
 
@@ -177,170 +176,296 @@ html.dark .velo-editor pre span,
 /* (见文件开头的行内 code 规则)。勿在此重新引入写死的暗色文字色。 */
 
 /* ============================================================ */
-/*  Header 标题栏 widget(正常文档流 block,渲染在 pre 之前,视觉连为一体) */
+/*  代码块悬浮胶囊 & 左侧 gutter 折叠按钮 & 折叠态紧凑卡片 */
 /* */
 /* 设计要点: */
-/* - header 始终可见(非 hover-gated),含折叠 chevron + 语言输入框 + 复制按钮 */
-/* - 语言选择器是内嵌 input(只保留下 border),非按钮 + 浮层;focus 时 body 上挂下拉 */
-/* - 与 pre 视觉合体:header 上圆角 + pre 下圆角,共享 border / bg */
-/* - 折叠态:pre 被 velo-folded class 隐藏,header 保留显示(含行数摘要) */
-/* - dark 翻面:三路命中,跟 .velo-editor pre 的 dark 命中规则同形 */
+/* - 展开态:widget 高度为 0(margin-top: 1em 紧贴 <pre> 上沿),不占额外文档流 */
+/*   高度(因此也无需懒加载高度预留)。 */
+/*   · 左侧 gutter:折叠 chevron 绝对定位在 left: -28px,与第 1 行代码齐平, */
+/*     右侧 4px padding 无缝桥接 <pre> 左缘防止移入闪烁。 */
+/*   · 右上角悬浮胶囊:translateY(-65%) 跨骑 <pre> 顶边(主体位于顶边之上, */
+/*     底部落在 pre 顶内边距内,不遮挡首行代码且保留无缝 hover 桥接),hover / */
+/*     光标落入 / 输入框聚焦 / 菜单打开时浮现,内含 [icon + 语言 | 复制 | ⋯]。 */
+/* - 折叠态(<pre.velo-folded>):widget 退化为纯展示紧凑圆角卡片,折叠按钮仍留 */
+/*   在左侧 gutter 原位常驻(top: 1.55em 零上下位移),卡片展示第一行非空代码 */
+/*   (过长省略) + 末尾淡灰「语言 · 行数」,点击卡片任意位置即可展开。 */
 /* ============================================================ */
 
 .velo-code-header-widget {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  /* 定高(原 padding 0.5em + 内容行 1.75em = 2.75em,视觉不变):让 */
-  /* "有 header"与"无 header(懒加载预留态,见下方预留规则)"共用同一 */
-  /* --velo-code-header-h,两态外框高度严格相等 → 装饰切换零布局位移。 */
-  height: var(--velo-code-header-h, 2.75em);
-  padding: 0 0.5em;
+  position: relative;
+  box-sizing: border-box;
+  height: 0;
   margin: 1em 0 0 0;
-  pointer-events: auto;
-  background-color: var(--shiki-light-bg);
-  border-bottom: 1px solid var(--shiki-light-border);
-  /* border-bottom: none; */
-  border-radius: 8px 8px 0 0;
+  padding: 0;
+  z-index: 4;
+  pointer-events: none;
 
-
-  /* 语言输入框:只保留下 border,icon + input 横排 */
-  > .velo-code-lang-input-wrap {
-    display: inline-flex;
-    align-items: center;
-    gap: .25em;
-    vertical-align: middle;
-    color: inherit;
-
-    > .velo-code-lang-icon {
-      display: inline-flex;
-      align-items: center;
-      flex: 0 0 auto;
-      opacity: 0.7;
-      /* 语言图标跟随字号(容器继承 --md-font-size), */
-      /* 覆盖 makeSvg() 写入的固定 px width/height 属性。 */
-      svg {
-        width: 1em;
-        height: 1em;
-      }
-    }
-
-    > .velo-code-lang-input {
-      border: none;
-      background: transparent;
-      padding: 1px .2em;
-      font-size: 0.8em;
-      color: inherit;
-      outline: none;
-      width: 6em;
-      border-radius: 0;
-      font-family: inherit;
-
-      &::placeholder {
-        color: currentColor;
-        opacity: 0.4;
-      }
-
-      &:focus {
-        border-bottom-color: var(--md-doc-primary-color, #0F4C81);
-      }
-    }
-  }
-
-  /* fold chevron:CSS rotate 实现折叠态动画 */
+  /* 左侧 gutter 折叠 chevron(对齐 .velo-fold-toggle):不设 visibility:hidden, */
+  /* 使 hover 代码块左侧空白区域即可直接命中并显现按钮;top: 1.55em 与展开/折叠 */
+  /* 两态的首行中心严格重合(0.75em padding-top + 0.8em 半行高),切换零位移。 */
   > .velo-code-fold-btn {
-    padding: 0;
-    width: 1.6em;
+    position: absolute;
+    left: -28px;
+    top: 1.55em;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    padding: 0 4px 0 0;
+    box-sizing: border-box;
     justify-content: center;
-    svg { transition: transform 0.15s ease; }
-  }
-  &[data-fold-state="collapsed"] > .velo-code-fold-btn svg {
-    transform: rotate(-90deg);
+    color: var(--editor-text-muted);
+    background: transparent;
+    opacity: 0;
+    pointer-events: auto;
+    transition: opacity 0.14s ease, color 0.12s ease;
+
+    svg {
+      width: 14px;
+      height: 14px;
+      transition: transform 0.2s ease;
+    }
+
+    &:hover {
+      background: transparent;
+      color: var(--md-doc-primary-color, #3b82f6);
+      opacity: 1;
+    }
   }
 
-  /* wrap toggle:active 态高亮(主色 + 全不透明),与 fold/copy 的 hover-gated */
-  /* opacity 区分,让用户一眼看出当前是否开启换行。margin-left: auto 推到右侧 */
-  /* (line + copy 按钮紧随其后)。 */
-  > .velo-code-wrap-btn {
-    margin-left: auto;
-  }
-
-  /* copy button:紧随 line 按钮 */
-
-  /* 折叠态行数摘要:展开时隐藏 */
-  > .velo-code-fold-info {
-    font-size: .8em;
-    opacity: 0.4;
-    margin-left: 4px;
+  /* 折叠态摘要行:展开态隐藏 */
+  > .velo-code-fold-summary {
+    display: none;
+    align-items: center;
+    gap: 0.75em;
+    width: 100%;
+    min-height: 1.6em;
+    min-width: 0;
     user-select: none;
   }
-  &[data-fold-state="expanded"] > .velo-code-fold-info {
+
+  /* 右上角跨骑顶边悬浮胶囊 */
+  > .velo-code-capsule {
+    position: absolute;
+    top: 0;
+    right: 12px;
+    transform: translateY(-65%) translateY(2px);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 2.4em;
+    padding: 0 7px 0 14px;
+    border-radius: 9999px;
+    background: var(--surface-3);
+    border: 1px solid var(--surface-border);
+    box-shadow: var(--shadow-popover);
+    color: var(--chrome-text-primary);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 0.15s ease, visibility 0.15s ease, transform 0.15s ease;
+  }
+}
+
+/* 与 <pre><code> 保持完全一致的 strut(1em / line-height 1.6 / --font-mono)与内联 code(0.9em), */
+/* 保证折叠/展开时首行代码基线严格对齐、零垂直位移;white-space: pre 保留连续空格且配合省略号裁切。 */
+.velo-code-fold-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-family: var(--font-mono);
+  font-size: 1em;
+  line-height: 1.6;
+  color: var(--shiki-light);
+
+  > .velo-code-fold-code {
+    background: none;
+    padding: 0;
+    border-radius: 0;
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    line-height: 1.6;
+    color: inherit;
+    tab-size: 4;
+    -moz-tab-size: 4;
+  }
+
+  /* 与 pre span 同构:读取每个 token span 自身的 --shiki-light / --shiki-dark 局部 CSS 变量 */
+  span {
+    color: var(--shiki-light);
+    line-height: 1.6;
+  }
+
+  &:empty {
     display: none;
   }
 }
 
-/* dark 翻面 */
-html.dark .velo-code-header-widget,
-.dark .velo-code-header-widget,
-.velo-editor.dark .velo-code-header-widget {
-  background-color: var(--shiki-dark-bg);
-  border-color: var(--shiki-dark-border);
-  /* 按钮 hover 浅灰底已由 .velo-icon-btn 暗色规则统一覆盖,无需逐条声明 */
-  > .velo-code-lang-input-wrap > .velo-code-lang-input {
-    border-bottom-color: var(--shiki-dark-border);
+.velo-code-fold-info {
+  flex: 0 0 auto;
+  font-size: 0.8em;
+  line-height: 1.4;
+  color: var(--editor-text-muted);
+  opacity: 0.75;
+  white-space: nowrap;
+  user-select: none;
+}
+
+/* 胶囊内部子元素(写平铺便于折叠态 display:contents 复用) */
+.velo-code-lang-input-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  color: inherit;
+
+  > .velo-code-lang-icon {
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    opacity: 0.85;
+
+    svg {
+      width: 1.05em;
+      height: 1.05em;
+    }
   }
 }
 
-/* pre 跟在 header 之后:去掉上圆角 + 上边框(与 header 共享),去掉上 margin */
+/* 纯 CSS inline-grid 自适应语言输入框宽度(零内联 width,兼容 chrome111 / safari16) */
+.velo-code-lang-sizer {
+  display: inline-grid;
+  align-items: center;
+  line-height: 1.4;
+  min-width: 2ch;
+  max-width: 14ch;
+
+  &::after {
+    content: attr(data-value) ' ';
+    grid-area: 1 / 1;
+    visibility: hidden;
+    white-space: pre;
+    padding: 1px 2px;
+    pointer-events: none;
+  }
+
+  > .velo-code-lang-input {
+    grid-area: 1 / 1;
+    border: none;
+    background: transparent;
+    padding: 1px 2px;
+    font: inherit;
+    color: inherit;
+    outline: none;
+    min-width: 0;
+    width: 100%;
+
+    &::placeholder {
+      color: var(--editor-text-muted);
+      opacity: 0.7;
+    }
+  }
+}
+
+.velo-code-capsule-sep {
+  width: 1px;
+  height: 1.1em;
+  margin: 0 3px;
+  background: var(--surface-border);
+  flex: 0 0 auto;
+}
+
+.velo-code-copy-btn,
+.velo-code-more-btn {
+  position: relative;
+  width: 1.9em;
+  height: 1.9em;
+  border-radius: 9999px;
+  opacity: 0.65;
+
+  &:hover {
+    opacity: 1;
+  }
+}
+
+/* 展开态显现条件:hover 块/胶囊、输入框聚焦、下拉/更多菜单打开、或光标在块内且编辑器有焦点 */
+/* 注意:仅 hover 左侧 gutter 折叠按钮时只显按钮本身,不误触右上悬浮胶囊。 */
+.velo-code-header-widget:not(:has(+ pre.velo-folded)):is(
+  :has(> .velo-code-capsule:hover),
+  :focus-within,
+  [data-menu-open="true"],
+  :has(+ pre:hover)
+),
+.velo-editor .ProseMirror:focus-within .velo-code-header-widget:not(:has(+ pre.velo-folded)):has(+ pre.velo-code-active) {
+  > .velo-code-capsule {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: translateY(-65%);
+  }
+
+  > .velo-code-fold-btn {
+    opacity: 0.85;
+  }
+}
+
+/* 展开态 pre 跟在零高 header 之后:去掉上 margin(由 header 的 margin-top 承担),保留完整四角圆角 */
 .velo-code-header-widget + pre {
   margin-top: 0;
-  border-top: none;
-  border-radius: 0 0 8px 8px;
 }
 
-/* ============================================================ */
-/*  懒加载高度预留(B1 viewport 门控配套,修"高度闪烁") */
-/* */
-/*  视口外的 code_block 没有 header widget(懒加载),进视口瞬间插入会推挤 */
-/*  下方内容。这里让 pre 常驻预留与 header 等高的空间: */
-/*  - 未装饰态(无 velo-code-has-header class):padding-top 吸收 header */
-/*    高度,::before 在预留区画同色占位条 → 快速滚动一瞥是"空 header" */
-/*    而非布局跳变 */
-/*  - 装饰态:pre 恢复常规 padding,header 紧贴其上(上方 `+ pre` 规则) */
-/*  两态外框高度 = 1em 间距 + header 高度 + pre 自身,严格相等。 */
-/*  mermaid 除外:装饰态 pre 整体 display:none 由 SVG widget 接管, */
-/*  header 只在展开编辑态出现(必在视口内),预留无意义。 */
-/* ============================================================ */
-.velo-editor pre.velo-code-block:not(.velo-code-has-header):not([data-language='mermaid']) {
-  padding-top: calc(0.75em + var(--velo-code-header-h, 2.75em));
-  border-radius: 0 0 8px 8px;
-
-  &::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: var(--velo-code-header-h, 2.75em);
-    background-color: var(--shiki-light-bg);
-    border-bottom: 1px solid var(--shiki-light-border);
-    border-radius: 8px 8px 0 0;
-  }
-}
-
-/* 占位条 dark 翻面(同 header widget 三路命中) */
-html.dark .velo-editor pre.velo-code-block:not(.velo-code-has-header):not([data-language='mermaid']),
-.dark .velo-editor pre.velo-code-block:not(.velo-code-has-header):not([data-language='mermaid']),
-.velo-editor.dark pre.velo-code-block:not(.velo-code-has-header):not([data-language='mermaid']) {
-  &::before {
-    background-color: var(--shiki-dark-bg);
-    border-color: var(--shiki-dark-border);
-  }
-}
-
-/* 折叠态:pre 隐藏,header 变独立卡片(全圆角 + 下边框 + 下 margin) */
+/* 折叠态:pre 隐藏,header 退化为纯展示紧凑圆角横条卡片;折叠按钮仍留在左侧 gutter 原位常驻 */
 .velo-editor pre.velo-folded {
   display: none;
+}
+
+.velo-code-header-widget:has(+ pre.velo-folded) {
+  display: flex;
+  align-items: flex-start;
+  height: auto;
+  min-height: 3.1em;
+  padding: 0.75em 1em;
+  margin: 1em 0;
+  pointer-events: auto;
+  cursor: pointer;
+  background-color: var(--shiki-light-bg);
+  border-radius: 8px;
+
+  /* 折叠按钮保持在左侧 gutter 原位(left: -28px, top: 1.55em),与展开态完全零位移 */
+  > .velo-code-fold-btn {
+    opacity: 1;
+
+    svg {
+      transform: rotate(-90deg);
+    }
+  }
+
+  > .velo-code-fold-summary {
+    display: flex;
+  }
+
+  > .velo-code-capsule {
+    display: none;
+  }
+}
+
+/* dark 翻面:折叠态卡片底色/预览与 shiki token 字色 & 左侧折叠箭头 hover 色 */
+html.dark .velo-code-header-widget:has(+ pre.velo-folded),
+.dark .velo-code-header-widget:has(+ pre.velo-folded),
+.velo-editor.dark .velo-code-header-widget:has(+ pre.velo-folded) {
+  background-color: var(--shiki-dark-bg);
+
+  .velo-code-fold-preview,
+  .velo-code-fold-preview span {
+    color: var(--shiki-dark);
+  }
+}
+
+html.dark .velo-code-header-widget > .velo-code-fold-btn:hover,
+.dark .velo-code-header-widget > .velo-code-fold-btn:hover,
+.velo-editor.dark .velo-code-header-widget > .velo-code-fold-btn:hover {
+  background: transparent;
+  color: var(--md-doc-primary-color, #60a5fa);
 }
 
 /* 自动换行(wrap):data-velo-wrap="true" 由 codeWrapPlugin 的 Decoration.node */
@@ -351,18 +476,72 @@ html.dark .velo-editor pre.velo-code-block:not(.velo-code-has-header):not([data-
   overflow-wrap: break-word;
   overflow-x: hidden;
 }
-.velo-code-header-widget:has(+ pre.velo-folded) {
-  border-radius: 8px;
-  margin-bottom: 1em;
-}
-html.dark .velo-code-header-widget:has(+ pre.velo-folded),
-.dark .velo-code-header-widget:has(+ pre.velo-folded),
-.velo-editor.dark .velo-code-header-widget:has(+ pre.velo-folded) {
-  border-bottom-color: var(--shiki-dark-border);
-}
 
 .velo-copy-flash-ok {
   color: #2da44e !important;
+}
+
+/* ============================================================ */
+/*  代码块更多选项浮层(⋯ 菜单,挂 body,fixed 定位) */
+/* ============================================================ */
+
+.velo-code-more-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 164px;
+  padding: 4px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  border: 1px solid var(--surface-border);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.velo-code-more-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--chrome-text-primary);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 120ms ease;
+
+  &:hover {
+    background: var(--surface-hover);
+  }
+}
+
+.velo-code-more-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--chrome-text-secondary);
+  flex: 0 0 auto;
+}
+
+.velo-code-more-item-label {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+.velo-code-more-item-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--md-primary-color, #1F71D9);
+  flex: 0 0 auto;
 }
 
 /* ============================================================ */
@@ -480,9 +659,8 @@ html.dark .velo-editor .velo-code-lineno,
 /*  代码块语言选择下拉(挂 body,fixed 定位) */
 /* */
 /* 设计要点: */
-/* - input 在 header widget 内(只保留下 border),下拉挂 body(防 overflow 裁切) */
-/* - 下拉候选项:icon + lang 名,hover 高亮,active(当前 lang)加粗主色 */
-/* - 无精确匹配时追加"使用自定义"行 */
+/* - input 在悬浮胶囊内,下拉挂 body(防 overflow 裁切) */
+/* - 下拉候选项:icon + lang 名,hover 高亮,匹配关键字加粗着色 */
 /* ============================================================ */
 
 /* 语言图标:品牌色由 body 自带 fill,容器仅负责尺寸 / 对齐 / 右侧留白 */
@@ -497,8 +675,7 @@ html.dark .velo-editor .velo-code-lineno,
 }
 
 /* flex 居中时 SVG 盒模型与文字 font metrics 有 1px 亚像素偏差,图标偏高,向下微调 */
-.velo-lang-icon svg,
-.velo-code-lang-input-wrap .velo-code-lang-icon svg {
+.velo-lang-icon svg {
   margin-top: 2px;
 }
 

@@ -71,6 +71,12 @@ const MAXIMIZE_2_INNER
   + '<line x1="21" y1="3" x2="14" y2="10" />'
   + '<line x1="3" y1="21" x2="10" y2="14" />'
 
+// ellipsis(more-horizontal):lucide 标准 path(三个水平圆点,表示更多选项)
+const ELLIPSIS_INNER
+  = '<circle cx="12" cy="12" r="1" />'
+  + '<circle cx="19" cy="12" r="1" />'
+  + '<circle cx="5" cy="12" r="1" />'
+
 /** 向下箭头(代码块语言下拉、mermaid 收起)。 */
 export const chevronDownSvg = (size: number): string => makeSvg(CHEVRON_DOWN_INNER, size)
 
@@ -106,3 +112,6 @@ export const imageOffSvg = (size: number): string => makeSvg(IMAGE_OFF_INNER, si
 
 /** maximize-2 图标(mermaid / 图片放大预览按钮)。 */
 export const maximizeSvg = (size: number): string => makeSvg(MAXIMIZE_2_INNER, size)
+
+/** ellipsis 图标(代码块更多选项按钮)。 */
+export const ellipsisSvg = (size: number): string => makeSvg(ELLIPSIS_INNER, size)

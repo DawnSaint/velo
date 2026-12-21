@@ -62,7 +62,9 @@
   .ProseMirror > ol,
   .ProseMirror > .velo-hr,
   .ProseMirror > p:has(.velo-image-inline),
-  .ProseMirror > .mermaid-node {
+  .ProseMirror > .mermaid-node,
+  .ProseMirror > .velo-code-header-widget,
+  .ProseMirror > blockquote:has(.velo-code-header-widget) {
     content-visibility: visible;
   }
 
@@ -208,7 +210,17 @@ img.ProseMirror-separator {
 .velo-editor .ProseMirror[contenteditable="false"] {
   .velo-code-lang-input-wrap {
     pointer-events: none;
-    opacity: 0.6;
+    opacity: 0.8;
+  }
+  /* 阅读模式下空语言块不显示灰色 plain text 占位,悬浮胶囊仅留复制与更多 */
+  .velo-code-header-widget[data-lang=""]:not(:has(+ pre.velo-folded)) {
+    .velo-code-lang-input-wrap,
+    .velo-code-capsule-sep {
+      display: none;
+    }
+    > .velo-code-capsule {
+      padding-left: 7px;
+    }
   }
   .mermaid-btn-delete,
   .mermaid-btn-toggle,
@@ -231,7 +243,13 @@ img.ProseMirror-separator {
   opacity: 0.25;
   transition: opacity 200ms ease;
 }
-.velo-editor.focus-mode .ProseMirror > .velo-focus-active {
+.velo-editor.focus-mode .ProseMirror > .velo-focus-active,
+.velo-editor.focus-mode .ProseMirror > .velo-code-header-widget:is(
+  :hover,
+  :focus-within,
+  [data-menu-open="true"],
+  :has(+ pre.velo-focus-active)
+) {
   opacity: 1;
 }
 

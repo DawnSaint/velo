@@ -9,6 +9,7 @@ export default {
     showLineNumbers: '显示行号',
     hideLineNumbers: '隐藏行号',
     copy: '复制代码',
+    moreOptions: '更多选项',
   },
   fold: {
     collapse: '折叠',

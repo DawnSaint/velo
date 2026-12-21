@@ -137,7 +137,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 - **`getTokensCached` 是 per-keystroke 关键路径**：`props.decorations(state)` 无脏区间钩子，每次 transaction 全量重跑；token LRU（cap 200）命中可跳过同步分词。缓存 token 而非 Decoration（token.offset 是块首相对偏移，与 doc 位置无关）。
 - **预扫 + 懒加载 lang**：启动只装 doc 实际 lang ∪ 5 项 `BASELINE_LANGS`；运行时 miss 用 `getLoadedLanguages()` 探活，异步 `ensureLanguage` 追加（不重建 highlighter）。主题同理，`ensureTheme` 只追加主题。
 - **mermaid 高亮旁路 shiki**：shiki 的 mermaid grammar 只出按行纯文本，改用自写 `tokenizeMermaid`（6 类），颜色从当前主题的 TextMate scope 提 hex 写进 `--shiki-light/dark`，随主题切换。
-- **code header 是 `Decoration.widget(pos, side:-1)`**：整块删除后 PM 不会自动删它，靠 plugin 缓存 `decoSet` + `prev.decoSet.map(tr.mapping, tr.doc)` 增量平移；增量更新提取 dirty range 时必须额外处理 `AttrStep`（`setNodeAttribute` 及其 undo/redo 的 `getMap()` 恒为 `StepMap.empty`，否则切语言后 header 与高亮不重建），widget 回调通过 `getPos()` 实时解析节点位置避免上方编辑后 pos 过期。mermaid 展开态传 `hideFoldBtn`，避免与自带 toolbar 打斗。
+- **code header 是 `Decoration.widget(pos, side:-1)`**：整块删除后 PM 不会自动删它，靠 plugin 缓存 `decoSet` + `prev.decoSet.map(tr.mapping, tr.doc)` 增量平移；增量更新提取 dirty range 时必须额外处理 `AttrStep`（`setNodeAttribute` 及其 undo/redo 的 `getMap()` 恒为 `StepMap.empty`，否则切语言后 header 与高亮不重建），widget 回调通过 `getPos()` 实时解析节点位置避免上方编辑后 pos 过期。展开态 `height: 0` 不占文档流高度（无需懒加载高度预留）：右上跨骑顶边悬浮胶囊（含自适应语言输入框、复制、`⋯` 更多菜单收纳自动换行与行号；由 hover 块/胶囊、聚焦、`data-menu-open` 或 `.ProseMirror:focus-within` + `pre.velo-code-active` 触发显现，selection-only 事务仅进出代码块时增量切换单个 `.velo-code-active` 节点装饰）、左侧 gutter 折叠按钮（固定 `left: -28px; top: 1.55em` 展开/折叠零位移，不设 `visibility: hidden` 使 hover 块前空白区即可显现，对齐 heading / list fold）；折叠态退化为纯展示紧凑圆角横条卡片（展示首行非空代码、过长省略号及末尾淡灰「语言 · 行数」，隐藏复制与 `⋯`，点击卡片任意区域可展开，展开/折叠通过 WAAPI 播放竖向高度动效）。`.ProseMirror > .velo-code-header-widget` 与含代码块的 `blockquote` 须设 `content-visibility: visible` 避免悬浮元素被 `contain: paint` 裁剪；mermaid 展开态传 `hideFoldBtn`，避免与自带 toolbar 打斗。
 - **wrap / 行号是 per-block 运行时视图态**：`codeWrapPlugin`（默认开启，跟踪的是"已关闭"集合）与 `codeLineNumberPlugin`（默认关闭）都用 `Set<number>` 挂 pos，不持久化、不进 schema / markdownIO。
 - **Mermaid 图片复制走浏览器图片剪贴板**：复制按钮与右键菜单共用同一条 `SVG → 内联主题变量 → canvas → PNG Blob` 管线；不支持图片剪贴板或渲染未完成时通过 Toast 明确报错。
 - **Mermaid 放大预览复用全局 `ImagePreviewLightbox`**：toolbar 放大按钮与双击 SVG 区域共用 `openMermaidPreview` → `useImagePreviewStore().openSvg()`；直接传递内联主题变量后的矢量 SVG 与 `--pele-bg` 底色渲染卡片（不走 PNG 光栅化，卡片不挂 `will-change: transform` 以保持矢量放大锐利，适应视口比例上限放宽至 2×）。
@@ -210,7 +210,7 @@ ProseMirror 的 NodeView / Decoration / Plugin 在 TS 中命令式创建 DOM 并
 
 | TS 文件 | class 前缀 | SCSS partial |
 | --- | --- | --- |
-| `nodes/CodeHighlightWidget.ts` | `velo-code-*`（header / fold / wrap / lang / copy） | `_editor-code.scss` |
+| `nodes/CodeHighlightWidget.ts` | `velo-code-*`（header / capsule / fold / more / wrap / line / copy / active） | `editor-code.css` |
 | `nodes/CodeLineNumberWidget.ts` | `velo-code-lineno*` | `_editor-code.scss` |
 | `nodes/MermaidDecoration.ts` | `mermaid-*` | `_mermaid.scss` |
 | `nodes/MathNodeViews.ts` | `math-*` | `_math.scss` |

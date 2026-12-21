@@ -9,6 +9,7 @@ export default {
     showLineNumbers: 'Show Line Numbers',
     hideLineNumbers: 'Hide Line Numbers',
     copy: 'Copy code',
+    moreOptions: 'More options',
   },
   fold: {
     collapse: 'Collapse',

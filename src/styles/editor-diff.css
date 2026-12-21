@@ -409,47 +409,15 @@ code.velo-diff-removed {
   outline-offset: 2px;
 }
 
-/* 变更代码块:header 与代码区之间那条缝用 inset 阴影画分隔线, */
-/* 让 header 的伪元素描边能连续越过接缝 */
-.velo-code-header-widget:not([data-lang='mermaid']):has(+ pre.velo-diff-changed) {
-  position: relative;
-  z-index: 2;
-  border-bottom-width: 0;
-  box-shadow: inset 0 -1px 0 var(--shiki-light-border);
-
-  &::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    border: 2px dotted var(--diff-fmt-line);
-    border-bottom: 0;
-    border-radius: 8px 8px 0 0;
-    pointer-events: none;
-  }
+/* 变更代码块:展开态直接给 <pre> 画点线描边,折叠态转嫁到紧凑卡片 */
+.velo-editor pre.velo-diff-changed:not([data-language='mermaid']) {
+  outline: 2px dotted var(--diff-fmt-line);
+  outline-offset: -2px;
 }
 
-.velo-code-header-widget + pre.velo-diff-changed {
-  margin-top: -2px;
-  padding-top: calc(0.75em + 3px);
-}
-
-.velo-code-header-widget:has(+ pre.velo-diff-changed.velo-folded)::after {
-  border-bottom: 2px dotted var(--diff-fmt-line);
-  border-radius: 8px;
-}
-
-html.dark .velo-code-header-widget:not([data-lang='mermaid']):has(+ pre.velo-diff-changed),
-.dark .velo-editor .velo-code-header-widget:not([data-lang='mermaid']):has(+ pre.velo-diff-changed),
-.velo-editor.dark .velo-code-header-widget:not([data-lang='mermaid']):has(+ pre.velo-diff-changed) {
-  box-shadow: inset 0 -1px 0 var(--shiki-dark-border);
-}
-
-/* 折叠态撤掉 inset 分隔线。dark 规则特异性(0,4,2)更高,三路各写一遍 */
-html.dark .velo-code-header-widget:has(+ pre.velo-diff-changed.velo-folded),
-.dark .velo-editor .velo-code-header-widget:has(+ pre.velo-diff-changed.velo-folded),
-.velo-editor.dark .velo-code-header-widget:has(+ pre.velo-diff-changed.velo-folded),
 .velo-code-header-widget:has(+ pre.velo-diff-changed.velo-folded) {
-  box-shadow: none;
+  outline: 2px dotted var(--diff-fmt-line);
+  outline-offset: -2px;
 }
 
 /* 段落拆分 / 合并的边界提示 badge:提示牌而非差异标记,保留 chip 形态 */

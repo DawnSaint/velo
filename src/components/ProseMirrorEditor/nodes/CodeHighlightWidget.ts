@@ -55,7 +55,7 @@ import {
 } from '@/lib/codeHighlight/codeBlockLangs'
 import { tokenizeMermaid } from '@/lib/codeHighlight/mermaidTokenizer'
 import { writeClipboardText } from '@/utils/clipboard'
-import { checkSvg, chevronDownSvg, copySvg, wrapTextSvg, nowrapSvg, listOrderedSvg, alignJustifySvg } from '@/components/icons/widgetIcons'
+import { checkSvg, chevronDownSvg, copySvg, ellipsisSvg, wrapTextSvg, listOrderedSvg } from '@/components/icons/widgetIcons'
 import { langIconSvg } from '@/lib/codeHighlight/langIcons'
 import { foldKey, isCodeBlockAncestorFolded } from './FoldDecoration'
 import { lineNumbersKey, isCodeBlockLineNumbersEnabled } from './CodeLineNumberWidget'
@@ -87,6 +87,10 @@ interface CodeHighlightState {
    *  增量更新策略:apply 里 map 旧 set → 只重建 dirty range 内的 code_block
    *  decoration → 存回 state。decorations() 直接返回缓存,不再每次全量重建。 */
   decoSet: DecorationSet | null
+  /** 当前选区(光标)所在的 code_block 节点 pos;null 表示选区不在单个 code_block 内。
+   *  用于给对应 <pre> 挂 `.velo-code-active`,配合 `.ProseMirror:focus-within` 在光标
+   *  落入代码块时唤出右上角悬浮胶囊。 */
+  activeCodePos: number | null
 }
 
 /** 工厂:每次调都从 store 同步拿当前主题,factory 内不能直接用 ref(模块
@@ -108,6 +112,7 @@ function makeInitialState(): CodeHighlightState {
     darkTheme: dark,
     seenSet: new Set<number>(),
     decoSet: null, // 首次 decorations() 调用时全量构建
+    activeCodePos: null,
   }
 }
 
@@ -116,6 +121,38 @@ export const codeHighlightKey = new PluginKey<CodeHighlightState>('codeHighlight
 /** header widget 的 spec.key 前缀。key 里还编码了块 pos / lang / 文本 hash /
  *  wrap / 行号状态;清理孤儿 decoration 时只按前缀认领本 plugin 的 widget。 */
 const CODE_HEADER_KEY_PREFIX = 'code-header:'
+/** 活跃代码块(光标在内) node decoration 的 spec.key 前缀。 */
+const CODE_ACTIVE_KEY_PREFIX = 'code-active:'
+
+/** 全局同一时刻只允许展开一个代码块 `⋯` 菜单,打开新菜单或销毁 view 时自动清理旧菜单。 */
+let closeActiveMoreMenu: (() => void) | null = null
+
+function dismissActiveMoreMenu(): void {
+  if (closeActiveMoreMenu) {
+    const close = closeActiveMoreMenu
+    closeActiveMoreMenu = null
+    close()
+  }
+}
+
+/** 获取当前选区所在单个 code_block 的节点起点 pos;跨块或在块外返回 null。 */
+function findActiveCodeBlockPos(state: EditorState): number | null {
+  const { $from, $to } = state.selection
+  if ($from.parent.type.name === 'code_block' && $from.sameParent($to)) {
+    return $from.before($from.depth)
+  }
+  return null
+}
+
+/** 为活跃 code_block 构造 `.velo-code-active` node decoration。 */
+function makeActiveDeco(doc: PMNode, pos: number | null): Decoration | null {
+  if (pos == null) return null
+  const node = doc.nodeAt(pos)
+  if (!node || node.type.name !== 'code_block') return null
+  return Decoration.node(pos, pos + node.nodeSize, { class: 'velo-code-active' }, {
+    key: `${CODE_ACTIVE_KEY_PREFIX}${pos}`,
+  })
+}
 
 // ============================================================
 //  Header widget factory —— prosemirror-view 接受 (view, getPos) => DOMNode
@@ -142,6 +179,101 @@ const CODE_HEADER_KEY_PREFIX = 'code-header:'
  * 跟随输入值变化。focus / 输入时在 body 上挂 fixed 定位下拉,点击候选项
  * 或 Enter 提交;setLang 触发 widget 重建(key 含 lang),新 input 自动显示新值。
  */
+/** 取代码块中第一行非空代码的行号、去首尾空白文本及前导空白长度;全空返回 null。 */
+function findFirstNonEmptyLine(code: string): { lineIndex: number; text: string; leading: number } | null {
+  const lines = code.split('\n')
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i]
+    const trimmedStart = raw.trimStart()
+    const trimmed = trimmedStart.trimEnd()
+    if (trimmed.length > 0) {
+      return {
+        lineIndex: i,
+        text: trimmed,
+        leading: raw.length - trimmedStart.length,
+      }
+    }
+  }
+  return null
+}
+
+/** 渲染折叠态首行非空代码预览:结构对齐 `<pre><code>` 以保证展开/折叠首行零垂直位移。 */
+function renderFoldPreview(
+  container: HTMLElement,
+  code: string,
+  lang: string,
+  hl: Highlighter | null,
+  lightTheme: string,
+  darkTheme: string,
+): void {
+  container.replaceChildren()
+  const info = findFirstNonEmptyLine(code)
+  if (!info) return
+
+  const codeEl = document.createElement('code')
+  codeEl.className = 'velo-code-fold-code'
+
+  if (lang && lang !== 'mermaid' && hl) {
+    const result = getTokensCached(hl, code, lang, lightTheme, darkTheme)
+    const lineTokens = result?.tokens[info.lineIndex]
+    if (lineTokens && lineTokens.length > 0) {
+      let skip = info.leading
+      let remaining = info.text.length
+      for (const token of lineTokens) {
+        if (remaining <= 0) break
+        let content = token.content
+        if (skip > 0) {
+          if (content.length <= skip) {
+            skip -= content.length
+            continue
+          }
+          content = content.slice(skip)
+          skip = 0
+        }
+        if (content.length > remaining) {
+          content = content.slice(0, remaining)
+        }
+        if (!content) continue
+        remaining -= content.length
+
+        const light = token.variants?.light?.color
+        const dark = token.variants?.dark?.color
+        if (light || dark) {
+          const span = document.createElement('span')
+          const parts: string[] = []
+          if (light) parts.push(`--shiki-light:${light}`)
+          if (dark) parts.push(`--shiki-dark:${dark}`)
+          span.setAttribute('style', parts.join(';'))
+          span.textContent = content
+          codeEl.appendChild(span)
+        } else {
+          codeEl.appendChild(document.createTextNode(content))
+        }
+      }
+      if (codeEl.childNodes.length > 0) {
+        container.appendChild(codeEl)
+        return
+      }
+    }
+  }
+
+  codeEl.textContent = info.text
+  container.appendChild(codeEl)
+}
+
+/** 折叠态末尾淡灰元信息:语言类型 + 行数。 */
+function formatFoldMeta(lang: string, code: string): string {
+  const lineCount = code.split('\n').length
+  const langLabel = lang || 'plain text'
+  return `${langLabel} · ${t('editor.code.lineCount', { count: lineCount })}`
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
 function makeHeaderDom(
   pos: number,
   lang: string,
@@ -154,6 +286,7 @@ function makeHeaderDom(
   toggleLineNumbers: () => void,
   setLang: (lang: string) => void,
   focusCode: () => void,
+  renderPreview: (el: HTMLElement, code: string) => void,
   hideFoldBtn: boolean = false,
 ): HTMLElement {
   const wrap = document.createElement('div')
@@ -162,16 +295,126 @@ function makeHeaderDom(
   wrap.setAttribute('data-pos', String(pos))
   wrap.setAttribute('data-lang', lang)
   wrap.setAttribute('data-fold-state', isFolded ? 'collapsed' : 'expanded')
+  if (isFolded && !hideFoldBtn) {
+    wrap.title = t('editor.fold.clickToExpand')
+  }
 
-  // 折叠 chevron —— 始终用 chevron-down,CSS rotate(-90deg) 实现折叠态。
-  // mermaid 展开态 hideFoldBtn=true → 跳过 chevron(避免与 mermaid toolbar
-  // toggle 打斗);其余 code_block 正常渲染。
+  let foldBtn: HTMLButtonElement | null = null
+  let onFoldStateChanged: ((collapsed: boolean) => void) | null = null
+  let activeFoldAnim: Animation | null = null
+
+  function isCurrentlyCollapsed(): boolean {
+    return wrap.getAttribute('data-fold-state') === 'collapsed'
+      || Boolean(wrap.nextElementSibling?.classList.contains('velo-folded'))
+  }
+
+  function cancelActiveFoldAnim(): void {
+    if (activeFoldAnim) {
+      activeFoldAnim.cancel()
+      activeFoldAnim = null
+    }
+  }
+
+  // 折叠态内容行:第一行非空代码(过长省略号) + 末尾淡灰「语言 · 行数」
+  const initialCode = getCode()
+  const foldSummary = document.createElement('div')
+  foldSummary.className = 'velo-code-fold-summary'
+  foldSummary.contentEditable = 'false'
+
+  const previewSpan = document.createElement('span')
+  previewSpan.className = 'velo-code-fold-preview'
+  renderPreview(previewSpan, initialCode)
+
+  const infoSpan = document.createElement('span')
+  infoSpan.className = 'velo-code-fold-info'
+  infoSpan.textContent = formatFoldMeta(lang, initialCode)
+
+  foldSummary.appendChild(previewSpan)
+  foldSummary.appendChild(infoSpan)
+
+  function triggerFoldToggle(): void {
+    dismissActiveMoreMenu()
+    cancelActiveFoldAnim()
+
+    const wasCollapsed = isCurrentlyCollapsed()
+    const nextCollapsed = !wasCollapsed
+    const pre = wrap.nextElementSibling instanceof HTMLElement
+      && wrap.nextElementSibling.tagName === 'PRE'
+      ? wrap.nextElementSibling
+      : null
+
+    const beforeHeight = wasCollapsed
+      ? wrap.getBoundingClientRect().height
+      : (pre ? pre.getBoundingClientRect().height : 0)
+
+    if (nextCollapsed) {
+      const liveCode = getCode()
+      renderPreview(previewSpan, liveCode)
+      infoSpan.textContent = formatFoldMeta(lang, liveCode)
+    }
+
+    // 与 heading / frontmatter fold 同范式(FoldDecoration.makeToggleButton /
+    // FrontmatterNodeView):widget key 不含折叠状态,fold toggle 复用旧 header
+    // DOM,factory 不重跑 → chevron 方向 + data-fold-state 不会自动翻。手动翻
+    // data-fold-state + title,让 CSS transition 察觉属性变化,播放 0↔-90deg 旋转。
+    wrap.setAttribute('data-fold-state', nextCollapsed ? 'collapsed' : 'expanded')
+    if (foldBtn) {
+      foldBtn.title = nextCollapsed ? t('editor.code.expand') : t('editor.code.fold')
+      foldBtn.setAttribute('aria-label', foldBtn.title)
+    }
+    wrap.title = nextCollapsed ? t('editor.fold.clickToExpand') : ''
+    onFoldStateChanged?.(nextCollapsed)
+    toggleFold()
+
+    if (prefersReducedMotion()) return
+    const animateTarget = nextCollapsed ? wrap : pre
+    if (!animateTarget || typeof animateTarget.animate !== 'function') return
+
+    const afterHeight = animateTarget.getBoundingClientRect().height
+    if (beforeHeight <= 0 || afterHeight <= 0 || Math.abs(beforeHeight - afterHeight) < 2) return
+
+    // 超长代码块限制动画起止跨度,避免离屏高度造成过快抽动
+    const maxAnimH = Math.max(window.innerHeight * 0.75, 480)
+    const fromH = nextCollapsed ? Math.min(beforeHeight, maxAnimH) : beforeHeight
+    const toH = nextCollapsed ? afterHeight : Math.min(afterHeight, maxAnimH)
+    if (Math.abs(fromH - toH) < 2) return
+
+    // 展开动画给 <pre> 临时加 overflow:hidden 做竖向展开裁切;
+    // 折叠动画不给 wrap 加 overflow:hidden,防止裁切位于 left:-28px 的左侧折叠按钮。
+    if (!nextCollapsed) {
+      animateTarget.style.overflow = 'hidden'
+    }
+    const anim = animateTarget.animate(
+      [
+        { height: `${fromH}px` },
+        { height: `${toH}px` },
+      ],
+      {
+        duration: 200,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+    )
+    activeFoldAnim = anim
+    const cleanup = () => {
+      if (!nextCollapsed) {
+        animateTarget.style.overflow = ''
+      }
+      if (activeFoldAnim === anim) activeFoldAnim = null
+    }
+    anim.onfinish = cleanup
+    anim.oncancel = cleanup
+  }
+
+  // 折叠 chevron —— 展开态与折叠态均固定在左侧 gutter 原位(对齐 heading / list fold toggle),
+  // 始终用 chevron-down,CSS rotate(-90deg) 实现折叠态。
+  // mermaid 展开态 hideFoldBtn=true → 跳过 chevron(避免与 mermaid toolbar toggle 打斗)。
   if (!hideFoldBtn) {
-    const foldBtn = document.createElement('button')
+    foldBtn = document.createElement('button')
     foldBtn.type = 'button'
     foldBtn.tabIndex = -1
     foldBtn.className = 'velo-icon-btn velo-code-fold-btn'
     foldBtn.title = isFolded ? t('editor.code.expand') : t('editor.code.fold')
+    foldBtn.setAttribute('aria-label', foldBtn.title)
     foldBtn.contentEditable = 'false'
     foldBtn.innerHTML = chevronDownSvg(14)
     foldBtn.addEventListener('mousedown', (e) => {
@@ -181,26 +424,32 @@ function makeHeaderDom(
     foldBtn.addEventListener('click', (e) => {
       e.preventDefault()
       e.stopPropagation()
-      // 与 heading / frontmatter fold 同范式(FoldDecoration.makeToggleButton /
-      // FrontmatterNodeView):widget key 不含折叠状态,fold toggle 复用旧 header
-      // DOM,factory 不重跑 → chevron 方向 + data-fold-state 不会自动翻。手动翻
-      // data-fold-state + title,让 CSS transition 察觉属性变化,播放 0↔-90deg
-      // 旋转;否则新 DOM 一开始就是终态(rotate -90deg),只会"闪烁一下直接变"。
-      // 仅本 chevron 会切换 code_block 折叠(heading/list 走各自 contentStart),
-      // wrap 的 data-fold-state 与 plugin state 一致,读它即当前态。
-      const next = wrap.getAttribute('data-fold-state') === 'collapsed'
-        ? 'expanded'
-        : 'collapsed'
-      wrap.setAttribute('data-fold-state', next)
-      foldBtn.title = next === 'collapsed' ? t('editor.code.expand') : t('editor.code.fold')
-      foldBtn.setAttribute('aria-label', foldBtn.title)
-      toggleFold()
+      triggerFoldToggle()
     })
     wrap.appendChild(foldBtn)
   }
 
-  // 语言输入框(替代旧按钮 + 浮层方案):input 值 = lang,icon 实时跟随,
-  // focus / 输入时在 body 上挂 fixed 下拉,点击候选项或 Enter 提交。
+  // 点击折叠态卡片的任意区域均可展开代码
+  wrap.addEventListener('mousedown', (e) => {
+    if (hideFoldBtn || !isCurrentlyCollapsed()) return
+    e.preventDefault()
+    e.stopPropagation()
+  })
+  wrap.addEventListener('click', (e) => {
+    if (hideFoldBtn || !isCurrentlyCollapsed()) return
+    e.preventDefault()
+    e.stopPropagation()
+    triggerFoldToggle()
+  })
+
+  wrap.appendChild(foldSummary)
+
+  // 右上角跨骑顶边悬浮胶囊(折叠态经 CSS display:contents 展平为紧凑横条卡片)
+  const capsule = document.createElement('div')
+  capsule.className = 'velo-code-capsule'
+  capsule.contentEditable = 'false'
+
+  // 语言输入框:icon + 自适应宽度 input,focus / 输入时在 body 上挂 fixed 下拉
   const langWrap = document.createElement('div')
   langWrap.className = 'velo-code-lang-input-wrap'
   langWrap.contentEditable = 'false'
@@ -209,19 +458,38 @@ function makeHeaderDom(
   iconSpan.className = 'velo-code-lang-icon'
   iconSpan.innerHTML = langIconSvg(lang, 14)
 
+  const langSizer = document.createElement('span')
+  langSizer.className = 'velo-code-lang-sizer'
+
   const langInput = document.createElement('input')
   langInput.type = 'text'
   langInput.className = 'velo-code-lang-input'
   langInput.value = lang
   langInput.placeholder = 'plain text'
   langInput.spellcheck = false
+  langInput.readOnly = isFolded
+  if (isFolded) langInput.tabIndex = -1
   langInput.setAttribute('aria-label', t('editor.code.languageAria'))
   langInput.contentEditable = 'false'
 
+  function syncLangSizer(): void {
+    langSizer.dataset.value = langInput.value || langInput.placeholder
+  }
+  syncLangSizer()
+
   let dropdown: HTMLDivElement | null = null
+  let moreMenu: HTMLDivElement | null = null
   let committed = false
   // 键盘高亮索引(-1 = 无高亮,0..N = 第 N 个候选项)
   let highlightIndex = -1
+
+  function syncMenuOpenAttr(): void {
+    if (dropdown || moreMenu) {
+      wrap.setAttribute('data-menu-open', 'true')
+    } else {
+      wrap.removeAttribute('data-menu-open')
+    }
+  }
 
   function updateIcon(value: string): void {
     iconSpan.innerHTML = langIconSvg(value, 14)
@@ -238,9 +506,16 @@ function makeHeaderDom(
 
   function updateDropdownPosition(): void {
     if (!dropdown || !langInput.isConnected) return
-    const rect = langInput.getBoundingClientRect()
-    dropdown.style.top = `${rect.bottom + 2}px`
-    dropdown.style.left = `${Math.max(8, Math.min(rect.left, window.innerWidth - 188))}px`
+    const rect = langWrap.getBoundingClientRect()
+    const dropdownWidth = 192
+    const dropdownMaxH = 240
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - dropdownWidth - 8))
+    const spaceBelow = window.innerHeight - rect.bottom - 8
+    const top = spaceBelow >= Math.min(dropdownMaxH, 160) || rect.top < 180
+      ? rect.bottom + 6
+      : Math.max(8, rect.top - Math.min(dropdown.offsetHeight || dropdownMaxH, dropdownMaxH) - 6)
+    dropdown.style.top = `${top}px`
+    dropdown.style.left = `${left}px`
   }
 
   /** 把语言名中匹配 query 的部分用 <b> 包裹,其余 escape。 */
@@ -291,17 +566,20 @@ function makeHeaderDom(
   }
 
   function showDropdown(): void {
+    dismissActiveMoreMenu()
     if (dropdown) {
       updateDropdownPosition()
       renderDropdownItems()
+      syncMenuOpenAttr()
       return
     }
     dropdown = document.createElement('div')
     dropdown.className = 'velo-lang-dropdown'
     document.body.appendChild(dropdown)
     attachVeloScroll(dropdown)
-    updateDropdownPosition()
     renderDropdownItems()
+    updateDropdownPosition()
+    syncMenuOpenAttr()
     window.addEventListener('scroll', updateDropdownPosition, { capture: true, passive: true })
     window.addEventListener('resize', updateDropdownPosition)
   }
@@ -312,8 +590,20 @@ function makeHeaderDom(
     dropdown.remove()
     dropdown = null
     highlightIndex = -1
+    syncMenuOpenAttr()
     window.removeEventListener('scroll', updateDropdownPosition, { capture: true } as EventListenerOptions)
     window.removeEventListener('resize', updateDropdownPosition)
+  }
+
+  onFoldStateChanged = (collapsed: boolean) => {
+    langInput.readOnly = collapsed
+    if (collapsed) {
+      langInput.tabIndex = -1
+      hideDropdown()
+      if (document.activeElement === langInput) langInput.blur()
+    } else {
+      langInput.removeAttribute('tabindex')
+    }
   }
 
   /** 直接用输入框当前值提交(不做精确匹配 / 取首项等智能解析)。 */
@@ -326,6 +616,7 @@ function makeHeaderDom(
     if (committed) return
     committed = true
     langInput.value = value
+    syncLangSizer()
     updateIcon(value)
     hideDropdown()
     if (value !== lang) {
@@ -340,7 +631,7 @@ function makeHeaderDom(
   // mousedown + click 都 stopPropagation(不 preventDefault),让 input 可获得焦点。
   // **click 必须也 stop**:index.vue 外层卡片有 @click="onCardClick" → focusEditor(),
   // click 不拦会冒泡到卡片 → 焦点被抢回编辑器 → input 失焦(光标"自动移出"根因)。
-  // fold/copy 按钮在 click 上也 stopPropagation 了,同因。
+  // fold/copy/more 按钮在 click 上也 stopPropagation 了,同因。
   langWrap.addEventListener('mousedown', (e) => {
     e.stopPropagation()
   })
@@ -349,6 +640,7 @@ function makeHeaderDom(
   })
   langInput.addEventListener('input', () => {
     committed = false
+    syncLangSizer()
     updateIcon(langInput.value)
     highlightIndex = -1
     if (dropdown) {
@@ -378,6 +670,7 @@ function makeHeaderDom(
     if (e.key === 'Escape') {
       e.preventDefault()
       langInput.value = lang
+      syncLangSizer()
       updateIcon(lang)
       hideDropdown()
       langInput.blur()
@@ -420,65 +713,25 @@ function makeHeaderDom(
     }
   })
 
+  langSizer.appendChild(langInput)
   langWrap.appendChild(iconSpan)
-  langWrap.appendChild(langInput)
-  wrap.appendChild(langWrap)
+  langWrap.appendChild(langSizer)
+  capsule.appendChild(langWrap)
 
-  // 折叠态行数摘要(展开态 CSS 隐藏)
-  const lineCount = getCode().split('\n').length
-  const infoSpan = document.createElement('span')
-  infoSpan.className = 'velo-code-fold-info'
-  infoSpan.textContent = t('editor.code.lineCount', { count: lineCount })
-  wrap.appendChild(infoSpan)
-
-  // 自动换行 toggle 按钮(wrap):点击切换 pre 的 white-space 模式。
-  // 与 fold/copy 按钮同款 mousedown preventDefault + stopPropagation +
-  // click stopPropagation(防 index.vue onCardClick 抣焦点)。
-  const wrapBtn = document.createElement('button')
-  wrapBtn.type = 'button'
-  wrapBtn.tabIndex = -1
-  wrapBtn.className = 'velo-icon-btn velo-code-wrap-btn'
-  wrapBtn.title = isWrapped ? t('editor.code.unwrap') : t('editor.code.wrap')
-  wrapBtn.contentEditable = 'false'
-  wrapBtn.innerHTML = isWrapped ? wrapTextSvg(14) : nowrapSvg(14)
-  wrapBtn.addEventListener('mousedown', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-  })
-  wrapBtn.addEventListener('click', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    toggleWrap()
-  })
-  wrap.appendChild(wrapBtn)
-
-  // 行号 toggle 按钮:点击切换本 code_block 的行号显隐(per-block 粒度)。
-  // 与 wrap 按钮同范式:active 态高亮(主色 + 全不透明)。
-  const lineBtn = document.createElement('button')
-  lineBtn.type = 'button'
-  lineBtn.tabIndex = -1
-  lineBtn.className = 'velo-icon-btn velo-code-line-btn'
-  lineBtn.title = hasLineNumbers ? t('editor.code.hideLineNumbers') : t('editor.code.showLineNumbers')
-  lineBtn.contentEditable = 'false'
-  lineBtn.innerHTML = hasLineNumbers ? listOrderedSvg(14) : alignJustifySvg(14)
-  lineBtn.addEventListener('mousedown', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-  })
-  lineBtn.addEventListener('click', (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    toggleLineNumbers()
-  })
-  wrap.appendChild(lineBtn)
+  // 胶囊内语言区与操作按钮间的发丝分隔线
+  const sep = document.createElement('span')
+  sep.className = 'velo-code-capsule-sep'
+  sep.setAttribute('aria-hidden', 'true')
+  capsule.appendChild(sep)
 
   // 复制按钮 —— widget 内部直接 await,避免跨组件 async 时序问题
   const copyBtn = document.createElement('button')
   copyBtn.type = 'button'
   copyBtn.tabIndex = -1
-  copyBtn.className = 'velo-icon-btn'
+  copyBtn.className = 'velo-icon-btn velo-code-copy-btn'
   copyBtn.setAttribute('data-testid', 'code-copy-btn')
   copyBtn.title = t('editor.code.copy')
+  copyBtn.setAttribute('aria-label', copyBtn.title)
   copyBtn.contentEditable = 'false'
   copyBtn.innerHTML = copySvg(12)
   copyBtn.addEventListener('mousedown', (e) => {
@@ -491,7 +744,149 @@ function makeHeaderDom(
     const code = getCode()
     await writeToClipboard(code, copyBtn)
   })
-  wrap.appendChild(copyBtn)
+  capsule.appendChild(copyBtn)
+
+  // 更多选项按钮(⋯):点击弹出挂在 body 的小菜单,收纳「自动换行」与「显示行号」
+  const moreBtn = document.createElement('button')
+  moreBtn.type = 'button'
+  moreBtn.tabIndex = -1
+  moreBtn.className = 'velo-icon-btn velo-code-more-btn'
+  moreBtn.setAttribute('data-testid', 'code-more-btn')
+  moreBtn.title = t('editor.code.moreOptions')
+  moreBtn.setAttribute('aria-label', moreBtn.title)
+  moreBtn.setAttribute('aria-haspopup', 'menu')
+  moreBtn.setAttribute('aria-expanded', 'false')
+  moreBtn.contentEditable = 'false'
+  moreBtn.innerHTML = ellipsisSvg(14)
+
+  function onOutsideMoreMenuMouseDown(e: MouseEvent): void {
+    const target = e.target as Node | null
+    if (!target) return
+    if (moreMenu?.contains(target) || moreBtn.contains(target)) return
+    hideMoreMenu()
+  }
+
+  function onMoreMenuKeyDown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      hideMoreMenu()
+    }
+  }
+
+  function onMoreMenuViewportChange(): void {
+    hideMoreMenu()
+  }
+
+  function hideMoreMenu(): void {
+    if (!moreMenu) return
+    moreMenu.remove()
+    moreMenu = null
+    moreBtn.setAttribute('aria-expanded', 'false')
+    syncMenuOpenAttr()
+    document.removeEventListener('mousedown', onOutsideMoreMenuMouseDown, true)
+    document.removeEventListener('keydown', onMoreMenuKeyDown, true)
+    window.removeEventListener('scroll', onMoreMenuViewportChange, true)
+    window.removeEventListener('resize', onMoreMenuViewportChange)
+    if (closeActiveMoreMenu === hideMoreMenu) {
+      closeActiveMoreMenu = null
+    }
+  }
+
+  function makeMoreMenuItem(
+    className: string,
+    testId: string,
+    iconHtml: string,
+    label: string,
+    checked: boolean,
+    onSelect: () => void,
+  ): HTMLButtonElement {
+    const item = document.createElement('button')
+    item.type = 'button'
+    item.role = 'menuitemcheckbox'
+    item.className = `velo-code-more-item ${className}`
+    item.setAttribute('data-testid', testId)
+    item.setAttribute('aria-checked', String(checked))
+    item.innerHTML =
+      `<span class="velo-code-more-item-icon">${iconHtml}</span>`
+      + `<span class="velo-code-more-item-label">${escapeHtml(label)}</span>`
+      + `<span class="velo-code-more-item-check">${checked ? checkSvg(13) : ''}</span>`
+    item.addEventListener('mousedown', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+    })
+    item.addEventListener('click', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      hideMoreMenu()
+      onSelect()
+    })
+    return item
+  }
+
+  function showMoreMenu(): void {
+    hideDropdown()
+    dismissActiveMoreMenu()
+    const menu = document.createElement('div')
+    menu.className = 'velo-code-more-menu'
+    menu.setAttribute('role', 'menu')
+
+    menu.appendChild(makeMoreMenuItem(
+      'velo-code-wrap-btn',
+      'code-wrap-btn',
+      wrapTextSvg(14),
+      t('editor.code.wrap'),
+      isWrapped,
+      toggleWrap,
+    ))
+    menu.appendChild(makeMoreMenuItem(
+      'velo-code-line-btn',
+      'code-line-btn',
+      listOrderedSvg(14),
+      t('editor.code.showLineNumbers'),
+      hasLineNumbers,
+      toggleLineNumbers,
+    ))
+
+    document.body.appendChild(menu)
+    moreMenu = menu
+    moreBtn.setAttribute('aria-expanded', 'true')
+    syncMenuOpenAttr()
+    closeActiveMoreMenu = hideMoreMenu
+
+    const btnRect = moreBtn.getBoundingClientRect()
+    const menuRect = menu.getBoundingClientRect()
+    const menuW = menuRect.width || 168
+    const menuH = menuRect.height || 80
+    const left = Math.max(8, Math.min(btnRect.right - menuW, window.innerWidth - menuW - 8))
+    const spaceBelow = window.innerHeight - btnRect.bottom - 8
+    const top = spaceBelow >= menuH + 6 || btnRect.top < menuH + 14
+      ? btnRect.bottom + 6
+      : Math.max(8, btnRect.top - menuH - 6)
+    menu.style.top = `${top}px`
+    menu.style.left = `${left}px`
+
+    document.addEventListener('mousedown', onOutsideMoreMenuMouseDown, true)
+    document.addEventListener('keydown', onMoreMenuKeyDown, true)
+    window.addEventListener('scroll', onMoreMenuViewportChange, true)
+    window.addEventListener('resize', onMoreMenuViewportChange)
+  }
+
+  moreBtn.addEventListener('mousedown', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+  })
+  moreBtn.addEventListener('click', (e) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (moreMenu) {
+      hideMoreMenu()
+    } else {
+      showMoreMenu()
+    }
+  })
+  capsule.appendChild(moreBtn)
+
+  wrap.appendChild(capsule)
 
   return wrap
 }
@@ -670,12 +1065,12 @@ function buildDecosForCodeBlock(
   const hasLineNumbers = isCodeBlockLineNumbersEnabled(pos)
   if (isCodeBlockAncestorFolded(pos)) return []
   if (renderHeader) {
-    // pre 标记"header 已就位":CSS 据此关闭懒加载高度预留(::before 占位条
-    // → 真实 header,两态外框高度相等,见 _editor-code.scss)。与 header widget
-    // 同一门控(同视口/同 seen),PM 会把多个 node decoration 的 class 合并
-    // (velo-folded / data-velo-wrap / 此处共存的既有路径)。
-    decos.push(Decoration.node(pos, pos + node.nodeSize, { class: 'velo-code-has-header' }))
-    const key = `${CODE_HEADER_KEY_PREFIX}${pos}:${lang}:${hashCode(code)}:${isWrapped}:${hasLineNumbers}:${currentLocale.value}`
+    // 折叠态首行预览依赖 shiki 主题与语言加载态:把 theme + token 就绪标记编入 key,
+    // 确保切主题或懒加载 grammar 完成后,已折叠块也能原地刷出 shiki 高亮。
+    const previewColored = Boolean(
+      lang && !isMermaid && hl && getTokensCached(hl, code, lang, lightTheme, darkTheme),
+    )
+    const key = `${CODE_HEADER_KEY_PREFIX}${pos}:${lang}:${hashCode(code)}:${isWrapped}:${hasLineNumbers}:${currentLocale.value}:${lightTheme}:${darkTheme}:${previewColored ? 1 : 0}`
     decos.push(
       Decoration.widget(pos, (view, getPos) => {
         const resolvePos = () => {
@@ -714,6 +1109,17 @@ function buildDecosForCodeBlock(
             view.focus()
             const $pos = view.state.doc.resolve(resolvePos() + 1)
             view.dispatch(view.state.tr.setSelection(TextSelection.near($pos)))
+          },
+          (el: HTMLElement, liveCode: string) => {
+            const s = view && !view.isDestroyed ? codeHighlightKey.getState(view.state) : null
+            renderFoldPreview(
+              el,
+              liveCode,
+              lang,
+              s?.highlighter ?? hl,
+              s?.lightTheme ?? lightTheme,
+              s?.darkTheme ?? darkTheme,
+            )
           },
           mermaidExpanded,
         )
@@ -790,6 +1196,7 @@ function buildDecorations(
   lightTheme: string,
   darkTheme: string,
   seenSet: Set<number>,
+  activeCodePos: number | null,
 ): DecorationSet {
   const decos: Decoration[] = []
   const foldState = foldKey.getState(state)
@@ -812,6 +1219,8 @@ function buildDecorations(
       state.doc, node, pos, isFolded, mermaidExpanded, hl, lightTheme, darkTheme,
     ))
   }
+  const activeDeco = makeActiveDeco(state.doc, activeCodePos)
+  if (activeDeco) decos.push(activeDeco)
   return DecorationSet.create(state.doc, decos)
 }
 
@@ -897,16 +1306,35 @@ function applyViewportSticky(
   return { ...prev, seenSet, decoSet: prev.decoSet.add(newState.doc, newDecos) }
 }
 
+/** 同步 DecoSet 中唯一的 `.velo-code-active` 装饰,不触碰 token 或 widget。 */
+function syncActiveDeco(
+  set: DecorationSet,
+  doc: PMNode,
+  activeCodePos: number | null,
+): DecorationSet {
+  const stale = set.find(
+    undefined, undefined,
+    spec => typeof spec?.key === 'string' && spec.key.startsWith(CODE_ACTIVE_KEY_PREFIX),
+  )
+  let next = stale.length ? set.remove(stale) : set
+  const activeDeco = makeActiveDeco(doc, activeCodePos)
+  if (activeDeco) next = next.add(doc, [activeDeco])
+  return next
+}
+
 export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
   key: codeHighlightKey,
   state: {
-    init() {
+    init(_config, state) {
       // 同步从 cached highlighter 拿 hl(PM mount 时 App.vue codeBlockReady
       // 守门已 await getHighlighter() 完成 → cachedHighlighter 必然非空),
       // initialState.highlighter 直接填好,plugin.decorations 第一次跑就
       // 写 token inline style → 首屏零闪烁。
       // 主题从 store 读,App.vue setup 顶层 initSettings() 已 hydrate 完。
-      return makeInitialState()
+      return {
+        ...makeInitialState(),
+        activeCodePos: findActiveCodeBlockPos(state),
+      }
     },
     apply(tr, prev, _oldState, newState) {
       const meta = tr.getMeta(codeHighlightKey) as
@@ -914,6 +1342,7 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
         | undefined
       // docChanged:seenSet 平移到新 doc 坐标(块删除自然失效)
       const seenSet = mapSeenSet(prev.seenSet, tr)
+      const activeCodePos = findActiveCodeBlockPos(newState)
       // 主题/highlighter 变化或语言加载完成 → 全量重建
       if (meta) {
         return {
@@ -922,6 +1351,7 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
           darkTheme: meta.darkTheme ?? prev.darkTheme,
           seenSet,
           decoSet: null,
+          activeCodePos,
         }
       }
       // fold / mermaid / codeWrap / lineNumbers / locale 状态变化 → header 渲染变化 → 全量重建
@@ -932,7 +1362,7 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
         || tr.getMeta(lineNumbersKey)
         || tr.getMeta(LOCALE_CHANGED_META)
       ) {
-        return { ...prev, seenSet, decoSet: null }
+        return { ...prev, seenSet, activeCodePos, decoSet: null }
       }
       // viewport 变化(滚动)→ 粘性增量:只**追加**新进视口块的 decoration,
       // 已装饰块(含滚出视口的)原样保留,滚回已访问区域零重建零闪烁。
@@ -942,24 +1372,39 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
       if (tr.getMeta(viewportKey)) {
         if (!prev.decoSet) {
           const built = buildDecorations(
-            newState, prev.highlighter, prev.lightTheme, prev.darkTheme, seenSet,
+            newState, prev.highlighter, prev.lightTheme, prev.darkTheme, seenSet, activeCodePos,
           )
-          return { ...prev, seenSet, decoSet: built }
+          return { ...prev, seenSet, activeCodePos, decoSet: built }
         }
-        return applyViewportSticky(prev, seenSet, newState)
+        const nextState = applyViewportSticky(prev, seenSet, newState)
+        if (activeCodePos !== prev.activeCodePos && nextState.decoSet) {
+          return {
+            ...nextState,
+            activeCodePos,
+            decoSet: syncActiveDeco(nextState.decoSet, newState.doc, activeCodePos),
+          }
+        }
+        return { ...nextState, activeCodePos }
       }
-      // selection-only 交易(光标移动 / 选区变化):decorations 不变,返回同一引用
-      // → PM 跳过 decoration diff,不重建 DOM。
+      // selection-only 交易(光标移动 / 选区变化):
+      // 绝大多数移动(块外移动 / 同一代码块内移动)activeCodePos 不变 → 返回同一引用,
+      // PM 跳过 decoration diff;仅进出 / 跨代码块时增量替换单个 node decoration。
       if (!tr.docChanged) {
-        return prev
+        if (activeCodePos === prev.activeCodePos) return prev
+        if (!prev.decoSet) return { ...prev, activeCodePos }
+        return {
+          ...prev,
+          activeCodePos,
+          decoSet: syncActiveDeco(prev.decoSet, newState.doc, activeCodePos),
+        }
       }
       // prev.decoSet 为 null:全量构建并落盘(原实现只保持 null,导致 decoSet
       // 永远为 null、decorations() 每次 update 都全量重建 —— 增量路径是死代码)
       if (!prev.decoSet) {
         const built = buildDecorations(
-          newState, prev.highlighter, prev.lightTheme, prev.darkTheme, seenSet,
+          newState, prev.highlighter, prev.lightTheme, prev.darkTheme, seenSet, activeCodePos,
         )
-        return { ...prev, seenSet, decoSet: built }
+        return { ...prev, seenSet, activeCodePos, decoSet: built }
       }
 
       // 增量更新:map 旧 set → 清孤儿 header → 只重建 dirty range 内块的 decoration
@@ -988,7 +1433,10 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
         }
       }
       if (dirtyRanges.length === 0) {
-        return { ...prev, seenSet, decoSet: newSet }
+        if (activeCodePos !== prev.activeCodePos) {
+          newSet = syncActiveDeco(newSet, tr.doc, activeCodePos)
+        }
+        return { ...prev, seenSet, activeCodePos, decoSet: newSet }
       }
 
       // 找到与 dirty ranges 有交集的 code_block / frontmatter
@@ -1016,7 +1464,10 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
       }
 
       if (affectedCodeBlocks.length === 0 && affectedFrontmatters.length === 0) {
-        return { ...prev, seenSet, decoSet: newSet }
+        if (activeCodePos !== prev.activeCodePos) {
+          newSet = syncActiveDeco(newSet, tr.doc, activeCodePos)
+        }
+        return { ...prev, seenSet, activeCodePos, decoSet: newSet }
       }
 
       // 移除受影响节点的旧 decoration,再重建添加
@@ -1054,8 +1505,9 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
       if (newDecos.length > 0) {
         newSet = newSet.add(tr.doc, newDecos)
       }
+      newSet = syncActiveDeco(newSet, tr.doc, activeCodePos)
 
-      return { ...prev, seenSet, decoSet: newSet }
+      return { ...prev, seenSet, activeCodePos, decoSet: newSet }
     },
   },
   props: {
@@ -1064,7 +1516,9 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
       if (!s) return null
       // decoSet 为 null:全量重建(首次加载 / 主题切换 / fold/mermaid 变化)
       if (!s.decoSet) {
-        return buildDecorations(state, s.highlighter, s.lightTheme, s.darkTheme, s.seenSet)
+        return buildDecorations(
+          state, s.highlighter, s.lightTheme, s.darkTheme, s.seenSet, s.activeCodePos,
+        )
       }
       return s.decoSet
     },
@@ -1145,6 +1599,7 @@ export const codeHighlightPlugin = new Plugin<CodeHighlightState>({
     })
     return {
       destroy: () => {
+        dismissActiveMoreMenu()
         if (rafId) {
           cancelAnimationFrame(rafId)
           rafId = 0

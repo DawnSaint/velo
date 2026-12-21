@@ -18,7 +18,7 @@
 
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { EditorState } from 'prosemirror-state'
+import { EditorState, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
 import { history, redo, undo } from 'prosemirror-history'
 import { schema } from '../editor/schema'
@@ -41,6 +41,8 @@ import {
   __resetHighlighterForTest,
 } from '@/lib/codeHighlight/codeBlockLangs'
 import { foldDecoration, foldKey } from '../nodes/FoldDecoration'
+import { codeWrapPlugin } from '../nodes/CodeWrapPlugin'
+import { codeLineNumberPlugin } from '../nodes/CodeLineNumberWidget'
 import { mermaidDecoration, mermaidDecoKey } from '../nodes/MermaidDecoration'
 import { frontmatterNodeViewPlugin } from '../nodes/FrontmatterNodeView'
 import { viewportPlugin, viewportKey } from '../nodes/viewportPlugin'
@@ -358,36 +360,106 @@ describe('codeHighlightPlugin', () => {
     view.destroy()
   })
 
-  it('11. header 始终可见(非 hover-gated),含 fold + lang input + wrap + 行号 + copy', async () => {
-    // header 取代旧 hover-gated toolbar,始终可见。
-    // 验证结构正确:fold chevron + lang input wrap + fold-info + wrap + 行号 + copy。
-    // 行号 toggle 是 b15dcac 把行号从全局设置改成 per-block 开关时加进来的第 6 个子节点。
+  it('11. 悬浮胶囊结构:左侧 gutter fold + 折叠摘要 + 右上胶囊(lang / copy / ⋯ 菜单)', async () => {
     const view = makeView('```js\nx\n```')
     await flushHighlighter()
     const header = view.dom.querySelector('.velo-code-header-widget') as HTMLElement | null
     const foldBtn = view.dom.querySelector('.velo-code-fold-btn') as HTMLElement | null
+    const capsule = view.dom.querySelector('.velo-code-capsule') as HTMLElement | null
     const langInputWrap = view.dom.querySelector('.velo-code-lang-input-wrap') as HTMLElement | null
-    const wrapBtn = view.dom.querySelector('.velo-code-wrap-btn') as HTMLElement | null
-    const lineBtn = view.dom.querySelector('.velo-code-line-btn') as HTMLElement | null
     const copyBtn = view.dom.querySelector('[data-testid="code-copy-btn"]') as HTMLElement | null
+    const moreBtn = view.dom.querySelector('[data-testid="code-more-btn"]') as HTMLElement | null
     expect(header).not.toBeNull()
     expect(foldBtn).not.toBeNull()
+    expect(capsule).not.toBeNull()
     expect(langInputWrap).not.toBeNull()
-    expect(wrapBtn).not.toBeNull()
-    expect(lineBtn).not.toBeNull()
     expect(copyBtn).not.toBeNull()
-    // header 内有 fold + lang-input-wrap + fold-info + wrap + 行号 + copy 六个子节点
-    expect(header!.children.length).toBe(6)
+    expect(moreBtn).not.toBeNull()
+    // header 直接子节点:fold + fold-summary + capsule
+    expect(header!.children.length).toBe(3)
+    expect(header!.querySelector('.velo-code-fold-preview')?.textContent).toBe('x')
+    expect(header!.querySelector('.velo-code-fold-info')?.textContent).toContain('js · ')
     // 按钮有 type='button'(防止 ProseMirror 把它当 form submit 截走)
     expect((foldBtn as HTMLButtonElement).type).toBe('button')
     expect((copyBtn as HTMLButtonElement).type).toBe('button')
-    expect((lineBtn as HTMLButtonElement).type).toBe('button')
-    // lang input wrap 内含 icon span + input
+    expect((moreBtn as HTMLButtonElement).type).toBe('button')
+    // 换行与行号收纳在 ⋯ 菜单内,未展开前不常驻在胶囊中
+    expect(view.dom.querySelector('.velo-code-wrap-btn')).toBeNull()
+    expect(view.dom.querySelector('.velo-code-line-btn')).toBeNull()
+    // lang input wrap 内含 icon span + sizer + input
     const langInput = langInputWrap!.querySelector('.velo-code-lang-input') as HTMLInputElement | null
     expect(langInput).not.toBeNull()
     expect(langInput!.value).toBe('js')
     // data-fold-state 默认 expanded
     expect(header!.getAttribute('data-fold-state')).toBe('expanded')
+    view.destroy()
+  })
+
+  it('11b. ⋯ 更多菜单:点击展开/切换自动换行与行号,Escape/外部点击关闭', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const state = EditorState.create({
+      schema,
+      doc: fromMarkdown('```js\nconst a = 1\nconst b = 2\n```', schema),
+      plugins: [codeHighlightPlugin, codeWrapPlugin, codeLineNumberPlugin],
+    })
+    const view = new EditorView(container, { state })
+    await flushHighlighter()
+
+    const getHeader = () => view.dom.querySelector('.velo-code-header-widget') as HTMLElement
+    const getMoreBtn = () => view.dom.querySelector('[data-testid="code-more-btn"]') as HTMLButtonElement
+
+    // 打开 ⋯ 菜单
+    getMoreBtn().click()
+    const menu1 = document.querySelector('.velo-code-more-menu') as HTMLElement | null
+    expect(menu1).not.toBeNull()
+    expect(getHeader().getAttribute('data-menu-open')).toBe('true')
+    const wrapItem = menu1!.querySelector('[data-testid="code-wrap-btn"]') as HTMLButtonElement
+    const lineItem = menu1!.querySelector('[data-testid="code-line-btn"]') as HTMLButtonElement
+    expect(wrapItem.getAttribute('aria-checked')).toBe('true')
+    expect(lineItem.getAttribute('aria-checked')).toBe('false')
+
+    // 点击「显示行号」→ 菜单关闭,行号开启
+    lineItem.click()
+    expect(document.querySelector('.velo-code-more-menu')).toBeNull()
+    expect(view.dom.querySelectorAll('.velo-code-lineno').length).toBe(2)
+
+    // 再次打开菜单 → 行号已勾选,点击关闭自动换行
+    getMoreBtn().click()
+    const menu2 = document.querySelector('.velo-code-more-menu') as HTMLElement
+    expect(menu2.querySelector('[data-testid="code-line-btn"]')?.getAttribute('aria-checked')).toBe('true')
+    ;(menu2.querySelector('[data-testid="code-wrap-btn"]') as HTMLButtonElement).click()
+    expect(document.querySelector('.velo-code-more-menu')).toBeNull()
+    expect(view.dom.querySelector('pre')?.getAttribute('data-velo-wrap')).toBeNull()
+    expect(getMoreBtn().getAttribute('data-has-custom-view')).toBeNull()
+
+    // 再次打开 → Escape 关闭
+    getMoreBtn().click()
+    expect(document.querySelector('.velo-code-more-menu')).not.toBeNull()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(document.querySelector('.velo-code-more-menu')).toBeNull()
+    expect(getHeader().getAttribute('data-menu-open')).toBeNull()
+
+    view.destroy()
+  })
+
+  it('11c. 光标进出代码块动态切换 pre.velo-code-active', async () => {
+    const view = makeView('上方段落\n\n```js\nconst x = 1\n```\n\n下方段落')
+    await flushHighlighter()
+
+    const pre = () => view.dom.querySelector('pre') as HTMLElement
+    // 初始光标在上方段落 → 无 velo-code-active
+    expect(pre().classList.contains('velo-code-active')).toBe(false)
+
+    // 光标落入代码块内部 → 挂上 velo-code-active
+    const codePos = findCodeBlockPos(view)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, codePos + 1)))
+    expect(pre().classList.contains('velo-code-active')).toBe(true)
+
+    // 光标移回上方段落 → 移除 velo-code-active
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1)))
+    expect(pre().classList.contains('velo-code-active')).toBe(false)
+
     view.destroy()
   })
 
@@ -665,6 +737,41 @@ describe('codeHighlight helpers', () => {
     foldBtnAfter!.click()
     const preFinal = view.dom.querySelector('pre')
     expect(preFinal?.classList.contains('velo-folded')).toBe(false)
+    view.destroy()
+  })
+
+  it('code_block 折叠摘要展示首行非空代码 + 语言与行数,点击折叠卡片任意位置即可展开', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const state = EditorState.create({
+      schema,
+      doc: fromMarkdown('```ts\n\n  const answer = 42\n  console.log(answer)\n```', schema),
+      plugins: [codeHighlightPlugin, foldDecoration],
+    })
+    const view = new EditorView(container, { state })
+    await flushHighlighter()
+
+    const foldBtn = view.dom.querySelector('.velo-code-fold-btn') as HTMLElement
+    foldBtn.click()
+
+    const header = view.dom.querySelector('.velo-code-header-widget') as HTMLElement
+    const preview = header.querySelector('.velo-code-fold-preview') as HTMLElement
+    const info = header.querySelector('.velo-code-fold-info') as HTMLElement
+    expect(view.dom.querySelector('pre')?.classList.contains('velo-folded')).toBe(true)
+    expect(preview.textContent).toBe('const answer = 42')
+    expect(preview.querySelectorAll('span[style*="--shiki-light:"]').length).toBeGreaterThan(0)
+    expect(info.textContent).toMatch(/^ts · 3/)
+
+    // 点击预览文字(卡片任意区域)→ 展开
+    preview.click()
+    expect(view.dom.querySelector('pre')?.classList.contains('velo-folded')).toBe(false)
+    expect(header.getAttribute('data-fold-state')).toBe('expanded')
+
+    // 再次折叠后点击末尾 meta 区域 → 同样可展开
+    foldBtn.click()
+    expect(view.dom.querySelector('pre')?.classList.contains('velo-folded')).toBe(true)
+    info.click()
+    expect(view.dom.querySelector('pre')?.classList.contains('velo-folded')).toBe(false)
     view.destroy()
   })
 
