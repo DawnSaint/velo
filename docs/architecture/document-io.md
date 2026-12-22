@@ -70,7 +70,7 @@
 
 ### 持久化
 
-`appDataDir/{velo-settings.json, velo-outline-state.json, velo-workspaces.json, velo-recent-files.json, drafts/, versions/}`，失败降级不阻塞 UI。
+`appDataDir/{velo-settings.json, velo-outline-state.json, velo-workspaces.json, velo-recent-files.json, drafts/, versions/}`，失败降级不阻塞 UI。代码入口 `src/stores/persistence.ts` 为统一出口，按域拆分为 `src/stores/persistence/{settings,foldOutline,drafts,versions,workspaces,recentFiles}.ts`。
 
 - **`velo-settings.json` 的语言偏好与首帧镜像**：`editor.locale`（`'system' | 'zh-CN' | 'en-US'`，缺省视为 `'system'`，不改变 `SETTINGS_VERSION = 1`）由 `editorStore.locale` 双向桥接 `src/i18n/`；同时写入 `localStorage['velo.locale']` 供 `public/theme-boot.js` 首帧同步设置 `html[lang]`、`src/i18n/index.ts` 首帧同步解析初始语言，避免异步读盘前的首屏语言闪烁。
 - **`velo-workspaces.json`**：main 冷启动 active hint + 每个根的 `expandedDirs` / `lastFile` / `sidebarTab` / `recentFiles` / `openTabs` / `activeTab`。多窗口下 `active` 不代表全局唯一当前工作区，动态窗口只加载 known roots 与 per-root 状态，保存时按当前窗口 active workspace 做 patch merge，不全量覆盖其它窗口新写入的 roots。

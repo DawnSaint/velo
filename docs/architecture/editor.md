@@ -153,7 +153,7 @@ remarkParse → remarkTrackEscapes → preserveEmptyLine → encodeLinkUrls → 
 
 ### 表格
 
-- **表操作一律整表 `replaceWith`**（`editor/shortcuts/commands/tableCommands.ts`）：splice 出新表再整体替换 + 光标定位补丁（用 `tmpDoc` 解析目标 cell 绝对 pos）。`to` 必须 = `tablePos + oldTableSize`（range end 是 exclusive）。
+- **表操作一律整表 `replaceWith`**（`editor/shortcuts/commands/tableCommands.ts` 统一出口，内部拆分为 `table/{tableHelpers,tableRowColCommands,tableMoveNavCommands}.ts`）：splice 出新表再整体替换 + 光标定位补丁（用 `tmpDoc` 解析目标 cell 绝对 pos）。`to` 必须 = `tablePos + oldTableSize`（range end 是 exclusive）。
 - **插表按新建节点引用定位 + 文末补空段**（`insertTable`）：`replaceSelectionWith(table)` 后按对象引用 `node === table` 反查 `tablePos`（避免文档上方已有表格时误定位到第一张表），落光标至 `tablePos + 4`（首行首列 cell）；若新表成为 `doc` 末尾唯一块则自动补尾随空 `paragraph`。WYSIWYG（`Mod-t` / 正文右键级联子菜单）与源码模式（CM6 `Mod-t`）共用 `components/editor/TableSizePicker.vue`（8×8 网格 + 方向键 + 底部数字输入）与 `tableInsert.ts`。
 - **绕开 prosemirror-tables 的 `findTable`**：Velo 定制了 table 节点（`isolating:true`），官方 helper 按默认结构查找会失配。
 - **`tableCellInputGuard` 必须在 `tableEditing` 之前**：CellSelection 下 PM 内置 keydown 的 `forceFlush()` 会把 CellSelection 覆盖成 TextSelection，守卫在 `handleDOMEvents.keydown` 阶段 preventDefault 跳过它。剪贴板键（Mod-c/v/x）不能 preventDefault，改在 forceFlush 前调 `domObserver.setCurSelection()`。
@@ -210,14 +210,14 @@ ProseMirror 的 NodeView / Decoration / Plugin 在 TS 中命令式创建 DOM 并
 
 | TS 文件 | class 前缀 | SCSS partial |
 | --- | --- | --- |
-| `nodes/CodeHighlightWidget.ts` | `velo-code-*`（header / capsule / fold / more / wrap / line / copy / active） | `editor-code.css` |
+| `nodes/CodeHighlightWidget.ts`、`nodes/codeHighlight/*` | `velo-code-*`（header / capsule / fold / more / wrap / line / copy / active） | `editor-code.css` |
 | `nodes/CodeLineNumberWidget.ts` | `velo-code-lineno*` | `_editor-code.scss` |
-| `nodes/MermaidDecoration.ts` | `mermaid-*` | `_mermaid.scss` |
+| `nodes/MermaidDecoration.ts`、`nodes/mermaid/*` | `mermaid-*` | `_mermaid.scss` |
 | `nodes/MathNodeViews.ts` | `math-*` | `_math.scss` |
 | `nodes/FootnoteNodeViews.ts` | `footnote-*` | `_footnote.scss` |
 | `nodes/TaskListNodeView.ts` | `task-*` | `_editor-lists.scss` |
 | `nodes/TocDecoration.ts` | `velo-toc-*` | `_editor-toc.scss` |
-| `nodes/FoldDecoration.ts`、`nodes/foldAnimation.ts` | `velo-fold-*` / `velo-folded` / `velo-fold-curtain*` | `editor-fold.css` |
+| `nodes/FoldDecoration.ts`、`nodes/fold/*`、`nodes/foldAnimation.ts` | `velo-fold-*` / `velo-folded` / `velo-fold-curtain*` | `editor-fold.css` |
 | `nodes/FrontmatterNodeView.ts` | `velo-frontmatter*` / 复用 `velo-code-fold-*`、`velo-code-capsule-sep`、`velo-code-copy-btn` | `editor-frontmatter.css`、`editor-code.css` |
 | `nodes/HtmlNodeView.ts`、`plugins/htmlSourceEdit.ts` | `velo-html-*` / `html-source-toggle-btn` | `_editor-html-blocks.scss` |
 | `image/imageEditPlugin.ts`、`image/imageNodeView.ts` | `velo-image-*` | `_editor-image.scss` |
@@ -225,5 +225,5 @@ ProseMirror 的 NodeView / Decoration / Plugin 在 TS 中命令式创建 DOM 并
 | `nodes/EmojiNodeView.ts`、`plugins/emojiSourceEdit.ts`、`plugins/emojiSuggest.ts` | `velo-emoji*` | `_editor-emoji.scss` |
 | `editor/inlineSourceDecorations.ts`、`plugins/linkClick.ts`、`plugins/markSourceEdit.ts` | `velo-md-*`（`syntax` / `strong` / `em` / `strike` / `highlight` / `underline` / `sup` / `sub` / `code` / `link` / `link-url`） | `_editor-typography.scss`、`_editor-code.scss`、`_editor-dark.scss` |
 | `plugins/charRefSourceEdit.ts`、`plugins/escapeSourceEdit.ts`、`plugins/slashCommand.ts`、`findreplace/findHighlight.ts`、`plugins/focusMode.ts` | `velo-char-ref-*` / `velo-escape-*` / `velo-slash-placeholder` / `velo-find-*` / `velo-focus-active` | `_editor-base.scss` |
-| `plugins/tableInsertHandle.ts` | `velo-t-pick-handle` / `velo-t-insert-*` | `_editor-tables.scss` |
+| `plugins/tableInsertHandle.ts`、`plugins/tableHandle/*` | `velo-t-pick-handle` / `velo-t-insert-*` | `_editor-tables.scss` |
 | `nodes/CodeWrapPlugin.ts` | `data-velo-wrap`（属性） | `_editor-code.scss` |

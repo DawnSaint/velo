@@ -4,7 +4,7 @@
 >
 > **何时阅读**：改 `src/components/Sidebar/**`、`src/components/settings/**`、`src/stores/workspace.ts` / `editor.ts`、`src/tauri/fs.ts`，或动文件树 CRUD / drag-drop / fs.watch 刷新时。
 >
-> **代码入口**：`src/components/Sidebar/`（`FileTree.vue` + 5 个 composable + `treeUtils.ts` + `Sidebar.vue` + `SidebarSegmentedNav.vue` + `SidebarPanelHeader.vue` + `EditorOutline.vue` + `AssetPanel.vue` + `VersionHistoryPanel.vue`）、`src/components/settings/`、`src/components/FileMenuButton.vue`、`src/stores/workspace.ts` / `editor.ts` / `persistence.ts`、`src/composables/useContextMenu.ts`、`src/components/ContextMenuShell.vue`。
+> **代码入口**：`src/components/Sidebar/`（`FileTree.vue` + 6 个 composable + `treeUtils.ts` + `Sidebar.vue` + `SidebarSegmentedNav.vue` + `SidebarPanelHeader.vue` + `EditorOutline.vue` + `AssetPanel.vue` + `VersionHistoryPanel.vue`）、`src/components/settings/`、`src/components/FileMenuButton.vue`、`src/stores/workspace.ts` / `editor.ts` / `persistence.ts`、`src/composables/useContextMenu.ts`、`src/components/ContextMenuShell.vue`。
 >
 > **相关文档**：[架构入口](../ARCHITECTURE.md) · [Tauri](./tauri.md) · [工作区搜索](./workspace-search.md) · [文档 IO](./document-io.md)
 
@@ -26,7 +26,8 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `Sidebar/FileTree.vue` | UI 状态机 + 事件接线（展开 / 点击 / 中键 / 右键 / 删除 / revealFile / 全局监听） |
+| `Sidebar/FileTree.vue` | UI 状态机 + 事件接线（展开 / 点击 / 中键 / 右键 / 全局监听） |
+| `Sidebar/useFileTreeActions.ts` | 节点操作：图片预览 / 编辑器与新窗口打开 / 删除确认 / 剪贴板 / 资源管理器显示 / `revealFile` 定位高亮 |
 | `Sidebar/useTreeData.ts` | 数据层：`rootNode` / `dirIndex` / `loadDirChildren` / `refreshDir` / `pruneDirIndexPrefix` |
 | `Sidebar/useDragMove.ts` | 拖拽源 + 内部 move（hover-expand / 校验 / performMove） |
 | `Sidebar/useInlineEdit.ts` | 行内新建 / 重命名状态机 + 校验 + 提交 |

@@ -13,7 +13,7 @@
 
 ## P2 — 代码健康与长文件拆分
 
-- [ ] **第二优先级长文件拆分（900–1500 行）** `#split-p2-files` `P2` `M`
+- [x] **第二优先级长文件拆分（900–1500 行）** `#split-p2-files` `P2` `M`
   - 遵循 `AGENTS.md` 文件长度规范（非测试 `.ts`/`.vue` 超过 800 行按职责拆分，不改语义与公开接口）：
     - `src/components/ProseMirrorEditor/nodes/FoldDecoration.ts`（装饰逻辑、样式计算、交互）
     - `src/components/ProseMirrorEditor/nodes/CodeHighlightWidget.ts`（Widget 渲染与主题映射）
@@ -31,9 +31,6 @@
     - `src/components/__tests__/FileTree.test.ts`
     - `syntaxAutoFormat.test.ts`、`foldDecoration.test.ts`、`markdownIO.test.ts`、`codeHighlight.test.ts`、`tableClipboard.test.ts`
   - 增删测试文件后同步更新 `docs/architecture/testing.md`
-
-- [ ] **第一优先级文件进一步收敛（可选收尾）** `#split-p1-followup` `P2` `S`
-  - `src/stores/document.ts`（tabs 管理与状态保留进一步拆分）、`src/components/ExportPreviewPanel.vue`（Web iframe 预览与 PDF 渲染 composable 拆分）、`src/components/ProseMirrorEditor/editor/markdownIO.ts`（worker 调度与 baseline 拆分）
 
 ## P3 — 远期方向
 

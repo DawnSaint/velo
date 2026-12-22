@@ -2,26 +2,15 @@
 // 文件树 UI 组件(v0.5.0)。
 // 数据 / IO → useTreeData,纯函数 → treeUtils,
 // 拖拽 → useDragMove,行内编辑 → useInlineEdit,
-// 虚拟滚动 → useVirtualScroll,复制粘贴 → useCopyPaste,
+// 虚拟滚动 → useVirtualScroll,复制粘贴 → useCopyPaste,节点操作 → useFileTreeActions,
 // 根行按钮 → RootActionButtons。本文件只剩 UI 状态机 + 事件接线 + 模板。
 
 import { computed, nextTick, onActivated, onBeforeUnmount, onDeactivated, onMounted, ref, watch, type CSSProperties } from 'vue'
 import { ChevronRight, FolderOpen } from '@lucide/vue'
 import { useI18n } from '@/i18n'
-import { convertFileSrc } from '@tauri-apps/api/core'
-import { remove as fsRemove } from '@/tauri/fs'
-import { join, sep } from '@/tauri/path'
-import { revealItemInDir } from '@tauri-apps/plugin-opener'
-import { tauriOnly } from '@/tauri/fs'
-import { newAppWindow } from '@/tauri/window'
+import { sep } from '@/tauri/path'
 import { useWorkspaceStore } from '@/stores/workspace'
-import { useRecentFilesStore } from '@/stores/recentFiles'
 import { useDocumentStore } from '@/stores/document'
-import { useNotifyStore } from '@/stores/notify'
-import { useConfirmStore } from '@/stores/confirm'
-import { useImagePreviewStore } from '@/stores/imagePreview'
-import { writeClipboardText } from '@/utils/clipboard'
-import { relativePathWithinRoot } from '@/utils/statusPath'
 import { useContextMenu } from '@/composables/useContextMenu'
 import FileTreeContextMenu from './FileTreeContextMenu.vue'
 import RootActionButtons from './RootActionButtons.vue'
@@ -31,21 +20,18 @@ import { useDragMove } from './useDragMove'
 import { useInlineEdit } from './useInlineEdit'
 import { useVirtualScroll, type VisualItem } from './useVirtualScroll'
 import { useCopyPaste } from './useCopyPaste'
+import { useFileTreeActions } from './useFileTreeActions'
 import {
   MD_EXT_RE,
   basename,
-  formatFsError,
   isHiddenExt,
   isImageName,
-  parentDirOfPath,
   splitFileName,
 } from './treeUtils'
 
 const { t } = useI18n()
 const workspace = useWorkspaceStore()
-const recentFiles = useRecentFilesStore()
 const documentStore = useDocumentStore()
-const notify = useNotifyStore()
 
 const { rootNode, dirIndex, rebuildFromRoot, loadDirChildren, refreshDir, pruneDirIndexPrefix } = useTreeData()
 
@@ -221,6 +207,30 @@ async function toggleDir(node: TreeNode) {
   }
 }
 
+const treeRootRef = ref<HTMLDivElement | null>(null)
+
+const {
+  targetDirForNew,
+  openImagePreview,
+  openInEditor,
+  openAsWorkspace,
+  confirmAndDelete,
+  revealInExplorer,
+  onCopyPath,
+  onCopyRelativePath,
+  revealFile,
+} = useFileTreeActions({
+  dirIndex,
+  loadDirChildren,
+  closeContextMenu,
+  rootCollapsed,
+  flatItems,
+  scrollContainerRef,
+  treeRootRef,
+  rowHeight: ROW_HEIGHT,
+  updateViewport,
+})
+
 async function onFileClick(node: TreeNode) {
   if (node.isDir) {
     await toggleDir(node)
@@ -236,28 +246,7 @@ async function onFileClick(node: TreeNode) {
   workspace.setLastFile(node.fullPath)
 }
 
-/** 点击图片 → lightbox 预览。同目录已加载的图片兄弟作为一组,←→ 可切换;
- *  父目录未加载(理论上不可能,被点的行必然可见)时退化为单图。 */
-function openImagePreview(node: TreeNode) {
-  const parent = dirIndex.get(parentDirOfPath(node.fullPath))
-  const siblings = (parent?.children ?? [node]).filter(c => !c.isDir && isImageName(c.name))
-  const list = siblings.map(c => ({
-    url: convertFileSrc(c.fullPath),
-    name: c.name,
-    absPath: c.fullPath,
-  }))
-  const idx = siblings.findIndex(c => c.fullPath === node.fullPath)
-  useImagePreviewStore().open(list, Math.max(0, idx))
-}
-
-/** 文件行中键点击(auxclick.middle):与 click 不同,**始终**在新标签打开 —— 即便该
- *  path 已被打开过也强制再开一个标签(VSCode 资源管理器中键行为)。允许同一文件
- *  在多个标签中并存,各自独立 undo / 滚动 / 光标(每标签 EditorState 缓存)。
- *
- *  - 目录 / 非 .md 文件 / 根行:no-op(目录不存在"打开新标签"语义;图片单击走
- *    lightbox 预览,插入编辑器走拖拽或 ImagePastePlugin,不在这里重复实现)。
- *  - 与 click 同款 setLastFile:打开仍是"用户意图最近"信号,工作区重开恢复最近文件
- *    不区分开标签方式,避免 click / middle-click 之间产生"最近"分歧。 */
+/** 文件行中键点击(auxclick.middle):始终在新标签打开。 */
 async function onRowAuxClick(node: TreeNode) {
   if (node.isDir) return
   if (!MD_EXT_RE.test(node.name)) return
@@ -398,192 +387,7 @@ function onContainerContextMenu(event: MouseEvent) {
   cancelInline()
 }
 
-/** 「新建 X」的目标目录:目录节点 = 自身;文件节点 = 父目录(创建兄弟项)。 */
-function targetDirForNew(node: TreeNode): string {
-  return node.isDir ? node.fullPath : parentDirOfPath(node.fullPath)
-}
-
-// ========== 删除 + 联动当前打开文件 ==========
-
-/** pathToDelete 是否包含任意打开标签的路径(多标签下查全部标签,非仅活动)。 */
-function deleteContainsOpenFile(pathToDelete: string): boolean {
-  return documentStore.countOpenTabsUnder(pathToDelete) > 0
-}
-
-async function confirmAndDelete(node: TreeNode) {
-  const isDir = node.isDir
-  const name = node.name
-  const dirtyOpen = documentStore.countDirtyTabsUnder(node.fullPath)
-  let message: string
-  if (isDir) {
-    message = dirtyOpen > 0
-      ? t('sidebar.fileTree.deleteDirDirtyMessage', { name, count: dirtyOpen })
-      : t('sidebar.fileTree.deleteDirMessage', { name })
-  }
-  else {
-    message = dirtyOpen > 0
-      ? t('sidebar.fileTree.deleteFileDirtyMessage', { name })
-      : t('sidebar.fileTree.deleteFileMessage', { name })
-  }
-  const ok = await useConfirmStore().ask({
-    title: t('sidebar.fileTree.confirmDeleteTitle'),
-    message,
-    detail: node.fullPath,
-    confirmText: dirtyOpen > 0 ? t('sidebar.fileTree.deleteAnyway') : t('sidebar.fileTree.delete'),
-    cancelText: t('common.cancel'),
-    kind: 'danger',
-  })
-  if (!ok) return
-  const parentDir = parentDirOfPath(node.fullPath)
-  try {
-    await fsRemove(node.fullPath, { recursive: isDir })
-    // 内部删除是强失效信号:清理工作区与全局最近文件里的死路径
-    workspace.removePathPrefix(node.fullPath)
-    recentFiles.removePathPrefix(node.fullPath)
-    // children 更新 + 联动关闭文件同 microtask
-    const parent = dirIndex.get(parentDir)
-    if (parent) await loadDirChildren(parent)
-    if (deleteContainsOpenFile(node.fullPath)) {
-      // 多标签:删除路径下的所有标签(含活动标签);不弹脏盘确认 —— 删除已在外层 confirm
-      await documentStore.closeTabsUnderPath(node.fullPath)
-    }
-    closeContextMenu()
-  }
-  catch (e) {
-    notify.error(formatFsError(e, t('sidebar.fileTree.deleteFailed')))
-  }
-}
-
-// ========== 在资源管理器中显示 ==========
-
-async function revealInExplorer(node: TreeNode) {
-  try { await revealItemInDir(node.fullPath) }
-  catch (e) {
-    notify.error(formatFsError(e, t('shell.tabBar.revealInExplorerFailed')))
-  }
-  finally { closeContextMenu() }
-}
-
-async function copyPathToClipboard(text: string, what: string) {
-  const ok = await writeClipboardText(text)
-  if (!ok) {
-    notify.error(t('shell.tabBar.copyFailed', { what }))
-  }
-  closeContextMenu()
-}
-
-function onCopyPath(node: TreeNode) {
-  void copyPathToClipboard(node.fullPath, t('shell.tabBar.copyWhatPath'))
-}
-
-function onCopyRelativePath(node: TreeNode) {
-  const rel = relativePathWithinRoot(node.fullPath, workspace.activeRoot) ?? basename(node.fullPath)
-  void copyPathToClipboard(rel, t('shell.tabBar.copyWhatRelativePath'))
-}
-
-// ========== 外部 reveal:在文件树中高亮某文件(v0.6.x 标签菜单用)==========
-//
-// 入口:App.vue 收 TabBar 的 reveal-in-tree emit → workspaceStore.setSidebarTab('files')
-// + sidebarRef.revealFile(path)。这里逐级 setDirExpanded + loadDirChildren(必要时)
-// 把父目录全部打开,等到 nextTick 后用 [title="<fullPath>"] 精确定位 row,
-// scrollIntoView + 短暂 .reveal-flash 蓝高亮。
-//
-// 边界:
-//  - path 不在工作区根下 → 直接 return(外部应在 TabContextMenu 已过滤,但兜底)
-//  - path === root → 滚动到根 row
-//  - 任意父目录 loadDirChildren 抛错 → 静默继续(高亮仍可能在已加载的祖先上生效)
-//  - DOM 未找到 → 静默 no-op(罕见:用户已经把这文件从树里删了)
-
-const treeRootRef = ref<HTMLDivElement | null>(null)
-
-/** 把 path 在文件树中高亮定位。已展开 / 已加载的子树无副作用。
- *  flash=true(默认)加短暂蓝高亮;flash=false 仅展开目录 + 滚动定位,不闪。 */
-async function revealFile(filePath: string, options?: { flash?: boolean }): Promise<void> {
-  const root = workspace.activeRoot
-  if (!root) return
-  if (filePath !== root && !filePath.startsWith(root + '/') && !filePath.startsWith(root + '\\')) return
-
-  // root 自身作为 flatItems depth=0 的一行:它不依赖 expandedDirs,只在 rootCollapsed
-  // 被折叠时不可见。直接展开根再定位即可(根永远在 DOM 里)。
-  if (rootCollapsed.value) rootCollapsed.value = false
-
-  const rel = filePath.slice(root.length).replace(/^[\\/]+/, '')
-  if (rel) {
-    const segments = rel.split(/[\\/]+/)
-    let cur = root
-    // 倒数第二段之前的每个目录 = 文件的某层祖先,逐级 setDirExpanded + 必要时 loadDirChildren。
-    // 必须用 join() 构建路径(不能用 `/` 拼接):Windows 上 fullPath 用 \ 分隔,
-    // `/` 拼接的路径与 dirIndex / expandedDirs 里的 key 不匹配 → 展开无效。
-    for (let i = 0; i < segments.length - 1; i++) {
-      cur = await join(cur, segments[i])
-      workspace.setDirExpanded(cur, true)
-      const parent = dirIndex.get(cur)
-      if (parent && parent.children === undefined) {
-        try { await loadDirChildren(parent) }
-        catch { /* 单层失败不影响其它层级 */ }
-      }
-    }
-  }
-
-  await nextTick()
-  // 再补一次 nextTick:某些情况下 children 的渲染在 flatItems 上还要再 flush 一次
-  await nextTick()
-
-  // 虚拟滚动:目标行可能不在 DOM 里,先算出目标索引 → 手动设 scrollTop
-  // 居中定位 → 同步 updateViewport 让 visibleRange 包含目标行 → nextTick
-  // 后行渲染到 DOM → querySelector 定位 + flash 高亮。
-  const items = flatItems.value
-  const targetIdx = items.findIndex(
-    item => item.kind === 'node' && item.node.fullPath === filePath,
-  )
-  if (targetIdx === -1) return
-
-  const container = scrollContainerRef.value
-  if (container) {
-    const viewportH = container.clientHeight
-    const targetTop = targetIdx * ROW_HEIGHT
-    container.scrollTop = Math.max(0, targetTop - Math.floor(viewportH / 2) + Math.floor(ROW_HEIGHT / 2))
-    updateViewport()
-  }
-
-  await nextTick()
-
-  const row = treeRootRef.value?.querySelector(`[title="${CSS.escape(filePath)}"]`) as HTMLElement | null
-  if (!row) return
-  if (options?.flash !== false) {
-    row.classList.add('reveal-flash')
-    window.setTimeout(() => row.classList.remove('reveal-flash'), 1500)
-  }
-}
-
-// ========== 右键菜单:在编辑器中打开 / 作为工作区打开(v0.5.1)==========
-
-/** .md 文件 → 在编辑器中打开。与 onFileClick 共用同一条路径(脏盘确认 + openPath + setLastFile)。 */
-async function openInEditor(node: TreeNode) {
-  closeContextMenu()
-  if (node.isDir || !MD_EXT_RE.test(node.name)) return
-  const ok = await documentStore.openPathInTab(node.fullPath)
-  if (!ok) return
-  workspace.setLastFile(node.fullPath)
-}
-
-/** 子目录 → 在新窗口中打开为该工作区根。走 newAppWindow({ dirs:[...] }),
- *  新窗口 onMounted 领到 payload 后路由 setActiveRoot,与当前窗口状态隔离。
- *  web 端(无 Tauri)降级为当前窗口内 setActiveRoot,与旧行为一致。 */
-function openAsWorkspace(node: TreeNode) {
-  closeContextMenu()
-  if (!node.isDir) return
-  if (tauriOnly()) {
-    void newAppWindow({ dirs: [node.fullPath] })
-  }
-  else {
-    workspace.setActiveRoot(node.fullPath)
-  }
-}
-
-// emit「search-in-folder」给 App.vue(v0.6.0 工作区搜索 scope)——
-// App.vue 切到 search tab 并把该目录设为 scope。FileTree 不持有搜索状态,
-// 避免两处状态镜像;App.vue 的 workspaceSearchScopeDir 是单一来源。
+// emit「search-in-folder」给 App.vue(工作区搜索 scope)
 const emit = defineEmits<{
   (e: 'search-in-folder', dirPath: string): void
 }>()
