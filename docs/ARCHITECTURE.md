@@ -71,7 +71,7 @@ velo/
 │   ├── lib/export/              导出管线（mdast walker + shiki / KaTeX / mermaid / DOMPurify）
 │   ├── lib/cjkFormatter/        CJK 智能排版格式化器（保护区扫描 → 分段 → 规则 → 重建 → 完整性校验）
 │   ├── utils/                   跨组件纯工具（fuzzy / commandPalette / quickOpenIndex / workspaceSearch / documentStats 等）
-│   ├── composables/             shell 层通用 composable（useCommandPaletteItems / useContextMenu / useCrossModeSync / useGlobalKeybindings / useResizeSplitter / useSettingsSearchIndex / useStaleEntry / useUpdater / useWorkspaceSearch / useWorkspaceWatch / useZoom / zoomCommands）
+│   ├── composables/             shell 层通用 composable（useAppBootstrap / useAppPersistence / useCommandPaletteItems / useContextMenu / useCrossModeSync / useExportPreviewZoom / useFindState / useGlobalKeybindings / usePreviewSlider / useResizeSplitter / useSettingsSearchIndex / useSidebarShell / useStaleEntry / useThemeSync / useUpdater / useWorkspaceSearch / useWorkspaceWatch / useZoom / zoomCommands）
 │   ├── styles/                  Tailwind + Sass partial
 │   ├── test/                    测试基建（vitest setup）
 │   └── components/

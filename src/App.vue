@@ -1,18 +1,12 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onBeforeUnmount, provide, computed, nextTick, defineAsyncComponent } from 'vue'
+import { onBeforeUnmount, computed, nextTick, defineAsyncComponent, ref, watch } from 'vue'
 import { useI18n } from '@/i18n'
 import { useEditorStore } from '@/stores/editor'
 import { useDocumentStore } from '@/stores/document'
-import { useSystemStore } from '@/stores/system'
-import { useShortcutsStore } from '@/stores/shortcuts'
-import { useOutlineStore } from '@/stores/outline'
 import { useExportStore } from '@/stores/export'
-import { useWorkspaceStore, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX } from '@/stores/workspace'
-import type { SidebarTab } from '@/stores/persistence'
+import { useWorkspaceStore } from '@/stores/workspace'
 import { useRecentFilesStore } from '@/stores/recentFiles'
 import { useVersionHistoryStore } from '@/stores/versionHistory'
-import { useFoldStore } from '@/stores/folding'
-import { loadSettings, saveSettings, loadOutlineState, saveOutlineState, loadFoldState, saveFoldState, loadWorkspaces, saveWorkspacePatch, migrateSettingsIfNeeded, migrateWorkspacesIfNeeded, type PersistedSettings } from '@/stores/persistence'
 import {
   getHighlighter,
   ensureTheme,
@@ -32,8 +26,11 @@ import { useCrossModeSync } from '@/composables/useCrossModeSync'
 import { useUpdater } from '@/composables/useUpdater'
 import { useZoom } from '@/composables/useZoom'
 import { useStaleEntry, probeExistingPath } from '@/composables/useStaleEntry'
-import { createCmBackend } from '@/components/editor/findreplace/cmBackend'
-import { findIntentKey } from '@/components/editor/findreplace/findIntent'
+import { useSidebarShell } from '@/composables/useSidebarShell'
+import { useThemeSync } from '@/composables/useThemeSync'
+import { useFindState } from '@/composables/useFindState'
+import { useAppPersistence } from '@/composables/useAppPersistence'
+import { useAppBootstrap } from '@/composables/useAppBootstrap'
 import Sidebar from '@/components/Sidebar/Sidebar.vue'
 import WelcomeDialog from '@/components/WelcomeDialog.vue'
 import QuickCommandPanel from '@/components/QuickCommandPanel.vue'
@@ -49,36 +46,25 @@ import ImagePreviewLightbox from '@/components/ImagePreviewLightbox.vue'
 import ExportPreviewPanel from '@/components/ExportPreviewPanel.vue'
 import ZoomIndicator from '@/components/ZoomIndicator.vue'
 import type { HeadingBreadcrumb } from '@/utils/breadcrumbs'
-import { useResizeSplitter } from '@/composables/useResizeSplitter'
-import { dirnameSync } from '@/utils/imagePath'
-import { basenameOfPath, relativePathWithinRoot } from '@/utils/statusPath'
 import { mark, measure, report } from '@/utils/perf'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauri } from '@tauri-apps/api/core'
 import {
-  getCurrentWindowLabel,
   newAppWindow,
   showMainWindow,
-  takeWindowCliArgs,
   type CliArgsPayload,
 } from '@/tauri/window'
-import { writeThemeModeMirror, writeShellLayoutMirror } from '@/utils/themeBoot'
-import { isThemeTransitionActive, suppressThemeTransitions } from '@/utils/themeTransition'
 
 import { isMacOS as isMacOSPlatform } from '@/utils/platform'
+import { basenameOfPath, relativePathWithinRoot } from '@/utils/statusPath'
 const tauri = isTauri()
 // macOS 检测:仅桌面端生效,浏览器 dev 模式不走此分支。
 // UA 比 navigator.platform 更稳定(platform 已 deprecated)。
 const isMacOS = tauri && isMacOSPlatform
-const MAIN_WINDOW_LABEL = 'main'
 
 const { t } = useI18n()
 const store = useEditorStore()
 const documentStore = useDocumentStore()
-const systemStore = useSystemStore()
-const shortcutsStore = useShortcutsStore()
-const outlineStore = useOutlineStore()
-const foldStore = useFoldStore()
 const exportStore = useExportStore()
 const workspaceStore = useWorkspaceStore()
 const recentFilesStore = useRecentFilesStore()
@@ -120,6 +106,9 @@ const tabsReady = ref(false)
 watch(tabsReady, (ready) => {
   documentStore.setTabsHydrating(!ready)
 }, { immediate: true })
+const { initSettings, attachWatchers: attachPersistenceWatchers } = useAppPersistence()
+const { watchCodeThemes } = useThemeSync()
+
 // 守门 FileTree / 侧栏底栏：工作区从磁盘 / CLI 参数恢复完成前直接显示骨架屏，
 // 避免冷启动先闪「无工作区」/ 空态按钮再跳到文件树。
 workspaceStore.setHydrating(true)
@@ -176,269 +165,36 @@ const SettingsPage = defineAsyncComponent(() => import('@/components/settings/Se
 const DiffView = defineAsyncComponent(() => import('@/components/DiffView.vue'))
 
 // 设置面板改为独立居中浮层(Teleport to body),不占左侧栏也不占编辑器主区。
-// leftPanelView 只剩 'sidebar'(文件树 / 大纲 / 搜索 / 资产 / 历史);设置走 settingsOpen。
-type LeftPanelView = 'sidebar' | null
-const leftPanelView = ref<LeftPanelView>(store.sidebarOpen ? 'sidebar' : null)
-const isZen = computed(() => store.shellLayout === 'zen')
-// Zen 模式左缘悬停临时预览态(Edge Peek):不改变持久 leftPanelView,移出后自动缩回
-const zenEdgePeek = ref(false)
-const zenEdgeStripRef = ref<HTMLElement | null>(null)
-const sidebarAsideRef = ref<HTMLElement | null>(null)
-const sidebarVisible = computed(() => leftPanelView.value === 'sidebar' || (isZen.value && zenEdgePeek.value))
+const {
+  leftPanelView,
+  isZen,
+  zenEdgePeek,
+  sidebarVisible,
+  sidebarRendered,
+  sidebarSplitter,
+  sidebarSnapActive,
+  displaySidebarWidth,
+  sidebarInnerWidth,
+  zenPinnedSidebar,
+  clearZenPeekTimers,
+  onZenEdgeEnter,
+  onZenEdgeLeave,
+  onSidebarMouseEnter,
+  onSidebarMouseLeave,
+  dismissZenEdgePeek,
+  onSplitterMouseDown,
+  onSplitterDoubleClick,
+  showSidebarTab: shellShowSidebarTab,
+  toggleSidebar,
+  onWorkspaceSearchClose,
+} = useSidebarShell(sidebarTransitionsReady)
 
-watch(leftPanelView, (view) => {
-  store.setSidebarOpen(view === 'sidebar')
-})
-watch(() => store.sidebarOpen, (open) => {
-  const next: LeftPanelView = open ? 'sidebar' : null
-  if (leftPanelView.value !== next) leftPanelView.value = next
-})
-
-let zenPeekEnterTimer: ReturnType<typeof setTimeout> | null = null
-let zenPeekLeaveTimer: ReturnType<typeof setTimeout> | null = null
-
-function clearZenPeekTimers() {
-  if (zenPeekEnterTimer) {
-    clearTimeout(zenPeekEnterTimer)
-    zenPeekEnterTimer = null
-  }
-  if (zenPeekLeaveTimer) {
-    clearTimeout(zenPeekLeaveTimer)
-    zenPeekLeaveTimer = null
-  }
-}
-
-function isSidebarInteractionLocked(): boolean {
-  // 右键菜单、底栏工作区菜单(均带 role="menu")或文件树行内输入激活时，锁定 Peek 抽屉不自动缩回
-  return document.querySelector('[data-inline-row], [role="menu"]') !== null
-}
-
-function onZenEdgeEnter() {
-  if (!isZen.value || leftPanelView.value === 'sidebar' || sidebarSplitter.isDragging.value) return
-  if (zenPeekLeaveTimer) {
-    clearTimeout(zenPeekLeaveTimer)
-    zenPeekLeaveTimer = null
-  }
-  if (zenEdgePeek.value || zenPeekEnterTimer) return
-  zenPeekEnterTimer = setTimeout(() => {
-    zenPeekEnterTimer = null
-    if (isZen.value && leftPanelView.value === null && !sidebarSplitter.isDragging.value) {
-      zenEdgePeek.value = true
-    }
-  }, 180)
-}
-
-function onZenEdgeLeave() {
-  if (zenPeekEnterTimer) {
-    clearTimeout(zenPeekEnterTimer)
-    zenPeekEnterTimer = null
-  }
-  if (zenEdgePeek.value) {
-    onSidebarMouseLeave()
-  }
-}
-
-function onSidebarMouseEnter() {
-  if (zenPeekLeaveTimer) {
-    clearTimeout(zenPeekLeaveTimer)
-    zenPeekLeaveTimer = null
-  }
-}
-
-function onSidebarMouseLeave() {
-  if (!isZen.value || !zenEdgePeek.value || leftPanelView.value === 'sidebar') return
-  if (zenPeekLeaveTimer) clearTimeout(zenPeekLeaveTimer)
-  zenPeekLeaveTimer = setTimeout(() => {
-    zenPeekLeaveTimer = null
-    if (
-      isSidebarInteractionLocked()
-      || sidebarSplitter.isDragging.value
-      || zenEdgeStripRef.value?.matches(':hover')
-      || sidebarAsideRef.value?.matches(':hover')
-    ) return
-    zenEdgePeek.value = false
-  }, 220)
-}
-
-function dismissZenEdgePeek() {
-  if (!zenEdgePeek.value) return
-  zenEdgePeek.value = false
-  clearZenPeekTimers()
-}
-
-// 侧栏展开/收起过渡期间保活 DOM 200ms,让动画丝滑收起后再触发 KeepAlive onDeactivated 解绑监听。
-const sidebarRendered = ref(sidebarVisible.value)
-let sidebarUnmountTimer: ReturnType<typeof setTimeout> | null = null
-watch(sidebarVisible, (visible) => {
-  if (sidebarUnmountTimer) {
-    clearTimeout(sidebarUnmountTimer)
-    sidebarUnmountTimer = null
-  }
-  if (visible) {
-    sidebarRendered.value = true
-  }
-  else {
-    sidebarUnmountTimer = setTimeout(() => {
-      sidebarUnmountTimer = null
-      if (!sidebarVisible.value) sidebarRendered.value = false
-    }, 200)
-  }
-})
 // 设置浮层状态:settingsOpen 控制显隐,settingsMounted 懒加载守门(首次打开后常驻以保留开关 Transition)。
 const settingsOpen = ref(false)
 const settingsMounted = ref(false)
-// 当前激活的设置分组 id。状态提升到 App.vue,保证关闭再打开后记住上次停留的分组;
-// 内置分组注册随 SettingsPage 异步 chunk 延迟执行(见 SettingsPage.vue)。
 const settingsActiveGroupId = ref<string>('general')
 const sidebarRef = ref<InstanceType<typeof Sidebar> | null>(null)
 
-// ========== 侧栏可拖拽 + 自动收起(v0.5.5)==========
-// sidebarWidthRef 是 UI 层镜像,composable 在拖拽中写入此 ref(rAF 节流);
-// commit 时再调 workspaceStore.setSidebarWidth 写回 store(全局持久化,委托 editorStore → velo-settings.json)。
-//
-// **双阈值 + 死区 snap(v0.5.5 后期调整)**:A = DRAG_COLLAPSE_BELOW(80),B = SIDEBAR_WIDTH_MIN(200)。
-//   - [0, A)        : drag-collapse 区,侧栏隐藏;onCommit 不写 store(瞬时值)。
-//   - [A, B] 死区   : 视觉宽度强制 = B(80-200 之间的瞬时值不在屏幕上出现,避免
-//                     "线从中间位置开始动"的视觉错位 —— 用户报告的根因);
-//                     onCommit 写 B 到 store。
-//   - (B, MAX]      : 正常稳定区,视觉宽度 = raw,onCommit 写 raw。
-// 用户拖回 [A, MAX] 时 onDragReopen 让侧栏按 snapshot 视图重新出现,继续拖拽。
-//
-// 两种自动收起:
-//   - 拖拽宽度 < 80 → onDragCollapse 收起;拖回 >= 80 → onDragReopen 重开
-//   - 窗口宽度 < AUTO_COLLAPSE_BELOW(608 = 48 + 200 + 360)→ onCollapse 收起
-//   - 双击 splitter → onCollapse 收起
-//
-// 拖拽下界 min:0,composable 不耦合阈值;App.vue 的 onCommit 决定 raw 落不落盘。
-// store + composable 双层防御保证合法稳定值在 [B, MAX] 内。
-//
-// displaySidebarWidth 拿的是"用户看到的宽度":
-//   - 侧栏收起:0
-//   - 侧栏可见:Math.max(sidebarWidthRef.value, SIDEBAR_WIDTH_MIN) —— 死区 snap 到 B,
-//     解决"线从中间位置开始动"。
-//
-// drag-reopen snapshot(v0.5.5):onDragCollapse 触发时把"收起前用户正在看的视图"
-// (sidebar)记到 dragCollapseRestoreView,onDragReopen 时还原。
-// 关键:只在拖拽过程中还原 —— 拖拽结束后清空,避免下次普通点击 ActivityBar 误把
-// 侧栏强行重开(参见 isDragging watcher 末尾的复位)。
-// 双阈值:A = DRAG_COLLAPSE_BELOW(80,左),B = SIDEBAR_WIDTH_MIN(200,右)。
-// 窗口 resize 兜底阈值:侧栏最小 200 + 编辑器最小 360 = 560。
-const AUTO_COLLAPSE_BELOW = SIDEBAR_WIDTH_MIN + 360
-const DRAG_COLLAPSE_BELOW = 80
-// drag-reopen snapshot:onDragCollapse 触发时把"当前 view"存到这里,
-// onDragReopen 时还原。null 表示"本次拖拽还没收过侧栏"。isDragging watcher
-// 在拖拽开始/结束时清空,保证非拖拽场景下该变量无副作用。
-const dragCollapseRestoreView = ref<LeftPanelView | null>(null)
-// 拖拽跨过折叠阈值(onDragCollapse / onDragReopen)时短暂放行过渡,实现 Island 宽
-// 度收起与 Zen 抽屉滑出/正文复位的平滑吸附动效;普通连续拖拽仍保持 transition-none
-// 1:1 跟手。
-const SIDEBAR_DRAG_SNAP_MS = 220
-const sidebarDragSnapping = ref(false)
-let dragSnapTimer: ReturnType<typeof setTimeout> | null = null
-function clearDragSnapTimer() {
-  if (dragSnapTimer) {
-    clearTimeout(dragSnapTimer)
-    dragSnapTimer = null
-  }
-}
-function triggerDragSnap() {
-  sidebarDragSnapping.value = true
-  clearDragSnapTimer()
-  dragSnapTimer = setTimeout(() => {
-    sidebarDragSnapping.value = false
-    dragSnapTimer = null
-  }, SIDEBAR_DRAG_SNAP_MS)
-}
-const sidebarWidthRef = ref<number>(workspaceStore.sidebarWidth)
-const sidebarSplitter = useResizeSplitter({
-  width: sidebarWidthRef,
-  min: 0,
-  max: SIDEBAR_WIDTH_MAX,
-  onCommit: (n) => {
-    // 双阈值 + 死区 snap:
-    //   n < A(80)         : collapse 区,onCommit 不写(store 保留上次稳定值)
-    //   n in [A, B]       : 死区,写 B(200)到 store —— release 时停在 B
-    //   n > B             : 稳定区,写 n 到 store
-    // 这样 deadzone [80, 200) 在屏幕上根本看不见(侧栏宽度在视觉上
-    // 死区 snap 到 B),也避开了用户报告的"线从中间位置开始动"问题。
-    if (n < DRAG_COLLAPSE_BELOW) return
-    workspaceStore.setSidebarWidth(Math.max(n, SIDEBAR_WIDTH_MIN))
-  },
-  collapseBelow: AUTO_COLLAPSE_BELOW,
-  onCollapse: () => {
-    leftPanelView.value = null
-    zenEdgePeek.value = false
-  },
-  dragCollapseBelow: DRAG_COLLAPSE_BELOW,
-  onDragCollapse: () => {
-    triggerDragSnap()
-    dragCollapseRestoreView.value = leftPanelView.value
-    leftPanelView.value = null
-    zenEdgePeek.value = false
-    clearZenPeekTimers()
-  },
-  onDragReopen: () => {
-    if (dragCollapseRestoreView.value) {
-      triggerDragSnap()
-      leftPanelView.value = dragCollapseRestoreView.value
-    }
-  },
-})
-const sidebarSnapActive = computed(
-  () => sidebarTransitionsReady.value
-    && !layoutSwitching.value
-    && (!sidebarSplitter.isDragging.value || sidebarDragSnapping.value),
-)
-// sidebarWidth 变化(editorStore 全局值变化)→ 同步到 UI ref
-// v0.7.13 起全局粒度,切 workspace 不再改变 sidebarWidth;但程序设置 / hydrate 路径仍可能改它。
-watch(() => workspaceStore.sidebarWidth, (n) => {
-  sidebarWidthRef.value = n
-})
-watch(() => sidebarSplitter.isDragging.value, (dragging, was) => {
-  if (dragging !== was) dragCollapseRestoreView.value = null
-  if (dragging) {
-    clearDragSnapTimer()
-    sidebarDragSnapping.value = false
-  }
-  // 大文档拖拽卡顿优化:推挤式侧栏(Island / Zen 固定展开)拖拽期间冻结 .velo-editor 宽度,避免每帧 text reflow。
-  if (dragging && (!isZen.value || leftPanelView.value === 'sidebar')) {
-    const editorEl = document.querySelector('.velo-editor')
-    if (editorEl) {
-      const w = (editorEl as HTMLElement).getBoundingClientRect().width
-      document.body.style.setProperty('--velo-drag-editor-width', `${w}px`)
-      document.body.classList.add('velo-dragging-sidebar')
-    }
-  } else {
-    document.body.classList.remove('velo-dragging-sidebar')
-    document.body.style.removeProperty('--velo-drag-editor-width')
-  }
-})
-
-function onSplitterMouseDown(e: MouseEvent) {
-  if (zenEdgePeek.value) {
-    leftPanelView.value = 'sidebar'
-    zenEdgePeek.value = false
-    clearZenPeekTimers()
-  }
-  sidebarWidthRef.value = workspaceStore.sidebarWidth
-  sidebarSplitter.startDrag(e)
-}
-function onSplitterDoubleClick() {
-  leftPanelView.value = null
-  zenEdgePeek.value = false
-  clearZenPeekTimers()
-}
-// Island 推挤式侧栏的外层布局宽度(Zen 悬浮抽屉始终使用 sidebarInnerWidth，靠定位/透明度显隐)
-const displaySidebarWidth = computed(() => {
-  if (isZen.value) return Math.max(sidebarWidthRef.value, SIDEBAR_WIDTH_MIN)
-  if (!leftPanelView.value) return 0
-  return Math.max(sidebarWidthRef.value, SIDEBAR_WIDTH_MIN)
-})
-// 侧栏内部内容锁定宽度:收起/展开动画期间保持内容宽度不变,避免文字随外层 width 收缩时换行抖动。
-const sidebarInnerWidth = computed(() => Math.max(sidebarWidthRef.value, SIDEBAR_WIDTH_MIN))
-
-// Zen 模式固定展开态(非 Edge Peek 临时预览):推挤主编辑器右移,避免覆盖正文
-const zenPinnedSidebar = computed(() => isZen.value && leftPanelView.value === 'sidebar')
 // Zen 单行顶栏文档路径前缀与标题
 const zenDocFolderPrefix = computed(() => {
   const filePath = documentStore.currentFilePath
@@ -450,264 +206,12 @@ const zenDocFolderPrefix = computed(() => {
 })
 const zenDocTitle = computed(() => documentStore.fileName.replace(/\.md$/i, ''))
 
-// 主题偏好变化（用户改设置 / 磁盘 hydrate）→ 同步 localStorage 镜像，
-// 供下次启动的 public/theme-boot.js 在外部 CSS 之前定色。immediate + sync：
-// 保证镜像与 store 初值一致（store 初值本身也从镜像读），不漏首次写入。
-watch(
-  () => store.themeMode,
-  (mode) => writeThemeModeMirror(mode),
-  { immediate: true, flush: 'sync' },
-)
-
-// 布局切换期间临时禁用侧栏与主区过渡动画，避免 Island ↔ Zen 几何切换时出现跨布局插值抖动/滑移
-const layoutSwitching = ref(false)
-let layoutSwitchRaf1: number | null = null
-let layoutSwitchRaf2: number | null = null
-
-function clearLayoutSwitchRafs() {
-  if (layoutSwitchRaf1 !== null) {
-    cancelAnimationFrame(layoutSwitchRaf1)
-    layoutSwitchRaf1 = null
-  }
-  if (layoutSwitchRaf2 !== null) {
-    cancelAnimationFrame(layoutSwitchRaf2)
-    layoutSwitchRaf2 = null
-  }
-}
-
-// 界面布局偏好变化 → 同步 localStorage 镜像 + <html data-layout>，并在切入 Zen 时清理临时态与多余干净后台标签。
-watch(
-  () => store.shellLayout,
-  (layout, prevLayout) => {
-    if (prevLayout !== undefined && prevLayout !== layout) {
-      layoutSwitching.value = true
-      clearLayoutSwitchRafs()
-      layoutSwitchRaf1 = requestAnimationFrame(() => {
-        layoutSwitchRaf1 = null
-        layoutSwitchRaf2 = requestAnimationFrame(() => {
-          layoutSwitchRaf2 = null
-          layoutSwitching.value = false
-        })
-      })
-    }
-    writeShellLayoutMirror(layout)
-    document.documentElement.dataset.layout = layout
-    clearZenPeekTimers()
-    zenEdgePeek.value = false
-    if (layout === 'zen') {
-      documentStore.pruneCleanInactiveTabs()
-    }
-  },
-  { immediate: true, flush: 'sync' },
-)
-
-// 将 dark class 同步到 <html>，使 Tailwind dark: 变体全局生效。
-// **首帧的 .dark 已由 public/theme-boot.js 在 CSS 之前设好**；store 的
-// themeMode / systemDarkMode 初值同样来自 localStorage 镜像 + matchMedia，
-// 所以 immediate 这次算出的 darkMode 与首帧一致，不会先摘掉 class 再挂回去
-// —— 这是消除「异步 hydrate 导致整页明暗翻面」的关键。
-// darkMode 是 computed：themeMode='system' 时跟随 systemDarkMode（由下方
-// matchMedia listener 维护），否则由 themeMode 直接决定。
-watch(
-  () => store.darkMode,
-  (val, oldVal) => {
-    if (oldVal === undefined || isThemeTransitionActive()) {
-      document.documentElement.classList.toggle('dark', val)
-      return
-    }
-    // 兜底：若由 hydrate 或其他路径直接改动 darkMode（未经过 setThemeMode），
-    // 仍用瞬切锁压住各控件的 hover transition，避免闪烁。
-    suppressThemeTransitions(() => {
-      document.documentElement.classList.toggle('dark', val)
-    })
-    // mermaid(pele)图表的 SVG 颜色全部走 --pele-* CSS 变量(_mermaid.scss
-    // .dark 规则),类名切换即完成明暗翻面 —— 无需再派发 velo:theme-change
-    // 通知重渲染(原 mermaid.js 需要删缓存重渲,pele 零重渲染)。
-  },
-  { immediate: true, flush: 'sync' },
-)
-
-// 主题色 CSS 变量同步到 <html>。**必须在 setup 顶层注册(不能放 onMounted 内)**:
-// 编辑器 mount 由 codeBlockReady 守门(见上方注释),是一条独立于 onMounted 多个
-// await 的异步链。若 watcher 放在 onMounted 内,loadOutline / loadFold /
-// loadWorkspace 等 await 可能比 initSettings + shiki 更慢,导致编辑器已 mount、
-// 文档已用 SCSS fallback 色(#333 近黑)渲染后,watcher 才注册并 immediate 触发
-// → 首屏闪一遍"默认黑 → 主题色"。放顶层 + immediate:true:init 用 DEFAULT,
-// hydrate 后 store 变化同步触发 watcher 设上用户值,此变化发生在 codeBlockReady
-// 翻 true 之前 → 首帧即正确色,零闪烁。
-// 主题色同步到 document.documentElement:表格拾取条 / insert dot / guide line 等
-// position:fixed 浮层挂在 document.body 上,是 App 根 div 的兄弟节点,无法继承
-// 根 div 上设置的 --md-primary-color。提到 <html> 后全页面所有元素都能读到。
-watch(
-  () => store.primaryColor,
-  (color) => { document.documentElement.style.setProperty('--md-primary-color', color) },
-  { immediate: true },
-)
-
-// 文档内容色(--md-doc-primary-color):默认不跟随主题色,文档内容用各规则兜底的
-// 默认色;用户开启 "主题色影响文档颜色" 后才把主色灌进这个变量。提到 <html> 后
-// .velo-editor 内的文档规则都能读到;关闭时 removeProperty 让 var() 走 fallback。
-watch(
-  [() => store.primaryColor, () => store.themeColorAffectsDoc],
-  ([color, affects]) => {
-    if (affects) document.documentElement.style.setProperty('--md-doc-primary-color', color)
-    else document.documentElement.style.removeProperty('--md-doc-primary-color')
-  },
-  { immediate: true },
-)
-
-// 跟随系统深浅色：监听 prefers-color-scheme 媒体查询，实时更新 store.systemDarkMode。
-// darkMode computed 会自动响应 → 上方 watch 触发 .dark class 切换。
-const darkMediaQuery = window.matchMedia('(prefers-color-scheme: dark)')
-store.systemDarkMode = darkMediaQuery.matches
-const onSystemThemeChange = (e: MediaQueryListEvent) => {
-  store.setSystemDarkMode(e.matches)
-}
-darkMediaQuery.addEventListener('change', onSystemThemeChange)
-
-// 字号变化时通知表格浮层重定位 —— dot/handle 挂在 document.body 上,
-// 不继承编辑器 font-size,字号变化后表格行高/列宽撑大但浮层不跟,需主动触发 repositionDots。
-watch(
-  () => store.fontSize,
-  () => window.dispatchEvent(new CustomEvent('velo:font-size-change')),
-)
-
-// 字体选配 CSS 变量同步到 <html>。latinFont / cjkFont / monoFont 变化时,
-// 由 store 的 computed fontFamily / fontMono 派生出完整 CSS font-family stack,
-// 注入 --md-font-family（正文）和 --font-mono（等宽）。
-// 必须在 setup 顶层注册（同 primaryColor watch）：编辑器 mount 由 codeBlockReady
-// 守门，是一条独立于 onMounted 的异步链；放顶层 + immediate:true 确保首帧即正确字体。
-// 提到 <html> 后编辑器内容、UI chrome、导出 HTML 都能读到。
-watch(
-  [() => store.fontFamily, () => store.fontMono],
-  ([sans, mono]) => {
-    document.documentElement.style.setProperty('--md-font-family', sans)
-    document.documentElement.style.setProperty('--font-mono', mono)
-  },
-  { immediate: true },
-)
-
-// 简单 debounce：用于自动保存
-function debounce<T extends (...args: never[]) => void>(fn: T, ms: number) {
-  let timer: ReturnType<typeof setTimeout> | null = null
-  return (...args: Parameters<T>) => {
-    if (timer) clearTimeout(timer)
-    timer = setTimeout(() => fn(...args), ms)
-  }
-}
-
-const autoSave = debounce(() => {
-  if (!documentStore.dirty || !documentStore.currentFilePath) return
-  void documentStore.save('auto')
-}, 1000)
-
-// 自动保存模式：内容变化后 1s 静默写盘
-watch(
-  [() => documentStore.saveMode, () => documentStore.content],
-  ([mode]) => {
-    if (mode === 'auto') autoSave()
-  },
-)
-
-// ========== 用户设置持久化 ==========
-// 启动时从 appDataDir 读 json 覆盖 store,任何设置字段变化 → 500ms debounce 后写回。
-// 失败一律不抛:首次启动 / 文件被删 / 解析错 都回到默认值继续运行。
-//
-// hydrate / snapshot 逻辑下沉到各自 store(editorStore / documentStore),
-// App.vue 只做泛化分发 —— 新增设置字段时改 store + persistence.ts 类型即可,不需要改这里。
-async function initSettings() {
-  // 启动时先迁移旧格式配置文件,确保 load* 只认当前版本。
-  // 迁移失败不阻塞,loadSettings 会用默认值继续。
-  await migrateSettingsIfNeeded()
-  await migrateWorkspacesIfNeeded()
-  const loaded = await loadSettings()
-  if (!loaded) return
-  store.hydrateSettings(loaded.editor)
-  documentStore.hydrateSettings(loaded.document)
-  systemStore.hydrateSettings(loaded.system)
-  shortcutsStore.hydrateSettings(loaded.shortcuts)
-}
-
 // 窗口由 Rust 以 visible(false) 创建（src-tauri/src/lib.rs），等主题定色 +
 // Vue 首帧落地后才显示，避开 WebView2 导航期的默认白底那一帧。
-// **不用 requestAnimationFrame**：窗口 hidden 时 Chromium 会暂停 rAF,
-// 可能永远不触发,反而要等 Rust 的 3s 兜底才出现。nextTick 让 hydrate 引起的
-// .dark / CSS 变量变化同步进 DOM,再用 macrotask 给合成器留出一次绘制机会。
-// showMainWindow 内部对非 Tauri(浏览器 dev) 静默跳过,Rust 侧另有兜底。
 async function revealMainWindow() {
   await nextTick()
   await new Promise<void>((resolve) => setTimeout(resolve, 0))
   await showMainWindow()
-}
-
-function snapshotSettings(): PersistedSettings {
-  return {
-    version: 1,
-    editor: store.snapshotSettings(),
-    document: documentStore.snapshotSettings(),
-    system: systemStore.snapshotSettings(),
-    shortcuts: shortcutsStore.snapshotSettings(),
-  }
-}
-
-const debouncedSettingsSave = debounce(() => {
-  void saveSettings(snapshotSettings())
-}, 500)
-
-// ========== 大纲折叠状态持久化 ==========
-// 启动时把磁盘上 path → keys 映射灌进 outlineStore,后续 setKeysFor → 500ms debounce 落盘。
-// 必须在 CLI args 之前 load,这样 CLI 打开文件时,EditorOutline 的 filePath watch
-// 能从已就绪的 store 读到该文件的折叠状态 —— 否则首屏打开 = 全展开。
-const debouncedOutlineSave = debounce(() => {
-  void saveOutlineState({
-    version: 1,
-    files: outlineStore.snapshot(),
-  })
-}, 500)
-
-// ========== 块级折叠状态持久化(v0.5.12) ==========
-// 形态对齐 outline:启动 load,后续 plugin view hook diff 同步 store → 500ms debounce 落盘。
-// 必须早于 CLI 打开文件,fold 灌入逻辑依赖 store 已就绪(EditorInner.vue 的
-// currentFilePath watch 调 foldKeysToPositions 拿 store keys)。
-const debouncedFoldSave = debounce(() => {
-  void saveFoldState({
-    version: 1,
-    files: foldStore.snapshot(),
-  })
-}, 500)
-
-// ========== 工作区持久化(v0.5.0) ==========
-// 启动时把磁盘上 active root + per-workspace 状态灌进 workspaceStore。
-// 后续任意状态变化 → 500ms debounce 落盘。
-const debouncedWorkspaceSave = debounce(() => {
-  void saveWorkspacePatch(workspaceStore.snapshotActiveForPersistence())
-}, 500)
-
-// 失焦保存：blur / auto 模式下 window blur 时静默写盘（auto 模式立即落盘未到期的 debounce）
-// 注意：弹原生 save/open dialog 也会触发 webview blur —— 用 savingOnBlur
-// 做重入保护，防止 saveAs dialog 弹出后又被 blur 触发出第二个 dialog
-let savingOnBlur = false
-async function onWindowBlur() {
-  if (documentStore.saveMode === 'manual' || !documentStore.dirty) return
-  if (savingOnBlur) return
-  savingOnBlur = true
-  try { await documentStore.save('blur') }
-  finally { savingOnBlur = false }
-}
-
-// 重新获得焦点：可能是 git pull / 外部编辑器刚保存了文件 —— 主动核对一次。
-// fs:watch 在网络盘 / 原子 rename / 某些同步工具下会漏报，focus 兜底。
-function onWindowFocus() {
-  void documentStore.checkExternalChange()
-}
-
-// webview 刷新 / 页面卸载前静默落盘草稿 + workspace 状态(Hot Exit)。
-// Tauri 的 onCloseRequested 只管窗口关闭,不覆盖 F5 / Ctrl+R webview 刷新;
-// pagehide 在 Tauri webview reload / 导航离开时触发。fire-and-forget 落盘 ——
-// Tauri IPC 在 pagehide 期间仍可用,microtask 内完成写盘。
-function onPageHide() {
-  void documentStore.saveAllDrafts()
-  void saveWorkspacePatch(workspaceStore.snapshotActiveForPersistence())
 }
 
 // ========== 空状态(无标签)入口 ==========
@@ -723,122 +227,27 @@ function onWelcomeOpenFile() {
 // 顶栏按钮的 active 样式、Ctrl+F 打开、X / Esc 关闭、按钮再点关闭 —— 全部
 // 直接改 findOpen 这一份,不存在 mirror。
 const editorRef = ref<WysiwygEditorHandle | null>(null)
-// 源代码模式编辑器 ref —— 跨模式光标/滚动同步要读 CM6 view(见 watch(sourceMode))
 const srcRef = ref<InstanceType<typeof SourceModeEditor> | null>(null)
-const findOpen = ref(false)
+const { findOpen, activeBackend, currentSelectionText, openFind, openReplace } = useFindState({
+  editorRef,
+  srcRef,
+  settingsOpen,
+})
 
-// ========== 全屏模式(F11) ==========
-// OS 级全屏,窗口填满整个屏幕。F11 切换,命令面板也提供入口。
-// isFullscreen 是 UI 层镜像,onResized 时同步(用户可能用 OS 手段退出全屏)。
 const isFullscreen = ref(false)
-
-// ========== 窗口最前 ==========
-// OS 级 always-on-top,窗口浮在所有普通窗口之上。文件菜单 toggle,命令面板也提供入口。
-// isAlwaysOnTop 是 UI 层镜像,与全屏一样不做持久化(运行时态,重启回到默认 false)。
 const isAlwaysOnTop = ref(false)
-
-// ========== 专注模式(F8) ==========
-// 编辑器级视觉模式:当前段落外内容降透明度,帮助聚焦当前段落。
-// 独立于全屏(可叠加),不持久化(运行时态,重启回到默认 false)。
-// 文件菜单 toggle + F8 快捷键 + 命令面板入口。
 const focusMode = ref(false)
-
 function toggleFocusMode() {
   focusMode.value = !focusMode.value
 }
-
-// ========== 打字机模式(F9) ==========
-// 编辑器级行为模式:光标锁定在视口垂直中线,键入 / 移动时文档在光标下滚动。
-// 独立于专注模式(可叠加),不持久化(运行时态,重启回到默认 false)。
-// 文件菜单 toggle + F9 快捷键 + 命令面板入口。镜像 focusMode 的运行时态范式。
 const typewriterMode = ref(false)
-
 function toggleTypewriterMode() {
   typewriterMode.value = !typewriterMode.value
 }
-// 查找替换的"用户意图" —— 上提到 App.vue 并 provide,两份 FindReplace(PM / CM6)
-// inject 共享。切模式时 PM 份卸载、CM6 份新挂,意图在这里存活 → query 不丢。
-// matches / currentIndex 不上提(模式相关,新挂载时重算)。
-const findQuery = ref('')
-const findReplacement = ref('')
-const findCaseSensitive = ref(false)
-const findWholeWord = ref(false)
-const findRegex = ref(false)
-const findShowReplace = ref(false)
+
 const headingContext = ref<HeadingBreadcrumb[]>([])
 function updateHeadingContext(chain: HeadingBreadcrumb[]) {
   headingContext.value = chain
-}
-provide(findIntentKey, {
-  query: findQuery,
-  replacement: findReplacement,
-  caseSensitive: findCaseSensitive,
-  wholeWord: findWholeWord,
-  regex: findRegex,
-  showReplace: findShowReplace,
-})
-
-function currentSelectionText(): string {
-  // 源代码模式从 CM6 取选区文本,WYSIWYG 从 PM 取 —— 都经后端 getSelectionText,
-  // 与 FindReplace 用同一套抽象。空选区返回 ''。
-  const be = activeBackend()
-  return be ? be.getSelectionText() : ''
-}
-
-/** 当前活跃编辑器的查找替换后端(sourceMode → CM6,否则 PM)。null 表示未就绪。 */
-function activeBackend() {
-  if (documentStore.sourceMode) {
-    const v = srcRef.value?.view
-    return v ? createCmBackend(v) : null
-  }
-  return editorRef.value?.getFindBackend() ?? null
-}
-
-
-// 打开查找:从当前活跃编辑器选区取初始 query。
-// - 面板当前关着 → 完整重置意图(query=选区、选项清零、替换文清空),再 open。
-// - 面板已开(焦点在编辑器时又按 Ctrl+F)→ 只重填 query,保留用户辛苦切的选项
-//   (与旧 watch(initialQuery) 语义一致)。findOpen 已 true 不变,FindReplace 的
-//   query watcher 会自动重算。
-function openFind() {
-  // 设置浮层打开时 Ctrl+F / 命令面板「查找」→ 聚焦设置搜索框，不弹出底层 FindReplace。
-  if (settingsOpen.value) {
-    document.querySelector<HTMLInputElement>('[data-settings-search-input]')?.focus()
-    return
-  }
-  const sel = currentSelectionText()
-  if (!findOpen.value) {
-    findQuery.value = sel
-    findReplacement.value = ''
-    findCaseSensitive.value = false
-    findWholeWord.value = false
-    findRegex.value = false
-    findShowReplace.value = false
-    findOpen.value = true
-  }
-  else {
-    findQuery.value = sel
-  }
-}
-
-function openReplace() {
-  if (settingsOpen.value) {
-    document.querySelector<HTMLInputElement>('[data-settings-search-input]')?.focus()
-    return
-  }
-  const sel = currentSelectionText()
-  if (!findOpen.value) {
-    findQuery.value = sel
-    findReplacement.value = ''
-    findCaseSensitive.value = false
-    findWholeWord.value = false
-    findRegex.value = false
-    findShowReplace.value = true
-    findOpen.value = true
-  }
-  else {
-    findQuery.value = sel
-  }
 }
 
 // ========== 统一命令面板(v0.6.2)==========
@@ -883,15 +292,9 @@ watch([() => documentStore.activeId, () => documentStore.docActivateToken], () =
   }
 })
 
-function showSidebarTab(tab: SidebarTab) {
-  workspaceStore.setSidebarTab(tab)
-  clearZenPeekTimers()
-  zenEdgePeek.value = false
-  leftPanelView.value = 'sidebar'
-}
+const showSidebarTab = shellShowSidebarTab
 
 // 侧栏底栏设置按钮 / 命令面板「打开设置」/ Ctrl+,：打开居中设置浮层。
-// 可选传入 groupId(如 'system')直接定位到指定分组。
 function showSettingsPanel(groupId?: string) {
   if (groupId) {
     settingsActiveGroupId.value = groupId
@@ -902,27 +305,8 @@ function showSettingsPanel(groupId?: string) {
   zenEdgePeek.value = false
 }
 
-function toggleSidebar() {
-  clearZenPeekTimers()
-  if (leftPanelView.value === 'sidebar') {
-    leftPanelView.value = null
-    zenEdgePeek.value = false
-  }
-  else {
-    zenEdgePeek.value = false
-    leftPanelView.value = 'sidebar'
-  }
-}
-
 function closeSettings() {
   settingsOpen.value = false
-}
-
-/** Sidebar 内 WorkspaceSearchPanel emit('update:open', false):收起侧栏 */
-function onWorkspaceSearchClose() {
-  clearZenPeekTimers()
-  zenEdgePeek.value = false
-  leftPanelView.value = null
 }
 
 /** 资产面板：点击图片条目 → 交由当前 WYSIWYG 编辑器选中并滚动到第 occurrence 个图片节点。 */
@@ -1177,304 +561,24 @@ watch(
   },
 )
 
-// ========== 草稿落盘 ==========
-// dirty 时每 DRAFT_SAVE_INTERVAL_MS 写一份到 appDataDir/drafts/,崩溃 / 强杀时
-// 下次启动能恢复。store 自己已经在 save() / saveAs() 成功后清掉了,这里只管"周期"。
-//
-// 除了 30s 定时器,还叠加一个 content 变化 → 2s debounce 的即时落盘:用户编辑后
-// 不用等 30s,2s 内没有新按键就先落一份。这样即使用户编辑后立即关闭窗口 /
-// 刷新 webview(pagehide 异步 IO 不可靠),草稿也已经在磁盘上了。30s 定时器
-// 仍保留作为长会话兜底(用户持续编辑不停止时 2s debounce 会不断重置)。
-const DRAFT_SAVE_INTERVAL_MS = 30_000
-const DRAFT_DEBOUNCE_MS = 2_000
-let draftTimer: ReturnType<typeof setInterval> | null = null
-const debouncedDraftSave = debounce(() => {
-  void documentStore.saveAllDrafts()
-}, DRAFT_DEBOUNCE_MS)
-
-onMounted(async () => {
-  // Vue 已把 App.vue 根挂上 DOM —— 打 mark(后续 await 链路里的 keydown 挂载
-  // 等不能推迟到这里之后,见 0-pre 注释)。
-  mark('mounted')
-  // keydown 监听已由 useGlobalKeybindings composable 在其 onMounted 中注册
-  // (Vue FIFO,先于本 onMounted 执行),确保在启动期 await 链路之前挂上。
-
-  // 全屏状态初始化 + resize 同步:用户可能用 OS 手段退出全屏(Esc / 鼠标手势),
-  // onResized 时重新查 isFullscreen 保持 UI 镜像与实际一致。
-  if (tauri) {
-    const fullscreenWin = getCurrentWindow()
-    try { isFullscreen.value = await fullscreenWin.isFullscreen() }
-    catch { /* 权限异常时保持 false */ }
-    try { isAlwaysOnTop.value = await fullscreenWin.isAlwaysOnTop() }
-    catch { /* 权限异常时保持 false */ }
-    void fullscreenWin.onResized(() => {
-      void fullscreenWin.isFullscreen()
-        .then(v => { isFullscreen.value = v })
-        .catch(() => {})
-    })
-  }
-
-  // 0) 加载大纲折叠状态 —— 必须早于 CLI 打开文件,
-  //    否则 CLI 打开文件时,EditorOutline 的 filePath watch 读到的 store 是空的,
-  //    首屏就会"丢失"该文件的折叠状态。loadFrom 失败一律不抛,
-  //    不会阻塞后续步骤。
-  //
-  // 注意:initSettings() 已提前到 setup() 顶层 await(见上方),目的是让
-  // store.codeLightTheme / codeDarkTheme 在 ProseMirrorEditor 子组件 mount
-  // **之前**就被用户设置覆盖,CodeHighlightWidget plugin view 工厂 attach
-  // 时拿到正确主题调 getHighlighter(light, dark),shiki 一次性装对 → 首屏
-  // 零闪烁。dev web 端 loadSettings() 因 isTauri() 守门返回 null,顶层
-  // await 立即 resolve,无副作用。
-  const outlineLoaded = await loadOutlineState()
-  if (outlineLoaded?.files) outlineStore.loadFrom(outlineLoaded.files)
-
-  const foldLoaded = await loadFoldState()
-  if (foldLoaded?.files) foldStore.loadFrom(foldLoaded.files)
-
-  let windowLabel: string | null = null
-  let initialPayload: CliArgsPayload = { files: [], dirs: [] }
-  if (tauri) {
-    try {
-      windowLabel = getCurrentWindowLabel()
-      initialPayload = await takeWindowCliArgs(windowLabel)
-    }
-    catch (e) {
-      console.error('读取窗口启动参数失败', e)
-    }
-  }
-
-  // 0.1) 工作区状态(v0.5.6):activeRoot 是当前窗口 runtime 状态。
-  // main 冷启动且没有 CLI dir 时,才把 persisted active 当作恢复 hint;
-  // 动态窗口默认不继承其它窗口的 active,避免新空窗口自动打开别的工作区。
-  const workspacesLoaded = await loadWorkspaces()
-  // CLI 带文件时也不恢复持久化工作区:用户右键 MD 文件打开 Velo,期望看到该文件
-  // 的父目录作为工作区,而不是上次的某个工作区。
-  const shouldRestoreActive = !tauri || (windowLabel === MAIN_WINDOW_LABEL && !initialPayload.dirs?.[0] && !initialPayload.files?.[0])
-
-  // 关键:loadFrom 之后**立即**把 openTabs + activeTab 拍快照到本地。
-  // 原因:下面 startup 段(CLI initialFile / startupMode='last-file')会调
-  // openPathInTab,触发"documentStore → workspaceStore" 的 watcher 把
-  // activeWorkspace.openTabs 覆盖成当前 documents 状态(只剩 1 个)。
-  // 此时再读 activeWorkspace.openTabs 就丢了。用本地副本绕开这个 race。
-  let persistedOpenTabs: string[] = []
-  let persistedActiveTab: string | null = null
-  // 有活跃工作区且上次退出时 openTabs 为空（用户显式关光全部标签 / 空工作区退出）：
-  // 重启停留在 Welcome 欢迎页，不去 recentFiles 复活刚关掉的文档，也不强建空白标签。
-  let restoredEmptyWorkspace = false
-  if (workspacesLoaded) workspaceStore.loadFrom(workspacesLoaded, { restoreActive: shouldRestoreActive })
-
-  // 持久化的 active root 可能已被外部删除:静默清掉,否则 FileTree 启动即报
-  // 「读取目录失败」。只校验恢复出来的这一个 root,历史列表里的其它目录等点击时再判。
-  if (tauri && shouldRestoreActive && workspaceStore.activeRoot) {
-    const restoredRoot = workspaceStore.activeRoot
-    if (await staleEntry.isMissingPath(restoredRoot)) workspaceStore.removeRoot(restoredRoot)
-  }
-
-  // 无 CLI 目录/文件时，activeRoot 已定型，立即结束 hydrating；
-  // 若携带 CLI 参数，待下方 setActiveRoot 完成后再结束。
-  if (!initialPayload.dirs?.[0] && !initialPayload.files?.[0]) {
-    workspaceStore.setHydrating(false)
-  }
-
-  if (shouldRestoreActive && workspaceStore.activeRoot) {
-    persistedOpenTabs = (workspaceStore.activeWorkspace.openTabs ?? []).slice()
-    persistedActiveTab = workspaceStore.activeWorkspace.activeTab ?? null
-    restoredEmptyWorkspace = persistedOpenTabs.length === 0
-  }
-
-  // Phase 1: 立即创建标签条目(只设 currentFilePath 供 TabBar 显示文件名),
-  // 不读盘。用户先看到 Tab 标题,内容异步加载。Phase 2 fire-and-forget 不阻塞
-  // onMounted 后续步骤(recentFiles hydrate / CLI / draft 等)。
-  if (shouldRestoreActive && persistedOpenTabs.length > 0) {
-    const tabsToRestore = store.shellLayout === 'zen'
-      ? [persistedActiveTab && persistedOpenTabs.includes(persistedActiveTab) ? persistedActiveTab : persistedOpenTabs[0]]
-      : persistedOpenTabs
-    documentStore.createTabsFromPaths(tabsToRestore, persistedActiveTab)
-    tabsReady.value = true
-    void documentStore.loadContentIntoTabs(tabsToRestore, { silent: true })
-  }
-
-  await recentFilesStore.hydrate()
-
-  const initialDir = initialPayload.dirs?.[0]
-  const initialFile = initialPayload.files?.[0]
-
-  // CLI 目录(文件夹右键菜单「在 Velo 中打开」):设为工作区根 + 展开 files 侧栏,
-  // 让用户直接在文件树中选择文件,而非面对一个空白未命名 Tab。
-  if (initialDir) {
-    workspaceStore.setActiveRoot(initialDir)
-    workspaceStore.setSidebarTab('files')
-    leftPanelView.value = 'sidebar'
-  }
-
-  // CLI 文件(MD 文件右键菜单「在 Velo 中打开」):打开文件 + 把父目录设为工作区根
-  // + 展开 files 侧栏。无 initialDir 时才从文件推父目录(目录 + 文件混杂时目录已设为
-  // 根,文件仅作为当前文档)。
-  if (initialFile) {
-    if (!initialDir) {
-      const parentDir = dirnameSync(initialFile)
-      if (parentDir) {
-        workspaceStore.setActiveRoot(parentDir)
-        workspaceStore.setSidebarTab('files')
-        leftPanelView.value = 'sidebar'
-      }
-    }
-    workspaceStore.setHydrating(false)
-    await documentStore.openPathInTab(initialFile)
-  }
-  else {
-    workspaceStore.setHydrating(false)
-  }
-
-  // 无 CLI 参数 + 非首次启动:按 editor.startupMode 决定打开内容。
-  //   - 'last-file'(默认):尝试打开全局最近文件(recentFilesStore 已在 0.1 hydrate);
-  //     先探测前几条是否存在,失效的静默清掉,找到第一条有效文件才建标签,
-  //     全失效则静默保留空白文档(启动期不弹窗)。
-  //   - 'new-doc':保留 init('') 的空白文档,不做任何事。
-  // CLI 打开文件 / 目录时跳过,避免覆盖显式启动意图。
-  //
-  // shouldRestoreActive 守门:只有 main 冷启动才走 last-file 恢复。动态窗口
-  // (菜单栏"新窗口" / 二次启动 single-instance)语义上就是"空窗口起步",即使
-  // startupMode='last-file'也不该拉 recent file —— 否则每次新建窗口都会先蹦出
-  // 一个用户的最近文档,违背"新窗口空白"的预期。CLI payload 显式路由的单个文件
-  // / 目录由上方 initialFile / initialDir 处理,不走此路径。
-  //
-  // **persistedOpenTabs.length === 0 守门**:有工作区持久化标签时跳过 last-file
-  // 单文件打开,已由上方 Phase 1 (createTabsFromPaths) 立即创建全部标签条目 +
-  // Phase 2 (loadContentIntoTabs) 异步加载内容。无持久化标签时仍走 last-file
-  // 作 fallback(打开最近文件到单一标签)。
-  //
-  // 走 loadContentIntoTabs 而非 openPathInTab:统一草稿恢复路径 —— 即使无 workspace,
-  // fallback 草稿(_no_workspace)也能被检出并恢复。
-  if (shouldRestoreActive && !initialFile && !initialDir && !restoredEmptyWorkspace && persistedOpenTabs.length === 0 && store.startupMode === 'last-file') {
-    const lastPath = await firstExistingRecentPath()
-    if (lastPath) {
-      documentStore.createTabsFromPaths([lastPath], lastPath)
-      void documentStore.loadContentIntoTabs([lastPath])
-    }
-  }
-
-  // Fallback: 没有持久化标签且没有 CLI / last-file 打开文件时,创建空白标签
-  // (已恢复出活跃工作区且上次退出时显式关光全部标签时除外,保留在 Welcome 欢迎页)。
-  // init 幂等(已有标签则 no-op)。所有启动路径汇合于此设 tabsReady=true,
-  // Phase 1 已设的重复赋值无害。守门编辑器/WelcomeDialog 不再闪"未命名" Tab。
-  if (documentStore.tabs.length === 0 && !restoredEmptyWorkspace) documentStore.init('')
-  tabsReady.value = true
-
-  // 0.25) 启动草稿定时器:dirty 状态下每 30s 落一份;clean 时 store 内部直接 return。
-  //      失败仅日志,不抛 —— 草稿写盘不能阻塞主流程。
-  //      注意:draft 落盘 / 恢复扫描必须放 CLI 打开文件之后(见下面 1.5)。
-  draftTimer = setInterval(() => {
-    void documentStore.saveAllDrafts()
-  }, DRAFT_SAVE_INTERVAL_MS)
-
-  // 0.26) content 变化 → 2s debounce 落盘草稿(即时保护)。
-  //      30s 定时器是长会话兜底;这里覆盖"编辑后短时间内关闭 / 刷新"场景。
-  //      dirty 时 debounce 触发 saveCurrentDraft,clean 时 store 内部直接 return。
-  //      必须在 load 之后挂,否则启动恢复 loadContentIntoTabs 装载内容时会误触发。
-  watch(
-    () => documentStore.content,
-    () => { debouncedDraftSave() },
-  )
-
-  // 0.5) 设置变化 → 落盘的 watch。必须在 load 之后挂,否则 load 自身会触发写盘。
-  // deep watch store 的 snapshot —— 新增设置字段时不需要在这里加 watch 源,
-  // store 的 snapshotSettings 已经覆盖所有持久化字段。
-  watch(
-    [() => store.snapshotSettings(), () => documentStore.snapshotSettings(), () => systemStore.snapshotSettings(), () => shortcutsStore.snapshotSettings()],
-    () => { debouncedSettingsSave() },
-    { deep: true },
-  )
-  watch(
-    () => outlineStore.collapsedByPath,
-    () => { debouncedOutlineSave() },
-    { deep: true },
-  )
-
-  watch(
-    () => foldStore.collapsedByPath,
-    () => { debouncedFoldSave() },
-    { deep: true },
-  )
-
-  // 工作区状态变化 → debounce 落当前窗口 active workspace 的 patch,不全量覆盖其它窗口的 roots。
-  watch(
-    () => [workspaceStore.activeRoot, workspaceStore.workspaces, workspaceStore.sidebarTab] as const,
-    () => { debouncedWorkspaceSave() },
-    { deep: true },
-  )
-
-  // 3) keydown 监听已在最前面(0-pre)挂上 —— 启动期 await 期间也要能拦 Ctrl+F
-
-  // 4) 失焦自动保存 + 重新聚焦时核对磁盘 + webview 卸载前落盘草稿
-  window.addEventListener('blur', onWindowBlur)
-  window.addEventListener('focus', onWindowFocus)
-  window.addEventListener('pagehide', onPageHide)
-
-  // 4.5) 代码块主题切换:用户改 store.codeLightTheme / codeDarkTheme →
-  //  ensureTheme 异步追加 → dispatch setMeta({ highlighter, lightTheme, darkTheme })
-  // → plugin state apply → buildDecorations 重新跑 → token inline style 用新主题色重写。
-  // 跟 darkMode toggle 的纯 CSS 路径正交,这条要主动 rebuild(新主题 hex 变了)。
-  //
-  // **首屏零闪烁**:`getHighlighter` 是 singleton,第一次调用决定装哪两个
-  // 主题,后续只能 loadTheme 追加(会再触发一次 rebuild → 视觉闪)。所以
-  // 启动期 settings 加载提前到 App.vue setup 顶层 await(见 setup 顶部),
-  // ProseMirrorEditor 子组件 mount 时 store.codeLightTheme / codeDarkTheme
-  // 已经是用户值;plugin view 工厂 attach 后从 store 读 → getHighlighter(
-  //  light, dark) 一次性装对。**这里 watch 不开 immediate** —— 首次由 view
-  //  工厂的 getHighlighter 触发,本 watch 只管"用户后续改"。
-  //
-  // **ensureTheme 必须在 view 检查之前**:设置页激活时 PM 编辑器已卸载
-  // (v-if/v-else 接管编辑器区域),view 为 null。若提前 return 跳过 ensureTheme,
-  // 新主题 hex 不会被装入 highlighter —— 切回文档 tab 时 PM 重挂载,state.init
-  // 预装 shiki 主题：即使当前在源码模式（WYSIWYG 卸载期间）切换主题，也提前 ensureTheme，
-  // 切回 WYSIWYG 时首帧即为正确配色；各编辑器实例各自监听 store 刷新自身高亮视图。
-  watch(
-    () => [store.codeLightTheme, store.codeDarkTheme] as const,
-    async ([light, dark]) => {
-      await ensureTheme(light)
-      await ensureTheme(dark)
-    },
-  )
+  // 草稿定时器与 watch 已由 useAppPersistence 管理
 
 
-  // 5) Hot Exit 关闭:窗口关闭时静默落盘所有脏标签的草稿,不弹确认框。
-  //    下次打开同一工作区时,loadContentIntoTabs 优先读草稿恢复(dirty=true),
-  //    用户接着干即可 —— VSCode Hot Exit 语义。
-  //    dev web 端无 Tauri runtime,onCloseRequested 会 throw,整段 tauri 守门跳过。
-  if (tauri) {
-    const win = getCurrentWindow()
-    await win.onCloseRequested(async (event) => {
-      event.preventDefault()
-      const dirtyCount = documentStore.tabs.filter(t => t.dirty).length
-      // 窗口关闭前并发落盘：有脏文档写草稿，同时 flush 工作区状态（避免刚关掉最后
-      // 一个 Tab 后在 500ms debounce 落盘前立刻关窗导致旧 openTabs 残留）。
-      await Promise.all([
-        dirtyCount > 0 ? documentStore.saveAllDrafts().catch(() => {}) : Promise.resolve(),
-        saveWorkspacePatch(workspaceStore.snapshotActiveForPersistence()).catch(() => {}),
-      ])
-      await win.destroy()
-    })
-  }
-
-  // 6) 启动后静默检查更新(10s 延迟避开首屏 busy 链路)。fire-and-forget,不阻塞。
-  if (tauri) {
-    setTimeout(() => { void autoCheckUpdate(() => showSettingsPanel('system')) }, 10_000)
-  }
+useAppBootstrap({
+  tauri,
+  isFullscreen,
+  isAlwaysOnTop,
+  tabsReady,
+  leftPanelView,
+  isMissingPath: staleEntry.isMissingPath,
+  firstExistingRecentPath,
+  attachPersistenceWatchers,
+  watchCodeThemes,
+  autoCheckUpdate,
+  showSettingsPanel,
 })
 
 onBeforeUnmount(() => {
-if (draftTimer) {
-clearInterval(draftTimer)
-draftTimer = null
-}
-  if (sidebarUnmountTimer) {
-    clearTimeout(sidebarUnmountTimer)
-    sidebarUnmountTimer = null
-  }
-  clearZenPeekTimers()
-  clearDragSnapTimer()
-  clearLayoutSwitchRafs()
   if (sidebarReadyRaf1 !== null) {
     cancelAnimationFrame(sidebarReadyRaf1)
     sidebarReadyRaf1 = null
@@ -1483,11 +587,6 @@ draftTimer = null
     cancelAnimationFrame(sidebarReadyRaf2)
     sidebarReadyRaf2 = null
   }
-// keydown / dirtyFlushTimer / stopWorkspaceWatch 的清理已由各 composable 的 onBeforeUnmount 接管
-window.removeEventListener('blur', onWindowBlur)
-window.removeEventListener('focus', onWindowFocus)
-window.removeEventListener('pagehide', onPageHide)
-darkMediaQuery.removeEventListener('change', onSystemThemeChange)
 })
 
 // ========== 性能打点收口 ==========

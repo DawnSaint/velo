@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 import { t, interpolateSegments } from '@/i18n'
 import { open as openDialog, save as saveDialog } from '@/tauri/dialog'
 import { useConfirmStore } from '@/stores/confirm'
-import { readTextFile, writeTextFile, watch, type UnwatchFn } from '@/tauri/fs'
+import { readTextFile, writeTextFile, watch } from '@/tauri/fs'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { MARKDOWN_DIALOG_FILTERS } from '@/utils/markdownPath'
 import { useRecentFilesStore } from './recentFiles'
@@ -16,6 +16,13 @@ import {
   type PersistedSettings,
   type SnapshotTrigger,
 } from './persistence'
+import {
+  encodePathAsId,
+  resolveDraftWorkspaceRoot,
+  draftIdForDoc,
+  saveDraftForDoc,
+  clearDraftFileForDoc,
+} from './documentDrafts'
 import { useWorkspaceStore } from './workspace'
 import { useEditorStore } from './editor'
 import { useVersionHistoryStore } from './versionHistory'
@@ -27,80 +34,10 @@ import {
 } from '@/components/ProseMirrorEditor/editor/blockSerializer'
 import { schema as pmSchema } from '@/components/ProseMirrorEditor/editor/schema'
 import { formatError } from '@/utils/formatError'
-
-// macOS overlay 标题栏(titleBarStyle: Overlay)会居中显示 title 文本,
-// 与自定义 header 的菜单按钮 / tab 页重叠。设为空字符串可隐藏标题栏文本
 import { isMacOS } from '@/utils/platform'
+import { nextDocId, newBlankDoc, type DocState, type SaveMode } from './documentTypes'
 
-
-/** 文档保存方式：manual 手动保存 / blur 失焦时保存 / auto 编辑后自动写盘。 */
-export type SaveMode = 'manual' | 'blur' | 'auto'
-
-/**
- * 单个文档(标签)的可变状态。documentStore 持有 `documents: Map<id, DocState>`
- * + `activeId` 实现多标签;对外仍暴露 `content` / `currentFilePath` / `dirty` 等
- * computed 代理到 active doc,使历史消费方无需改动。
- *
- * `sourceMode` / `saveMode` / `draftScope` / `focusRequestToken` / 草稿恢复列表
- * 是窗口级全局状态,留在 store 根,不下沉到 DocState。
- *
- * `pmState` / `cmState` / `scrollTop` 是「切标签保留 undo/滚动/光标」用的缓存槽;
- * 赋值时必须用 `markRaw` 包裹(EditorState / CM6 state 不可深响应化)。
- */
-interface DocState {
-  id: string
-  content: string
-  /** 磁盘基线;dirty = content !== lastSavedContent。只在 load/save/saveAs/recoverDraft 推进 */
-  lastSavedContent: string
-  currentFilePath: string | null
-  /** sample 等无磁盘实体文件时的虚拟标题;有则 fileName 优先用它 */
-  virtualFileName: string | null
-  /** 装载时锁定(sample 锁 true,真实文件 false);锁住时用户翻不动 readOnly */
-  readOnlyLocked: boolean
-  /** 用户主动翻的 readOnly(StatusBar / Ctrl+Shift+R);effective = userReadOnly || readOnlyLocked */
-  userReadOnly: boolean
-  /** 该文档自己的 fs:watch 句柄;每个标签各自监听自己的文件 */
-  unwatch: UnwatchFn | null
-  externalCheckInFlight: boolean
-  // 切标签保留 undo/滚动/光标 的缓存槽
-  pmState?: unknown
-  cmState?: unknown
-  scrollTop?: number
-  /** Phase 1 建壳后尚未完成 Phase 2 读盘装载时为 true，供大纲 / 版本历史等侧栏保持骨架屏。 */
-  contentLoading?: boolean
-  /**
-   * loadContentInto 解析出的 PM Node,供 EditorInner 一次性消费,
-   * 跳过 modelValue watch / useProseMirror 里的冗余 fromMarkdown 调用(C0)。
-   * markRaw 包裹;consume 后置 undefined。
-   */
-  pendingPmDoc?: unknown
-  /**
-   * 外部修改检测的「磁盘原文 → canonical」memo。
-   * checkExternalChange 每次都要把 disk 过一遍 fromMarkdown + toMarkdown 才能与
-   * canonical 基线比,而 window focus 兜底检查时磁盘通常没变 —— 命中即省掉整趟
-   * 双往返。key 是 disk 原文,与基线推进无关,不需要在各保存入口同步。
-   */
-  externalCanonicalCache?: { raw: string; canonical: string }
-}
-
-let docIdSeq = 0
-function nextDocId(): string {
-  return `doc-${++docIdSeq}`
-}
-
-function newBlankDoc(id: string): DocState {
-  return {
-    id,
-    content: '',
-    lastSavedContent: '',
-    currentFilePath: null,
-    virtualFileName: null,
-    readOnlyLocked: false,
-    userReadOnly: false,
-    unwatch: null,
-    externalCheckInFlight: false,
-  }
-}
+export type { SaveMode } from './documentTypes'
 
 export const useDocumentStore = defineStore('document', () => {
   // 多标签核心:documents 是标签集合(插入序保序),activeId 是当前标签
@@ -1422,52 +1359,20 @@ export const useDocumentStore = defineStore('document', () => {
   //   无 workspace(activeRoot = null)时用 FALLBACK_NO_WORKSPACE 作 key,
   //   草稿仍能落盘 + 恢复 —— 覆盖"只打开文件没开工作区"的场景(同 VSCode/Typora)。
 
-  const UNTITLED_DRAFT_PREFIX = 'untitled'
-  const FALLBACK_NO_WORKSPACE = '_no_workspace'
-
-  function encodePathAsId(path: string): string {
-    const bytes = new TextEncoder().encode(path)
-    let binary = ''
-    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i])
-    return btoa(binary).replace(/[/+=]/g, '_')
-  }
-
-  /** 当前 active workspace root;无 workspace 时返回 fallback key(草稿仍落盘)。 */
   function activeWorkspaceRoot(): string {
-    return useWorkspaceStore().activeRoot ?? FALLBACK_NO_WORKSPACE
+    return resolveDraftWorkspaceRoot(useWorkspaceStore().activeRoot)
   }
 
   function currentDraftIdFor(d: DocState): string | null {
-    if (!d.currentFilePath) {
-      // 未命名文档:用 doc id 做确定性 slot
-      return `${UNTITLED_DRAFT_PREFIX}-${d.id}`
-    }
-    try {
-      return `file-${encodePathAsId(d.currentFilePath)}`
-    }
-    catch {
-      return null
-    }
+    return draftIdForDoc(d)
   }
 
-  /** 当前 active doc dirty → 落一份草稿。App.vue 周期性调,clean 时直接 return。 */
   async function saveCurrentDraft() {
     const d = activeDoc()
     if (!d) return
-    if (d.content === d.lastSavedContent) return
-    const ws = activeWorkspaceRoot()
-    const id = currentDraftIdFor(d)
-    if (!id) return
-    await saveDraftToFs(ws, {
-      version: 2,
-      id,
-      originalPath: d.currentFilePath,
-      content: d.content,
-      savedAt: Date.now(),
-    })
+    await saveDraftForDoc(activeWorkspaceRoot(), d)
   }
 
-  /** 写盘成功(手动 save / saveAs) → 对应草稿没用了,删掉。 */
   async function clearCurrentDraft() {
     const d = activeDoc()
     if (!d) return
@@ -1475,10 +1380,7 @@ export const useDocumentStore = defineStore('document', () => {
   }
 
   async function clearDraftForDoc(d: DocState) {
-    const ws = activeWorkspaceRoot()
-    const id = currentDraftIdFor(d)
-    if (!id) return
-    await deleteDraftFromFs(ws, id)
+    await clearDraftFileForDoc(activeWorkspaceRoot(), d)
   }
 
   /** 回退当前未保存修改:直接按磁盘基线(lastSavedContent)重新装载,确保 content === lastSavedContent

@@ -6,7 +6,14 @@
 // - Word / HTML / 图片：复用 buildExportHtml 在沙盒 iframe 中实时预览（无分页），
 //   仅展示各自真实生效的参数，确认后走 exportStore.exportDocument 写盘。
 
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch, type ComponentPublicInstance } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { usePreviewSlider as useSlider } from '@/composables/usePreviewSlider'
+import {
+  useExportPreviewZoom,
+  MIN_PREVIEW_ZOOM as MIN_ZOOM,
+  MAX_PREVIEW_ZOOM as MAX_ZOOM,
+  DEFAULT_PREVIEW_ZOOM as DEFAULT_ZOOM,
+} from '@/composables/useExportPreviewZoom'
 import { Loader2, Minus, Plus } from '@lucide/vue'
 import { currentLocale, useI18n } from '@/i18n'
 import { useDocumentStore } from '@/stores/document'
@@ -185,19 +192,7 @@ const imageColorSchemeModel = computed({
   set: (v: string) => { imageOpts.colorScheme = v as ExportColorScheme },
 })
 
-/** 预览视图缩放范围与步进（与页面字号 / 纸张大小正交，仅缩放画布视图）。 */
-const MIN_ZOOM = 0.25
-const MAX_ZOOM = 3
-const DEFAULT_ZOOM = 1
 const PAGE_GAP = 24
-const REDRAW_DEBOUNCE_MS = 120
-
-const zoom = ref(DEFAULT_ZOOM)
-/** 用户手动缩放后保持其倍率；切换格式或重新打开时恢复按视口自适应。 */
-const userZoomed = ref(false)
-/** PDF 专用：当前 pagesRef 已按此倍率渲染；交互期靠 CSS scale 跟随，停顿后重绘回矢量锐利。 */
-const renderedScale = ref(DEFAULT_ZOOM)
-const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 
 const showPdfSkeleton = computed(() => isPdf.value && pdfLoading.value)
 const showWebSkeleton = computed(() => (
@@ -209,6 +204,28 @@ const hasPreviewContent = computed(() => (
     ? Boolean(doc.value) && !pdfLoading.value
     : Boolean(webPreviewHtml.value) && webPreviewReady.value
 ))
+
+const {
+  zoom,
+  userZoomed,
+  renderedScale,
+  zoomPercent,
+  clearZoomRedrawTimer,
+  scheduleZoomRedraw,
+  computeFitZoom,
+  applyFitZoom,
+  zoomIn,
+  zoomOut,
+  resetZoom,
+  onWheel,
+} = useExportPreviewZoom({
+  open,
+  isPdf,
+  hasPreviewContent,
+  canvasRef,
+  getContentWidth: () => (isPdf.value ? (doc.value?.pageWidth ?? pdfPaperSpec.value.width) : webPreviewWidth.value),
+  scheduleDraw,
+})
 
 const pdfPaperSpec = computed(() => PDF_PAPER_SIZES[pdfOpts.paperSize ?? 'a4'])
 
@@ -308,55 +325,8 @@ function pdfSource() {
 const MARGIN_MIN = 5
 const MARGIN_MAX = 60
 
-function useSlider(read: () => number, write: (v: number) => void, min: number, max: number, step: number) {
-  const track = ref<HTMLElement | null>(null)
-  const pointerId = ref<number | null>(null)
-  const draggingRatio = ref<number | null>(null)
+// 滑块交互已抽离至 @/composables/usePreviewSlider
 
-  const active = computed(() => {
-    if (draggingRatio.value !== null) {
-      const raw = min + draggingRatio.value * (max - min)
-      return Number((Math.round(raw / step) * step).toFixed(3))
-    }
-    return read()
-  })
-  const ratio = computed(() => (active.value - min) / (max - min))
-
-  function ratioFromClientX(clientX: number): number {
-    const el = track.value
-    if (!el) return 0
-    const rect = el.getBoundingClientRect()
-    if (rect.width <= 0) return 0
-    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
-  }
-  function commit(r: number) {
-    const raw = min + r * (max - min)
-    write(Number((Math.round(raw / step) * step).toFixed(3)))
-  }
-  function onDown(e: PointerEvent) {
-    if (e.button !== 0) return
-    e.preventDefault()
-    track.value?.setPointerCapture(e.pointerId)
-    pointerId.value = e.pointerId
-    draggingRatio.value = ratioFromClientX(e.clientX)
-  }
-  function onMove(e: PointerEvent) {
-    if (pointerId.value !== e.pointerId) return
-    e.preventDefault()
-    draggingRatio.value = ratioFromClientX(e.clientX)
-  }
-  function onUp(e: PointerEvent) {
-    if (pointerId.value !== e.pointerId) return
-    if (draggingRatio.value !== null) commit(draggingRatio.value)
-    draggingRatio.value = null
-    pointerId.value = null
-    track.value?.releasePointerCapture(e.pointerId)
-  }
-  const attach = (el: Element | ComponentPublicInstance | null) => {
-    track.value = el && '$el' in el ? (el.$el as HTMLElement | null) : (el as HTMLElement | null)
-  }
-  return { track, attach, draggingRatio, active, ratio, onDown, onMove, onUp }
-}
 
 // PDF 滑块
 const marginH = reactive(useSlider(() => pdfOpts.margins.horizontal, v => { pdfOpts.margins.horizontal = v }, MARGIN_MIN, MARGIN_MAX, 1))
@@ -409,112 +379,11 @@ const imagePaddingYSlider = reactive(useSlider(
   4,
 ))
 
-// ---- 缩放逻辑（所有格式共用） ----
+// ---- PDF 绘制调度（缩放逻辑已抽离至 @/composables/useExportPreviewZoom） ----
 let raf = 0
 function scheduleDraw() {
   if (raf) cancelAnimationFrame(raf)
   raf = requestAnimationFrame(() => { raf = 0; void drawPdf() })
-}
-
-let zoomRedrawTimer: ReturnType<typeof setTimeout> | null = null
-function scheduleZoomRedraw() {
-  if (!isPdf.value) return
-  if (zoomRedrawTimer) clearTimeout(zoomRedrawTimer)
-  zoomRedrawTimer = setTimeout(() => {
-    zoomRedrawTimer = null
-    if (!open.value || !isPdf.value || !doc.value) return
-    if (Math.abs(zoom.value - renderedScale.value) <= 0.0005) return
-    scheduleDraw()
-  }, REDRAW_DEBOUNCE_MS)
-}
-
-/** 以视口内 (clientX, clientY)（缺省为画布中心）为锚点缩放：锚点下的内容尽量保持原地不动。 */
-function setZoom(target: number, clientX?: number, clientY?: number) {
-  const oldZoom = zoom.value
-  const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Number(target.toFixed(4))))
-  if (Math.abs(nextZoom - oldZoom) < 0.0001) return
-
-  const canvas = canvasRef.value
-  const contentWidth = isPdf.value ? doc.value?.pageWidth : webPreviewWidth.value
-
-  if (!canvas || !contentWidth) {
-    zoom.value = nextZoom
-    scheduleZoomRedraw()
-    return
-  }
-
-  const canvasRect = canvas.getBoundingClientRect()
-  const cx = clientX ?? (canvasRect.left + canvasRect.width / 2)
-  const cy = clientY ?? (canvasRect.top + canvasRect.height / 2)
-  const viewX = cx - canvasRect.left
-  const viewY = cy - canvasRect.top
-
-  const cs = getComputedStyle(canvas)
-  const padLeft = parseFloat(cs.paddingLeft) || 0
-  const padRight = parseFloat(cs.paddingRight) || 0
-  const padTop = parseFloat(cs.paddingTop) || 0
-  const innerW = canvas.clientWidth - padLeft - padRight
-  const oldSizerLeft = padLeft + Math.max(0, (innerW - contentWidth * oldZoom) / 2)
-  const anchorX = canvas.scrollLeft + viewX - oldSizerLeft
-  const anchorY = canvas.scrollTop + viewY - padTop
-  const k = nextZoom / oldZoom
-
-  zoom.value = nextZoom
-  scheduleZoomRedraw()
-
-  void nextTick(() => {
-    const curInnerW = canvas.clientWidth - padLeft - padRight
-    const newSizerLeft = padLeft + Math.max(0, (curInnerW - contentWidth * nextZoom) / 2)
-    canvas.scrollLeft = Math.max(0, newSizerLeft + anchorX * k - viewX)
-    canvas.scrollTop = Math.max(0, padTop + anchorY * k - viewY)
-  })
-}
-
-function computeFitZoom(): number {
-  const canvas = canvasRef.value
-  const contentWidth = isPdf.value ? (doc.value?.pageWidth ?? pdfPaperSpec.value.width) : webPreviewWidth.value
-  if (!canvas || !contentWidth) return DEFAULT_ZOOM
-  const cs = getComputedStyle(canvas)
-  const innerW = canvas.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0)
-  if (innerW <= 0 || innerW >= contentWidth) return DEFAULT_ZOOM
-  const fitted = Math.floor((innerW / contentWidth) * 100) / 100
-  return Math.min(DEFAULT_ZOOM, Math.max(MIN_ZOOM, fitted))
-}
-
-function applyFitZoom() {
-  const fit = computeFitZoom()
-  zoom.value = fit
-  if (isPdf.value) renderedScale.value = fit
-}
-
-function zoomIn() {
-  userZoomed.value = true
-  setZoom((Math.floor(zoom.value * 10 + 1e-6) + 1) / 10)
-}
-
-function zoomOut() {
-  userZoomed.value = true
-  setZoom((Math.ceil(zoom.value * 10 - 1e-6) - 1) / 10)
-}
-
-function resetZoom() {
-  userZoomed.value = true
-  setZoom(DEFAULT_ZOOM)
-}
-
-function onWheel(e: WheelEvent) {
-  if (!(e.ctrlKey || e.metaKey)) return
-  e.preventDefault()
-  e.stopPropagation()
-  if (!hasPreviewContent.value) return
-  userZoomed.value = true
-  let dy = e.deltaY
-  if (e.deltaMode === 1) dy *= 16
-  else if (e.deltaMode === 2) dy *= 320
-  const factor = Math.exp(-dy * 0.0015)
-  const canvas = canvasRef.value
-  const inCanvas = Boolean(canvas && e.target instanceof Node && canvas.contains(e.target))
-  setZoom(zoom.value * factor, inCanvas ? e.clientX : undefined, inCanvas ? e.clientY : undefined)
 }
 
 // ---- PDF 构建与绘制 ----
@@ -863,7 +732,7 @@ watch(open, async (v) => {
     pdfLoading.value = false
     webPreviewLoading.value = false
     if (contentTimer) { clearTimeout(contentTimer); contentTimer = null }
-    if (zoomRedrawTimer) { clearTimeout(zoomRedrawTimer); zoomRedrawTimer = null }
+    clearZoomRedrawTimer()
     if (webStyleRaf) { cancelAnimationFrame(webStyleRaf); webStyleRaf = 0 }
     return
   }
@@ -918,7 +787,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown, true)
   window.removeEventListener('resize', onWindowResize)
   if (contentTimer) clearTimeout(contentTimer)
-  if (zoomRedrawTimer) clearTimeout(zoomRedrawTimer)
+  clearZoomRedrawTimer()
   if (webStyleRaf) cancelAnimationFrame(webStyleRaf)
   if (raf) cancelAnimationFrame(raf)
 })
