@@ -153,6 +153,8 @@ export const linkEditEscapeKeymap = keymap({
       const parsed = parseLinkSource(originalSource)
       if (parsed) {
         tr = replaceWithParsedLink(tr, editFrom, editTo, parsed, state.schema)
+        const targetPos = Math.min(editFrom + 1, tr.doc.content.size)
+        tr = tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos)))
       }
       else {
         tr = tr.delete(editFrom, editTo).insertText(originalSource, editFrom)
@@ -241,7 +243,7 @@ function startLinkEdit(view: EditorView, event: MouseEvent): void {
 
   // 替换为源码文本,光标落在 `[` 之后
   const cursorPos = from + 1
-  let tr = view.state.tr.delete(from, to).insertText(source, from)
+  let tr = view.state.tr.replaceWith(from, to, view.state.schema.text(source))
   tr = tr.setSelection(TextSelection.create(tr.doc, cursorPos))
   // 进入编辑态是瞬时视图切换(link mark → 源码纯文本),不是内容编辑 —— 跳过内容
   // 回写,否则 toMarkdown 把纯文本 `[..](..)` 转义成 `\[..\]\(..)` 污染
@@ -277,8 +279,7 @@ function replaceWithParsedLink(
   tr = tr.delete(editFrom, editTo)
 
   if (inlineNodes.length === 0) {
-    // 空链接,只插 link mark 不带文本(罕见)
-    return tr.setSelection(TextSelection.create(tr.doc, editFrom))
+    return tr
   }
 
   // 计算 inline nodes 的总大小,以便正确贴 link mark
@@ -295,7 +296,7 @@ function replaceWithParsedLink(
     }
     cursor += node.nodeSize
   }
-  return tr.setSelection(TextSelection.create(tr.doc, editFrom + 1))
+  return tr
 }
 
 /** 把 [editFrom, editTo] 范围解析回链接或纯文本。供 view.update 在 apply 检测到光标离开后调用。 */

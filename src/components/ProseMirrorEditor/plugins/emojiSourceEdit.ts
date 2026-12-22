@@ -52,10 +52,11 @@ interface EmojiEditSession {
 interface EmojiSourceEditState {
   session: EmojiEditSession | null
   pendingCommit: EmojiEditSession | null
+  reenterOnCommit: boolean
 }
 
 function emptyState(): EmojiSourceEditState {
-  return { session: null, pendingCommit: null }
+  return { session: null, pendingCommit: null, reenterOnCommit: false }
 }
 
 /** 其他 session 范围内不触发 emoji source edit。 */
@@ -109,7 +110,7 @@ function parseEmojiSource(text: string): string | null {
   return emojiHas(shortcode) ? shortcode : null
 }
 
-function commitEmojiEdit(view: EditorView): void {
+function commitEmojiEdit(view: EditorView, reenter = false): void {
   const pluginState = emojiSourceEditKey.getState(view.state)
   if (!pluginState?.session) return
 
@@ -119,7 +120,11 @@ function commitEmojiEdit(view: EditorView): void {
   // 正确位置(emoji 之前/之后 + 范围外键入的字符之后),而非硬编码 editFrom+1。
   const selFrom = view.state.selection.from
 
-  let tr = view.state.tr.setMeta(emojiSourceEditKey, { type: 'commit' as const })
+  let tr = view.state.tr.setMeta(emojiSourceEditKey, {
+    type: 'commit',
+    reenter,
+    committedPos: editFrom,
+  } as const)
 
   const shortcode = parseEmojiSource(sourceText)
   const emojiType = view.state.schema.nodes.emoji
@@ -151,11 +156,12 @@ export const emojiSourceEditPlugin = new Plugin<EmojiSourceEditState>({
     apply(tr, value, _oldState, newState) {
       const meta = tr.getMeta(emojiSourceEditKey) as
         | { type: 'start', session: EmojiEditSession }
-        | { type: 'commit' | 'cancel' }
+        | { type: 'commit', reenter?: boolean }
+        | { type: 'cancel' }
         | undefined
 
       if (meta?.type === 'start') {
-        return { session: meta.session, pendingCommit: null }
+        return { session: meta.session, pendingCommit: null, reenterOnCommit: false }
       }
       if (meta?.type === 'commit' || meta?.type === 'cancel') {
         return emptyState()
@@ -170,7 +176,13 @@ export const emojiSourceEditPlugin = new Plugin<EmojiSourceEditState>({
 
       const sel = newState.selection
       const inside = sel.from >= editFrom && sel.to <= editTo
-      return { session: updated, pendingCommit: inside ? null : updated }
+      return {
+        session: updated,
+        pendingCommit: inside ? null : updated,
+        reenterOnCommit: inside
+          ? false
+          : (value.pendingCommit ? value.reenterOnCommit : (tr.selectionSet && !tr.docChanged)),
+      }
     },
   },
 
@@ -221,8 +233,26 @@ export const emojiSourceEditPlugin = new Plugin<EmojiSourceEditState>({
     if (isFindReplaceActive(newState)) return null
     // 守卫 (a):已开会话不重复进
     if (emojiSourceEditKey.getState(newState)?.session) return null
-    // 守卫 (b):仅纯选区变化(方向键 / 点击)触发;键入 / IME / 粘贴是 docChanged 不触发
-    const moved = transactions.some(t => t.selectionSet && !t.docChanged)
+    // 守卫 (b):仅纯选区变化(方向键 / 点击)或由纯选区离开触发的 commit 接力展开;
+    // 键入 / IME / 粘贴是 docChanged 不触发
+    let moved = false
+    let committedPos: number | null = null
+    for (const t of transactions) {
+      if (t.selectionSet && !t.docChanged) {
+        moved = true
+        break
+      }
+      const meta = t.getMeta(emojiSourceEditKey) as {
+        type?: string
+        reenter?: boolean
+        committedPos?: number
+      } | undefined
+      if (meta?.type === 'commit' && meta.reenter === true) {
+        moved = true
+        committedPos = meta.committedPos ?? null
+        break
+      }
+    }
     if (!moved) return null
 
     const sel = newState.selection
@@ -237,6 +267,7 @@ export const emojiSourceEditPlugin = new Plugin<EmojiSourceEditState>({
 
     const found = findAdjacentEmoji(newState)
     if (!found) return null
+    if (committedPos !== null && found.pos === committedPos) return null
 
     const { pos, shortcode } = found
     const source = `:${shortcode}:`
@@ -267,7 +298,7 @@ export const emojiSourceEditPlugin = new Plugin<EmojiSourceEditState>({
       update(view) {
         const pluginState = emojiSourceEditKey.getState(view.state)
         if (pluginState?.pendingCommit) {
-          commitEmojiEdit(view)
+          commitEmojiEdit(view, pluginState.reenterOnCommit)
         }
       },
       destroy() {

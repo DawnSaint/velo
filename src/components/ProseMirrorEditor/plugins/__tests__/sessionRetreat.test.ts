@@ -13,7 +13,7 @@ import { EditorView } from 'prosemirror-view'
 import { schema } from '../../editor/schema'
 import { fromMarkdown } from '../../editor/markdownIO'
 import { linkClickPlugin, linkClickPluginKey } from '../linkClick'
-import { markSourceEditPlugin } from '../markSourceEdit'
+import { markSourceEditKey, markSourceEditPlugin } from '../markSourceEdit'
 import { syntaxAutoFormatPlugin } from '../syntaxAutoFormat'
 import { registerBlockSyntax, registerInlineSyntax, _resetSyntaxRegistry } from '../../editor/syntaxRegistry'
 import { headingSyntax } from '../../syntax/block/heading'
@@ -68,9 +68,15 @@ describe('session 退避:link + markSourceEdit 并存', () => {
       view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, strongPos)))
     }
 
-    // strong "链接" 不应翻倍成 "链接链接..."
+    // 从 link 切入 strong 后:link 已折叠,strong 立即处于展开态且未翻倍
+    expect(linkClickPluginKey.getState(view.state)?.session).toBeNull()
+    expect(markSourceEditKey.getState(view.state)?.session).not.toBeNull()
     expect(view.state.doc.textContent).not.toContain('链接链接')
-    // 仍是一个 strong text node "链接"
+
+    // 光标移出 strong 到普通文本后,还原为单个 strong text node "链接"
+    const markSession = markSourceEditKey.getState(view.state)!.session!
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, markSession.editTo + 1)))
+    expect(markSourceEditKey.getState(view.state)?.session).toBeNull()
     let strongText: string | null = null
     view.state.doc.descendants(n => { if (n.isText && n.marks.some(m => m.type.name === 'strong') && n.text === '链接') strongText = n.text ?? null; return true })
     expect(strongText).toBe('链接')

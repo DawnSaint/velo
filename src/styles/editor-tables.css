@@ -185,6 +185,7 @@
   /* 灰色小圆点(4px) — 默认形态 */
   &::before {
     content: "";
+    flex-shrink: 0;
     width: 4px;
     height: 4px;
     border-radius: 50%;
@@ -335,22 +336,5 @@
   }
   &.is-dragging {
     z-index: 1001;
-  }
-}
-
-/* 相邻单元格切换时的平滑滑动动效（仅在同表切换活动格时挂载，滚动/缩放/初次显现时移除避免拖影） */
-.velo-t-insert-dots.velo-t-sliding .velo-t-pick-handle,
-.velo-t-insert-dots.velo-t-sliding .velo-t-insert-dot {
-  transition:
-    left 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-    top 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.16s cubic-bezier(0.22, 1, 0.36, 1),
-    height 0.16s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .velo-t-insert-dots.velo-t-sliding .velo-t-pick-handle,
-  .velo-t-insert-dots.velo-t-sliding .velo-t-insert-dot {
-    transition: none;
   }
 }

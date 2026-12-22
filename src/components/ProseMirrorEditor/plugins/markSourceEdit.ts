@@ -41,6 +41,7 @@ import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { linkClickPluginKey } from './linkClick'
 import { imageEditKey } from '../image/imageEditPlugin'
 import { htmlSourceEditKey } from './htmlSourceEdit'
+import { emojiSourceEditKey } from './emojiSourceEdit'
 import { isFindReplaceActive } from '../findreplace/findHighlight'
 
 export const markSourceEditKey = new PluginKey<MarkSourceEditState>('markSourceEdit')
@@ -70,10 +71,13 @@ interface MarkSourceEditState {
   /** apply 检测到光标移出 edit 范围,标记等下一次 view.update 触发 commit。
    *  不能在 apply 里直接 dispatch,会陷入 dispatch → apply → dispatch 循环。 */
   pendingCommit: MarkSourceEditSession | null
+  /** 仅当触发离开的事务是纯选区变化（点击 / 方向键）时置 true，
+   *  commit 完成后允许 appendTransaction 对新光标处的目标 mark 立即展开。 */
+  reenterOnCommit: boolean
 }
 
 function emptyState(): MarkSourceEditState {
-  return { session: null, pendingCommit: null }
+  return { session: null, pendingCommit: null, reenterOnCommit: false }
 }
 
 /** mark → 开/闭分隔符文本。strong/emphasis 的 marker attr 决定 `*` vs `_`。code 用单个 backtick
@@ -103,7 +107,7 @@ function isBlacklisted(state: EditorState, pos: number): boolean {
   return false
 }
 
-/** link / image / html edit session 退避 —— 别的 session 范围内不进 mark session。 */
+/** link / image / html / emoji edit session 退避 —— 别的 session 范围内不进 mark session。 */
 function inOtherEditSession(state: EditorState, pos: number): boolean {
   const linkSession = linkClickPluginKey.getState(state)?.session
   if (linkSession && pos >= linkSession.editFrom && pos <= linkSession.editTo) return true
@@ -111,6 +115,8 @@ function inOtherEditSession(state: EditorState, pos: number): boolean {
   if (imageSession && pos >= imageSession.editFrom && pos <= imageSession.editTo) return true
   const htmlSession = htmlSourceEditKey.getState(state)?.session
   if (htmlSession && pos >= htmlSession.editFrom && pos <= htmlSession.editTo) return true
+  const emojiSession = emojiSourceEditKey.getState(state)?.session
+  if (emojiSession && pos >= emojiSession.editFrom && pos <= emojiSession.editTo) return true
   return false
 }
 
@@ -216,20 +222,19 @@ export function buildMarkSource(doc: PMNode, from: number, to: number): string {
  *  strong/emphasis 的 marker attr 已由 fromMarkdown(annotateEmphasisMarker)
  *  按节点精准标注,不再用全局正则 detectMarker 覆写(旧正则会误把 `**_xxx_**`
  *  的 `_` 覆盖成 `*`)。 */
-function buildCommitTransaction(view: EditorView): Transaction | null {
+function buildCommitTransaction(view: EditorView, reenter = false): Transaction | null {
   const pluginState = markSourceEditKey.getState(view.state)
   if (!pluginState?.session) return null
   const { editFrom, editTo } = pluginState.session
   const sourceText = view.state.doc.textBetween(editFrom, editTo, '\n', '\n')
-
-  // 先用 commit meta 把 state 清掉 —— 避免 commit 自己 dispatch 的 tr 又触发 view.update
-  let tr = view.state.tr.setMeta(markSourceEditKey, { type: 'commit' } as const)
 
   const innerDoc = fromMarkdown(sourceText, view.state.schema)
   const paragraph = innerDoc.firstChild
   const inlineNodes: PMNode[] = []
   paragraph?.forEach(child => inlineNodes.push(child))
 
+  let tr = view.state.tr
+  let restoredTo = editFrom
   if (inlineNodes.length === 0) {
     // 空源码 → 删空 range(PM 不留空 text node),光标靠 mapping 落 editFrom(范围起点前)
     tr = tr.delete(editFrom, editTo)
@@ -241,16 +246,23 @@ function buildCommitTransaction(view: EditorView): Transaction | null {
       tr = tr.insert(cursor, node)
       cursor += node.nodeSize
     }
+    restoredTo = cursor
   }
+  // 先用 commit meta 把 state 清掉 —— 避免 commit 自己 dispatch 的 tr 又触发 view.update;
+  // 同时记录还原后的区间，reenter 接力展开时严禁重进刚刚折叠的同一段 mark。
+  tr = tr.setMeta(markSourceEditKey, {
+    type: 'commit',
+    reenter,
+    committedRange: { from: editFrom, to: restoredTo },
+  } as const)
   // 关键:不调 setSelection —— 靠 tr.mapping 把用户已移到范围外的光标重映射。
   // 右离开:终点 = P - S + L >= editFrom + L + 1,严格过还原 mark 末尾 → 不重进。
   // 左离开:终点 = P <= editFrom - 1,严格在 mark 起点前(inclusive 左边界不含 mark)→ 不重进。
-  // 双保险:commit tr 自身 docChanged → enter 守卫 (selectionChanged && !docChanged) 为假。
   return tr
 }
 
-function commitMarkEdit(view: EditorView): void {
-  const tr = buildCommitTransaction(view)
+function commitMarkEdit(view: EditorView, reenter = false): void {
+  const tr = buildCommitTransaction(view, reenter)
   if (tr) view.dispatch(tr)
 }
 
@@ -284,11 +296,12 @@ export const markSourceEditPlugin = new Plugin<MarkSourceEditState>({
     apply(tr, value, _oldState, newState) {
       const meta = tr.getMeta(markSourceEditKey) as
         | { type: 'start', session: MarkSourceEditSession }
-        | { type: 'commit' | 'cancel' }
+        | { type: 'commit', reenter?: boolean }
+        | { type: 'cancel' }
         | undefined
 
       if (meta?.type === 'start') {
-        return { session: meta.session, pendingCommit: null }
+        return { session: meta.session, pendingCommit: null, reenterOnCommit: false }
       }
       if (meta?.type === 'commit' || meta?.type === 'cancel') {
         return emptyState()
@@ -323,7 +336,13 @@ export const markSourceEditPlugin = new Plugin<MarkSourceEditState>({
 
       const sel = newState.selection
       const inside = sel.from >= editFrom && sel.to <= editTo
-      return { session: updated, pendingCommit: inside ? null : updated }
+      return {
+        session: updated,
+        pendingCommit: inside ? null : updated,
+        reenterOnCommit: inside
+          ? false
+          : (value.pendingCommit ? value.reenterOnCommit : (tr.selectionSet && !tr.docChanged)),
+      }
     },
   },
 
@@ -353,9 +372,26 @@ export const markSourceEditPlugin = new Plugin<MarkSourceEditState>({
     if (isFindReplaceActive(newState)) return null
     // 守卫 (a):已开会话不重复进
     if (markSourceEditKey.getState(newState)?.session) return null
-    // 守卫 (b):仅纯选区变化(方向键 / 点击)触发;键入 / IME / 粘贴是 docChanged 不触发
-    // —— 保住 Ctrl+B 连续输入(inclusive 边界继承)。commit tr 自身 docChanged 也不触发。
-    const moved = transactions.some(t => t.selectionSet && !t.docChanged)
+    // 守卫 (b):仅纯选区变化(方向键 / 点击)或由纯选区离开触发的 commit 接力展开;
+    // 键入 / IME / 粘贴 / flushMarkSourceEdit 是 docChanged 不触发 —— 保住 Ctrl+B 连续输入。
+    let moved = false
+    let committedRange: { from: number, to: number } | null = null
+    for (const t of transactions) {
+      if (t.selectionSet && !t.docChanged) {
+        moved = true
+        break
+      }
+      const meta = t.getMeta(markSourceEditKey) as {
+        type?: string
+        reenter?: boolean
+        committedRange?: { from: number, to: number }
+      } | undefined
+      if (meta?.type === 'commit' && meta.reenter === true) {
+        moved = true
+        committedRange = meta.committedRange ?? null
+        break
+      }
+    }
     if (!moved) return null
     const sel = newState.selection
     if (!sel.empty) return null
@@ -368,6 +404,10 @@ export const markSourceEditPlugin = new Plugin<MarkSourceEditState>({
     const target = pickOutermostTargetMark(newState, head)
     if (!target) return null
     const { mark, start: markStart, end: markEnd } = target
+    // 接力展开不得重进刚刚 commit 还原的同一区间(例如段末 mark 移出时 Selection.map 回落到 markEnd)。
+    if (committedRange && markStart < committedRange.to && markEnd > committedRange.from) {
+      return null
+    }
 
     const source = buildMarkSource(newState.doc, markStart, markEnd)
     if (!source) return null
@@ -383,7 +423,8 @@ export const markSourceEditPlugin = new Plugin<MarkSourceEditState>({
       markStart + source.length,
     )
 
-    let tr = newState.tr.delete(markStart, markEnd).insertText(source, markStart)
+    // 用 replaceWith + 无 mark 文本节点而非 insertText，避免紧邻前驱 inclusive mark（如 `**bold**` 后紧接 `` `code` ``）把前驱 mark 继承到源码纯文本上。
+    let tr = newState.tr.replaceWith(markStart, markEnd, newState.schema.text(source))
     tr = tr.setSelection(TextSelection.create(tr.doc, cursorPos))
     // 瞬时视图切换(mark→源码文本)不触发内容回写,否则纯文本 `**` 被转义误判 dirty
     tr = tr.setMeta(SKIP_CONTENT_EMIT, true)
@@ -404,7 +445,7 @@ export const markSourceEditPlugin = new Plugin<MarkSourceEditState>({
       update(view) {
         const pluginState = markSourceEditKey.getState(view.state)
         if (pluginState?.pendingCommit) {
-          commitMarkEdit(view)
+          commitMarkEdit(view, pluginState.reenterOnCommit)
         }
       },
       destroy() {

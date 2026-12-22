@@ -171,6 +171,27 @@ describe('emojiSourceEdit: commit', () => {
       expect(node.type.name).not.toBe('emoji')
     }
   })
+
+  it('从展开态 emoji 直接跳到另一个 emoji → 前者折叠且后者立即展开', () => {
+    const doc = schema.nodes.doc.create(null, [
+      schema.nodes.paragraph.create(null, [
+        schema.nodes.emoji.create({ shortcode: 'smile' }),
+        schema.text(' '),
+        schema.nodes.emoji.create({ shortcode: 'rocket' }),
+      ]),
+    ])
+    const { view: v, cleanup: done } = mountView(doc)
+    // 进入第一个 emoji (pos 1) → ':smile: 🚀'
+    moveCursor(v, 1)
+    expect(getState(v).session?.originalSource).toBe(':smile:')
+
+    // 直接跳到第二个 emoji 左侧 (1 + ':smile:'(7) + ' '(1) = 9)
+    moveCursor(v, 9)
+    expect(v.state.doc.nodeAt(1)?.type.name).toBe('emoji')
+    expect(v.state.doc.nodeAt(1)?.attrs.shortcode).toBe('smile')
+    expect(getState(v).session?.originalSource).toBe(':rocket:')
+    done()
+  })
 })
 
 describe('emojiSourceEdit: Escape', () => {

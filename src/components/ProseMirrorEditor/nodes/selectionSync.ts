@@ -67,13 +67,17 @@ export function createSelectionSync(opts: SelectionSyncOptions): SelectionSync {
     return selRect.bottom > nodeRect.top && selRect.top < nodeRect.bottom
   }
 
-  // PM state 选区重叠判断(覆盖 NodeSelection 直接选中 + 键盘移动光标场景)。
+  // PM state 选区重叠判断(覆盖 NodeSelection 直接选中 + 范围选区)。
+  // 必须要求 !sel.empty 且严格相交(sel.to > pos)：否则紧贴 atom 之前的折叠光标
+  // （TextSelection(pos, pos)）或刚好止于 pos 的前置范围选区会误标 .selected，
+  // 造成视觉像选中了图片/分割线但 Backspace 删的是前方内容。
   function isPmSelectionOverlapping(): boolean {
     const pos = getPos()
     if (pos === undefined || pos < 0) return false
     const sel = view.state.selection
+    if (sel.empty) return false
     const node = getNode()
-    return sel.to >= pos && sel.from < pos + node.nodeSize
+    return sel.to > pos && sel.from < pos + node.nodeSize
   }
 
   function hasNonCollapsedSelection(): boolean {

@@ -118,6 +118,34 @@ export function createImageEditPlugin(opts: ImageEditPluginOptions): Plugin<Imag
       },
     },
 
+    // 独占图片段落 <p>[image]</p> 内若纯选区事务落到图片前方的折叠光标
+    // TextSelection(imgPos, imgPos)（点击图片上边缘缝隙 / 从上段按 ↓ 进入），
+    // 自动归并成 NodeSelection(imgPos)：不出现图片上方的可编辑空行，且按 Backspace
+    // 直接删除图片本身。从同一张图片的 NodeSelection 按 ← 退回时放行，防方向键死循环。
+    appendTransaction(transactions, oldState, newState) {
+      if (transactions.some((tr) => tr.docChanged)) return null
+      if (!transactions.some((tr) => tr.selectionSet)) return null
+      const sel = newState.selection
+      if (!(sel instanceof TextSelection) || !sel.empty) return null
+      const $pos = sel.$from
+      if (
+        $pos.parent.type.name !== 'paragraph'
+        || $pos.parent.childCount !== 1
+        || $pos.parentOffset !== 0
+        || $pos.parent.firstChild?.type.name !== 'image'
+      ) {
+        return null
+      }
+      const imgPos = $pos.pos
+      const isPointer = transactions.some((tr) => Boolean(tr.getMeta('pointer')))
+      const retreatingFromSameImage =
+        oldState.selection instanceof NodeSelection && oldState.selection.from === imgPos
+      if (!isPointer && retreatingFromSameImage) return null
+      const tr = newState.tr.setSelection(NodeSelection.create(newState.doc, imgPos))
+      if (isPointer) tr.setMeta('pointer', true)
+      return tr
+    },
+
     props: {
       decorations(state) {
         const pluginState = imageEditKey.getState(state)

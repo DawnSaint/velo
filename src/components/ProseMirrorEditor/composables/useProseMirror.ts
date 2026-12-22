@@ -25,6 +25,7 @@ import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { decideOpenFocus } from '../editor/openFocus'
 import { setInitialViewportHint, refreshViewport } from '../nodes/viewportPlugin'
 import { findScrollAncestor } from './scrollUtils'
+import { typewriterModeKey } from '../plugins/typewriterMode'
 import { computeEditorScrollMargins } from '@/components/editor/scrollMargins'
 import { cancelSmoothScroll, smoothScrollBy } from '@/components/editor/smoothScroll'
 
@@ -95,7 +96,7 @@ export interface UseProseMirrorReturn {
 export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorReturn {
   const containerRef = ref<HTMLElement | null>(null)
   const viewRef = shallowRef<EditorView | null>(null)
-  let scrollMarginRo: ResizeObserver | null = null
+  let cleanupPointerListeners: (() => void) | null = null
 
   onMounted(() => {
     const container = containerRef.value
@@ -132,12 +133,41 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
       selection: decideOpenFocus(doc).selection,
     })
 
+    // 与 ProseMirror MouseDown.move 的 8px 拖选判定阈值对齐，区分单纯点击与拖选；
+    // 拖选期间仅当指针真正贴近/越出视口边缘（24px）时才放行 PM 边缘滚屏，避免指针仍在
+    // 视口中部却因拖选触碰到顶部/底边在视口外的超长图片而被 PM scrollRectIntoView 猛拉。
+    const POINTER_DRAG_THRESHOLD_PX = 8
+    const POINTER_DRAG_EDGE_PX = 24
+    let isPointerScroll = false
+    let isPointerDragging = false
+    let pointerDownPos: { x: number; y: number } | null = null
+    let lastPointerPos: { x: number; y: number } | null = null
+
     const view = new EditorView(container, {
       state,
       editable: () => opts.editable ?? true,
-      // 舒适区平滑追随（插件 handleScrollToSelection 如打字机模式优先级更高，返回 true 时跳过此处）。
-      // 仅在纵向需要滚屏时接管并走 140ms 可中断缓动；纵向已在舒适区内时返 false 放行给 PM 处理表格横向滚动。
+      // 舒适区平滑追随仅对键盘/程序跳转生效：
+      // - 打字机模式开启时返 false 交由 typewriterModePlugin.handleScrollToSelection 抑制默认滚动并走 rAF 居中；
+      // - 单纯鼠标点击（meta.pointer 且非拖选）返 true 阻止 PM 默认 scrollRectIntoView；
+      // - 鼠标拖选（isPointerDragging=true）仅当指针贴近/越出视口边缘时返 false 放行 PM 边缘滚屏，
+      //   指针仍在视口中部时返 true，避免从下方上拖触碰顶边在视口外的长图时把图片顶边硬拉进视口；
+      // - 纵向已在舒适区内时返 false 放行给 PM 处理表格横向滚动（紧邻图片前除外）。
       handleScrollToSelection(targetView) {
+        if (typewriterModeKey.getState(targetView.state)?.enabled) {
+          return false
+        }
+        if (isPointerScroll) {
+          if (!isPointerDragging) return true
+          const scrollEl = findScrollAncestor(targetView.dom)
+          if (!scrollEl || scrollEl.clientHeight <= 0 || !lastPointerPos) return true
+          const bounding = scrollEl.getBoundingClientRect()
+          const nearEdge =
+            lastPointerPos.y <= bounding.top + POINTER_DRAG_EDGE_PX
+            || lastPointerPos.y >= bounding.bottom - POINTER_DRAG_EDGE_PX
+            || lastPointerPos.x <= bounding.left + POINTER_DRAG_EDGE_PX
+            || lastPointerPos.x >= bounding.right - POINTER_DRAG_EDGE_PX
+          return !nearEdge
+        }
         const scrollEl = findScrollAncestor(targetView.dom)
         if (!scrollEl || scrollEl.clientHeight <= 0) return false
         const sel = targetView.state.selection
@@ -150,7 +180,11 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
           }
         }
         if (!rect) {
-          const coords = targetView.coordsAtPos(sel.head)
+          // 光标紧贴高大行内块级 atom（如 display:block 图片）之前且前侧有内容时，
+          // coordsAtPos(head) 默认 side=1 会量到后侧整张图片的矩形，连续键入时
+          // 会反复把图片顶到视口顶部造成上下抖动；优先量前侧（-1）。
+          const side = sel.$head.nodeBefore ? -1 : 1
+          const coords = targetView.coordsAtPos(sel.head, side)
           if (coords && (coords.top !== 0 || coords.bottom !== 0 || coords.left !== 0 || coords.right !== 0)) {
             rect = coords
           }
@@ -158,6 +192,12 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
         if (!rect) return false
         const { top, bottom } = computeEditorScrollMargins(scrollEl.clientHeight)
         const bounding = scrollEl.getBoundingClientRect()
+        const adjacentImage = !(sel instanceof NodeSelection) && sel.$head.nodeAfter?.type.name === 'image'
+        // 非 NodeSelection 光标紧贴图片前且无前侧文本时，coordsAtPos(head, 1) 会返回整图高度，
+        // 仅以顶边定位光标，避免把整张长图顶到视口顶部。
+        if (adjacentImage && rect.bottom - rect.top > 100) {
+          rect = { top: rect.top, bottom: rect.top }
+        }
         let moveY = 0
         if (rect.top < bounding.top + top) {
           moveY = -(bounding.top + top - rect.top)
@@ -166,7 +206,12 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
             ? rect.top - (bounding.top + top)
             : rect.bottom - (bounding.bottom - bottom)
         }
-        if (Math.abs(moveY) <= 0.5) return false
+        if (Math.abs(moveY) <= 0.5) {
+          // 紧邻图片前且纵向已在舒适区内时返 true 拦截 PM 回退：
+          // PM 默认 scrollToSelection 硬编码 coordsAtPos(head, 1) 会量到后侧长图并同步下滚，
+          // 下一帧又被舒适区平滑拉回，造成连续键入时上下抖动。
+          return adjacentImage
+        }
         smoothScrollBy(scrollEl, moveY)
         return true
       },
@@ -174,7 +219,13 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
       // 不在这里序列化为 markdown,留给 caller(它有 schema 上下文)。
       dispatchTransaction(tr) {
         const next = view.state.apply(tr)
-        view.updateState(next)
+        const prevPointerScroll = isPointerScroll
+        isPointerScroll = Boolean(tr.getMeta('pointer'))
+        try {
+          view.updateState(next)
+        } finally {
+          isPointerScroll = prevPointerScroll
+        }
         // SKIP_CONTENT_EMIT:进入编辑态这类瞬时结构变更(image→源码文本)不应
         // 触发内容回写 —— 详见 editor/transactionMeta.ts。选区回调照常走。
         // 源码编辑 session 活跃时的转义补偿由 EditorInner.vue 的 onChange 自行处理
@@ -188,29 +239,49 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
       },
     })
 
-    viewRef.value = view
+    const ownerDoc = view.dom.ownerDocument
+    const ownerWin = ownerDoc.defaultView
+    const onPointerMouseDown = (event: MouseEvent) => {
+      if (event.button !== 0) return
+      pointerDownPos = { x: event.clientX, y: event.clientY }
+      lastPointerPos = { x: event.clientX, y: event.clientY }
+      isPointerDragging = false
+    }
+    const onPointerMouseMove = (event: MouseEvent) => {
+      if (!pointerDownPos) return
+      if (event.buttons === 0) {
+        pointerDownPos = null
+        lastPointerPos = null
+        isPointerDragging = false
+        return
+      }
+      lastPointerPos = { x: event.clientX, y: event.clientY }
+      if (
+        Math.abs(event.clientX - pointerDownPos.x) > POINTER_DRAG_THRESHOLD_PX
+        || Math.abs(event.clientY - pointerDownPos.y) > POINTER_DRAG_THRESHOLD_PX
+      ) {
+        isPointerDragging = true
+      }
+    }
+    const resetPointerDrag = () => {
+      pointerDownPos = null
+      lastPointerPos = null
+      isPointerDragging = false
+    }
+    view.dom.addEventListener('mousedown', onPointerMouseDown, true)
+    ownerDoc.addEventListener('mousemove', onPointerMouseMove, true)
+    ownerDoc.addEventListener('mouseup', resetPointerDrag)
+    ownerDoc.addEventListener('dragend', resetPointerDrag)
+    ownerWin?.addEventListener('blur', resetPointerDrag)
+    cleanupPointerListeners = () => {
+      view.dom.removeEventListener('mousedown', onPointerMouseDown, true)
+      ownerDoc.removeEventListener('mousemove', onPointerMouseMove, true)
+      ownerDoc.removeEventListener('mouseup', resetPointerDrag)
+      ownerDoc.removeEventListener('dragend', resetPointerDrag)
+      ownerWin?.removeEventListener('blur', resetPointerDrag)
+    }
 
-    // 同步 ProseMirror 自动滚屏舒适区边距：threshold 与 margin 取同值，
-    // 连续回车/键入进入底部缓冲区时逐行顺滑上推，避免跳跃与贴底。
-    const scroller = findScrollAncestor(view.dom)
-    let lastTopMargin = -1
-    let lastBottomMargin = -1
-    const syncScrollMargins = () => {
-      if (view.isDestroyed) return
-      const { top, bottom } = computeEditorScrollMargins(scroller?.clientHeight ?? 0)
-      if (top === lastTopMargin && bottom === lastBottomMargin) return
-      lastTopMargin = top
-      lastBottomMargin = bottom
-      view.setProps({
-        scrollThreshold: { top, right: 0, bottom, left: 0 },
-        scrollMargin: { top, right: 5, bottom, left: 5 },
-      })
-    }
-    syncScrollMargins()
-    if (scroller && typeof ResizeObserver !== 'undefined') {
-      scrollMarginRo = new ResizeObserver(syncScrollMargins)
-      scrollMarginRo.observe(scroller)
-    }
+    viewRef.value = view
 
     opts.onReady?.(view)
 
@@ -259,8 +330,8 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
   })
 
   onBeforeUnmount(() => {
-    scrollMarginRo?.disconnect()
-    scrollMarginRo = null
+    cleanupPointerListeners?.()
+    cleanupPointerListeners = null
     const view = viewRef.value
     if (view) {
       const target = findScrollAncestor(view.dom)

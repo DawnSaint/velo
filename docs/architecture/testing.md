@@ -27,9 +27,8 @@
 | 层 | 工具 | 理由 |
 | --- | --- | --- |
 | 单测 / 集成 | Vitest 5.1 | Vite 原生，TS + ESM + JSDOM，极快 |
-| 组件 | @vue/test-utils 2.4 | Vue 3 官方 |
+| 组件 | @vue/test-utils 2.6 | Vue 3 官方 |
 
-- 不选 Jest —— 配 ESM + Vite alias 麻烦。
 - `vitest.config.ts`：`environment: 'jsdom'` + `globals: true`，include `src/**/*.{test,spec}.ts`，`setupFiles: ['./src/test/setup.ts']`。
 
 ### 基准测试

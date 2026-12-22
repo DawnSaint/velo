@@ -14,8 +14,6 @@
 
 - **克制注释**：只在「非显然的设计取舍」处写注释，不解释代码本身在做什么。
 - **类型与测试**：开发中只跑改动相关的测试文件，不主动跑全量测试。
-  - 改动样式前必读 [`docs/architecture/styles.md`](./docs/architecture/styles.md)。
-- **新增 Markdown 语法**：按 [`docs/architecture/editor.md`](./docs/architecture/editor.md)「新增语法支持 checklist」逐层核对。
 
 ## 国际化（i18n）
 

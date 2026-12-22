@@ -30,12 +30,17 @@
 /* wrapper block 撑满行宽,text-align:center 居中内层 frame; */
 /* frame inline-block 收缩到图片宽度并作为按钮 containing block —— */
 /* 图片未撑满行时按钮仍贴图片右上角,不会飘到行边外。 */
+/* 用 padding-block 包住 frame 的 outline(outline-offset:2px + 0.1em)并设 */
+/* line-height:0 + cursor:default：hover/点击图片上边缘(含外框)直接命中 */
+/* NodeView 而非外层 <p>，鼠标不闪变文本 I-beam，点击也落成真 NodeSelection。 */
 .velo-image-inline {
   display: block;
   position: relative;
   text-align: center;
-  margin-top: 0.25em;
-  margin-bottom: 0.15em;
+  margin: 0;
+  padding-block: max(4px, 0.25em);
+  line-height: 0;
+  cursor: default;
 
   /* 内层 frame:inline-block 收缩到图片宽度,作按钮 containing block。 */
   /* outline 画在 frame 而非 img 上 —— 避免 img 上的内联 style(如 zoom:33%) */
@@ -103,6 +108,7 @@
     background: rgba(0, 0, 0, 0.02);
     color: #666;
     font-size: 13px;
+    line-height: 1.4;
   }
 
   .link-importer {
@@ -163,15 +169,14 @@
 }
 
 /* image 是 paragraph 内的 inline atom,但 NodeView display:block 使其独占一行。 */
-/* prosemirror-view 的 addTextblockHacks(viewdesc.ts):末子非 TextViewDesc 即补 */
-/* <br class="ProseMirror-trailingBreak">;Chrome/Safari/WebView2 上若末子 */
-/* contentEditable=false(本 image NodeView span 即是)还**额外**补一个零宽 */
-/* <img class="ProseMirror-separator">(prosemirror.css 给它 display:inline !important, */
-/* 但空 alt 无宽度,不撑行)。故 DOM 形如 [image-span][separator][trailingBreak], */
-/* trailingBreak 与 image span 之间隔着 separator —— 相邻兄弟选择器须同时覆盖 */
-/* "span 直连 br" 与 "span 经 separator 连 br" 两条路径(Firefox 不加 separator)。 */
-/* 仅隐藏紧随图片之后的那条 trailing break;空段自己的 trailing break(段落高度 / */
-/* 光标来源)不动。separator 零宽不撑行,无需处理。 */
+/* prosemirror-view 会在两处补缓冲 DOM: */
+/*  1. viewdesc.ts `atBufferPos && child.isAtom`:块首(或相邻 atom 之间)在 image */
+/*     前注入 <img class="ProseMirror-separator">(display:inline),会在 block 化的 */
+/*     .velo-image-inline 上方撑出一个完整的匿名空行; */
+/*  2. addTextblockHacks:末子非 TextViewDesc 即补 separator + trailingBreak(<br>)。 */
+/* 这里一并隐藏紧邻 .velo-image-inline 前后(排除 mark-placeholder)的 separator */
+/* 与尾随 trailingBreak,仅视觉隐藏、保留 DOM 供 PM matchesHack 复用。 */
+.ProseMirror-separator:not([mark-placeholder]):has(+ .velo-image-inline),
 .velo-image-inline + .ProseMirror-separator,
 .velo-image-inline + .ProseMirror-separator + .ProseMirror-trailingBreak {
   display: none;

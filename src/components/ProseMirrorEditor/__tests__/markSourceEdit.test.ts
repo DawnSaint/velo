@@ -659,4 +659,92 @@ describe('mark 源码编辑 session', () => {
     expect(findMarkNode(view.state.doc, 'code')).toBeNull()
     view.destroy()
   })
+
+  it('从展开态 mark 直接跳到后方另一个 mark → 前者折叠且后者立即展开', async () => {
+    const view = makeView([
+      schema.text('See '),
+      schema.text('bold', [schema.marks.strong.create({ marker: '*' })]),
+      schema.text(' and '),
+      schema.text('code', [schema.marks.code.create()]),
+      schema.text(' tail'),
+    ])
+    // 1. 进入 bold ('bo|ld' = 5 + 2 = 7) → 'See **bold** and code tail'
+    await enterAt(view, 7)
+    expect(getTextContent(view.state.doc)).toBe('See **bold** and code tail')
+    expect(markSourceEditKey.getState(view.state)?.session?.originalSource).toBe('**bold**')
+
+    // 2. 光标直接跳到 code 内部 ('co|de': 'See **bold** and '(17) + 1 + 2 = 20)
+    await enterAt(view, 20)
+    expect(getTextContent(view.state.doc)).toBe('See bold and `code` tail')
+    expect(findMarkNode(view.state.doc, 'strong')?.node.text).toBe('bold')
+    expect(markSourceEditKey.getState(view.state)?.session?.originalSource).toBe('`code`')
+    // 光标落在 '`co|de`' (1 + 'See bold and '(13) + '`co'(3) = 17)
+    expect(view.state.selection.head).toBe(17)
+    view.destroy()
+  })
+
+  it('从展开态 mark 直接跳回前方另一个 mark → 后者折叠且前者立即展开', async () => {
+    const view = makeView([
+      schema.text('See '),
+      schema.text('bold', [schema.marks.strong.create({ marker: '*' })]),
+      schema.text(' and '),
+      schema.text('code', [schema.marks.code.create()]),
+      schema.text(' tail'),
+    ])
+    // 1. 先进入 code ('co|de': 1 + 'See bold and '(13) + 2 = 16)
+    await enterAt(view, 16)
+    expect(getTextContent(view.state.doc)).toBe('See bold and `code` tail')
+    expect(markSourceEditKey.getState(view.state)?.session?.originalSource).toBe('`code`')
+
+    // 2. 直接跳回 bold 内部 ('bo|ld' = 7)
+    await enterAt(view, 7)
+    expect(getTextContent(view.state.doc)).toBe('See **bold** and code tail')
+    expect(findMarkNode(view.state.doc, 'code')?.node.text).toBe('code')
+    expect(markSourceEditKey.getState(view.state)?.session?.originalSource).toBe('**bold**')
+    // 光标落在 '**bo|ld**' (1 + 'See '(4) + '**bo'(4) = 9)
+    expect(view.state.selection.head).toBe(9)
+    view.destroy()
+  })
+
+  it('相邻两个不同 mark 直接切换 → 前者折叠且后者立即展开', async () => {
+    const view = makeView([
+      schema.text('bold', [schema.marks.strong.create({ marker: '*' })]),
+      schema.text('code', [schema.marks.code.create()]),
+    ])
+    // 1. 进入 bold ('bo|ld' = 3) → '**bold**code'
+    await enterAt(view, 3)
+    expect(getTextContent(view.state.doc)).toBe('**bold**code')
+
+    // 2. 光标直接跳到紧邻的 code 内部 ('c|ode': 1 + '**bold**'(8) + 1 = 10)
+    await enterAt(view, 10)
+    expect(getTextContent(view.state.doc)).toBe('bold`code`')
+    expect(findMarkNode(view.state.doc, 'strong')?.node.text).toBe('bold')
+    expect(markSourceEditKey.getState(view.state)?.session?.originalSource).toBe('`code`')
+    expect(view.state.selection.head).toBe(7) // 'bold`c|ode`'
+    view.destroy()
+  })
+
+  it('修改首个 mark 后直接跳到另一个 mark → 首个按修改提交且后者立即展开', async () => {
+    const view = makeView([
+      schema.text('See '),
+      schema.text('bold', [schema.marks.strong.create({ marker: '*' })]),
+      schema.text(' and '),
+      schema.text('code', [schema.marks.code.create()]),
+      schema.text(' tail'),
+    ])
+    await enterAt(view, 7)
+    let s = markSourceEditKey.getState(view.state)!.session!
+    view.dispatch(view.state.tr.delete(s.editFrom, s.editFrom + 1))
+    s = markSourceEditKey.getState(view.state)!.session!
+    view.dispatch(view.state.tr.delete(s.editTo - 1, s.editTo))
+    expect(getTextContent(view.state.doc)).toBe('See *bold* and code tail')
+
+    // 跳入 code ('co|de': 1 + 'See *bold* and '(15) + 2 = 18)
+    await enterAt(view, 18)
+    expect(getTextContent(view.state.doc)).toBe('See bold and `code` tail')
+    expect(findMarkNode(view.state.doc, 'emphasis')?.node.text).toBe('bold')
+    expect(findMarkNode(view.state.doc, 'strong')).toBeNull()
+    expect(markSourceEditKey.getState(view.state)?.session?.originalSource).toBe('`code`')
+    view.destroy()
+  })
 })

@@ -796,3 +796,109 @@ describe('imageNodeView 全屏预览按钮', () => {
   })
 })
 
+describe('imageNodeView selectionSync 选中态一致性', () => {
+  it('紧贴图片前的折叠光标或止于图片前的范围选区不误标 .selected；真选中或覆盖图片时标 .selected', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [schema.text('前文'), imageNode({ src: 'x.png' })]),
+    ])
+    const state = EditorState.create({
+      schema,
+      doc,
+      plugins: [imageNodeViewPlugin, imageEditPlugin, imageEditEscapeKeymap],
+    })
+    const view = new EditorView(container, { state })
+    const imgPos = getImagePos(view.state.doc)
+    const wrapper = view.dom.querySelector('.velo-image-inline') as HTMLElement
+    expect(imgPos).toBe(3)
+
+    // 1. 折叠光标紧贴图片之前 TextSelection(imgPos, imgPos) → 不应显示 .selected
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, imgPos)))
+    document.dispatchEvent(new Event('selectionchange'))
+    // selectionSync.onSelectionChange 走 rAF，直接触发一次 deselectNode/selectNode 路径同源检查：
+    // 先切到 NodeSelection 再切回 TextSelection，覆盖 selectNode/deselectNode 同步路径
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, imgPos)))
+    expect(wrapper.classList.contains('selected')).toBe(true)
+
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, imgPos)))
+    expect(wrapper.classList.contains('selected')).toBe(false)
+
+    // 2. 止于图片前的范围选区 [1, imgPos) → 不覆盖图片，不应显示 .selected
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, imgPos)))
+    expect(wrapper.classList.contains('selected')).toBe(true)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, imgPos)))
+    expect(wrapper.classList.contains('selected')).toBe(false)
+
+    // 3. 覆盖图片的范围选区 [1, imgPos + 1) → 应显示 .selected
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 1, imgPos + 1)))
+    // Range 选区不走 NodeView.selectNode，由 selectionchange rAF 同步；mock rAF 或直接用 sync 验证
+    const origRaf = globalThis.requestAnimationFrame
+    globalThis.requestAnimationFrame = (cb) => {
+      cb(0)
+      return 0
+    }
+    try {
+      document.dispatchEvent(new Event('selectionchange'))
+      expect(wrapper.classList.contains('selected')).toBe(true)
+
+      // 再退回折叠光标紧贴图片前 → 立刻取消 .selected
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, imgPos)))
+      document.dispatchEvent(new Event('selectionchange'))
+      expect(wrapper.classList.contains('selected')).toBe(false)
+    }
+    finally {
+      globalThis.requestAnimationFrame = origRaf
+      view.destroy()
+      container.remove()
+    }
+  })
+
+  it('独占图片段落内点选落到图片前折叠光标时自动转为 NodeSelection，且按左键退回不陷入死循环', () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [schema.text('上一段')]),
+      schema.node('paragraph', null, [imageNode({ src: 'solo.png' })]),
+    ])
+    const state = EditorState.create({
+      schema,
+      doc,
+      plugins: [imageNodeViewPlugin, imageEditPlugin, imageEditEscapeKeymap],
+    })
+    const view = new EditorView(container, { state })
+    try {
+      const imgPos = getImagePos(view.state.doc)
+      const wrapper = view.dom.querySelector('.velo-image-inline') as HTMLElement
+
+      // 从上一段点击图片上边缘缝隙（pointer 落到 TextSelection(imgPos, imgPos)）→ 归并成 NodeSelection
+      view.dispatch(
+        view.state.tr
+          .setSelection(TextSelection.create(view.state.doc, imgPos))
+          .setMeta('pointer', true),
+      )
+      expect(view.state.selection).toBeInstanceOf(NodeSelection)
+      expect((view.state.selection as NodeSelection).from).toBe(imgPos)
+      expect(wrapper.classList.contains('selected')).toBe(true)
+
+      // 键盘从同一张图片的 NodeSelection 退回到 TextSelection(imgPos, imgPos) → 放行，不锁死
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, imgPos)))
+      expect(view.state.selection).toBeInstanceOf(TextSelection)
+      expect(wrapper.classList.contains('selected')).toBe(false)
+
+      // 再次点击（带 pointer）仍直接选中图片
+      view.dispatch(
+        view.state.tr
+          .setSelection(TextSelection.create(view.state.doc, imgPos))
+          .setMeta('pointer', true),
+      )
+      expect(view.state.selection).toBeInstanceOf(NodeSelection)
+      expect(wrapper.classList.contains('selected')).toBe(true)
+    }
+    finally {
+      view.destroy()
+      container.remove()
+    }
+  })
+})
+

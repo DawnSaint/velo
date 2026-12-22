@@ -166,6 +166,29 @@ describe('linkClickPlugin', () => {
     cleanup()
   })
 
+  it('cursor leaving link edit range keeps cursor at destination instead of jumping back', () => {
+    const linkMark = schema.marks.link.create({ href: 'https://x.com' })
+    const doc = schema.node('doc', null, [
+      schema.node('paragraph', null, [
+        schema.text('link', [linkMark]),
+        schema.text(' after'),
+      ]),
+    ])
+    const { view, cleanup } = mountView(doc)
+    const a = view.dom.querySelector('a') as HTMLAnchorElement
+    a.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(view.dom.textContent).toBe('[link](https://x.com) after')
+
+    // 点击到 ' af|ter' (pos = 1 + '[link](https://x.com)'(21) + ' af'(3) = 25)
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 25)))
+
+    expect(view.dom.querySelector('a')).not.toBeNull()
+    expect(linkClickPluginKey.getState(view.state)?.session).toBeNull()
+    // 光标停留在 'link af|ter' (1 + 'link'(4) + ' af'(3) = 8),不跳回链接内部
+    expect(view.state.selection.head).toBe(8)
+    cleanup()
+  })
+
   it('cursor leaving commits: space-containing anchor href preserved (no escape)', () => {
     // `[回到开头](# Markdown 语法)` 这种含空格的锚点 href:link.ts pattern 与
     // fromMarkdown 都把整段 `# Markdown 语法` 当 href。旧 parseLinkSource 正则
