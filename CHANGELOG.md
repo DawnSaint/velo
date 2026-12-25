@@ -4,6 +4,23 @@ All notable changes to this project will be documented in this file.
 
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.5](https://github.com/DawnSaint/velo/compare/v0.8.4...v0.8.5) (2026-12-25)
+
+
+### Features
+
+* **editor:** add fold animations, unify frontmatter, and refine mermaid capsule and preview ([2564016](https://github.com/DawnSaint/velo/commit/256401650c3ee0a73593556f8624837e0ba2b3e4))
+* **editor:** improve wide table layout, serialization consistency ([b125921](https://github.com/DawnSaint/velo/commit/b125921fe52269cee88155a6982a826c37b8440d))
+* **editor:** redesign code block toolbar as floating capsule and refine fold preview ([e15cb87](https://github.com/DawnSaint/velo/commit/e15cb87bfcc1260b9b98e5dd7b8ab2e819b0fc3e))
+* **sidebar:** refine workspace switcher, outline controls, and editor width ([7d70d6c](https://github.com/DawnSaint/velo/commit/7d70d6c813f83074e8d18a1f3161bd2edd684815))
+* **ui:** add flicker-free theme transitions and keep inline code pills intact ([e65677e](https://github.com/DawnSaint/velo/commit/e65677e3b4383be52b664d7a721b1fec65fdeaca))
+
+
+### Bug Fixes
+
+* **editor:** refine pointer scroll, image selection, and inline source transitions ([f325cf3](https://github.com/DawnSaint/velo/commit/f325cf3300d816c3459c872a63872d09bf23d735))
+* **export:** unify markdown parsing, fix dark mode, image scaling, pdf layout, and keep preview alive ([e345a2a](https://github.com/DawnSaint/velo/commit/e345a2a749e8fafcfccaa0c98918de79f2b4a715))
+
 ## [0.8.4](https://github.com/DawnSaint/velo/compare/v0.8.3...v0.8.4) (2026-12-17)
 
 
