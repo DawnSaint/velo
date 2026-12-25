@@ -1,6 +1,6 @@
 // v0.5.12 折叠 × 其他 plugin 跨集成的回归测试。
 //
-// 隔离本文件 vs foldDecoration.test.ts 的原因:跨插件 set(foldedCodeBlockPosSet /
+// 隔离本文件 vs foldDecoration.*.test.ts 的原因:跨插件 set(foldedCodeBlockPosSet /
 // foldedMermaidPosSet)挂在 FoldDecoration.ts 的 module-level,跟其他 fork /
 // dispatch 重度 scenario 同 suite 跑在某些 dispatch 时序下会让 test 之间的
 // module 状态不收敛(jsdom + async listener 残留)。把这两个核心 cross-plugin
@@ -71,7 +71,7 @@ function findPlaceholderPos(view: EditorView): number {
 }
 
 /** 统计当前 DOM 里 code block header widget 数量(`.velo-code-header-widget`)。
- *  与 codeHighlight.test.ts 的断言口径一致(jsdom 下 header widget 正常挂载)。 */
+ *  与 codeHighlight.*.test.ts 的断言口径一致(jsdom 下 header widget 正常挂载)。 */
 function countCodeHeaderWidgets(view: EditorView): number {
   return view.dom.querySelectorAll('.velo-code-header-widget').length
 }

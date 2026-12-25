@@ -39,7 +39,6 @@ import type { buildExportDocx } from '@/lib/export/docxRenderer'
 export type ExportType = 'pdf' | 'docx' | 'html' | 'image'
 export type ImageExportFormat = 'png' | 'jpeg'
 export type ExportColorScheme = 'auto' | 'light' | 'dark'
-export type ImageColorScheme = ExportColorScheme
 
 export interface ExportDocumentOverrides {
   /** 覆盖正文字号（px string，如 '16px'） */

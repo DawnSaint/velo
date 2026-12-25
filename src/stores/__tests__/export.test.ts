@@ -1,7 +1,7 @@
 // export store 合约测试:PDF 走预览面板、HTML 走 writeTextFile、Word 走 writeFile、
 // 图片走前端渲染 + writeFile。
 //
-// 复刻 src/stores/__tests__/document.test.ts 的 store 单元测试模式:
+// 复刻 src/stores/__tests__/document.*.test.ts 的 store 单元测试模式:
 //   - setActivePinia(createPinia()) + vi.resetAllMocks() in beforeEach
 //   - mock Tauri module,断言合约不变量
 

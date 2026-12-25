@@ -43,13 +43,12 @@ src/components/icons/
 | 工厂函数 | 用途 | 调用点（尺寸） |
 | --- | --- | --- |
 | `chevronDownSvg` | 代码块语言下拉 / 折叠展开 | `CodeHighlightWidget`(14)、`FoldDecoration`(16)、`FrontmatterNodeView` |
-| `chevronUpSvg` | mermaid 收起 | `MermaidDecoration`(14) |
 | `copySvg` | 代码块复制 | `CodeHighlightWidget`(12) |
 | `checkSvg`（描边 2.5） | 复制成功对勾 | `CodeHighlightWidget`(12) |
 | `trashSvg` | mermaid / TOC 删除 | `MermaidDecoration`(14)、`TocDecoration`(16) |
 | `codeXmlSvg` | HTML 图片 / 块级 HTML 源码切换 | `editor/imageNodeView.ts`(12)、`HtmlNodeView`(12) |
-| `wrapTextSvg` / `nowrapSvg` | 代码块软换行切换 | `CodeHighlightWidget`(14) |
-| `listOrderedSvg` / `alignJustifySvg` | 代码块行号切换 | `CodeHighlightWidget`(14) |
+| `wrapTextSvg` | 代码块自动换行开启 | `CodeHighlightWidget`(14) |
+| `listOrderedSvg` | 代码块行号开启 | `CodeHighlightWidget`(14) |
 | `imageOffSvg`（描边 1.5） | 图片加载失败占位 | `editor/imageErrorPlaceholder.ts`(20) |
 | `maximizeSvg` | mermaid / 图片放大预览 | `MermaidDecoration`(14)、`editor/imageNodeView.ts`(12) |
 

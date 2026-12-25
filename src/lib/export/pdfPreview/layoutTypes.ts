@@ -68,7 +68,7 @@ export interface DecoStyle {
   shiftEm?: number
 }
 
-export type FragMode = 'math' | 'mermaid' | 'image' | 'html'
+type FragMode = 'math' | 'mermaid' | 'image' | 'html'
 
 export interface Block {
   kind: 'para' | 'heading' | 'code' | 'table' | 'listItem' | 'quote' | 'hr' | 'toc' | 'footnote' | 'fragment' | 'spacer' | 'details'

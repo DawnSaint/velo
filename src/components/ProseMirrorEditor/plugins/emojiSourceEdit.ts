@@ -25,7 +25,7 @@
 //  - 不在 code_block / 源码编辑 session 内触发
 
 import { keymap } from 'prosemirror-keymap'
-import { NodeSelection, Plugin, PluginKey, TextSelection } from 'prosemirror-state'
+import { NodeSelection, Plugin, TextSelection } from 'prosemirror-state'
 import type { EditorState, Transaction } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { Decoration, DecorationSet } from 'prosemirror-view'
@@ -34,26 +34,19 @@ import { has as emojiHas, get as emojiGet } from 'node-emoji'
 import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { linkClickPluginKey } from './linkClick'
 import { imageEditKey } from '../image/imageEditPlugin'
-import { markSourceEditKey } from './markSourceEdit'
+import {
+  type EmojiEditSession,
+  type EmojiSourceEditState,
+  emojiSourceEditKey,
+  markSourceEditKey,
+} from './sourceEditKeys'
 import { htmlSourceEditKey } from './htmlSourceEdit'
 import { isFindReplaceActive } from '../findreplace/findHighlight'
 
-export const emojiSourceEditKey = new PluginKey<EmojiSourceEditState>('emojiSourceEdit')
+export { emojiSourceEditKey }
 
 // 模块级 view 引用:appendTransaction 没有 view 参数,用它读 view.editable
 let editorView: EditorView | null = null
-
-interface EmojiEditSession {
-  editFrom: number
-  editTo: number
-  originalSource: string
-}
-
-interface EmojiSourceEditState {
-  session: EmojiEditSession | null
-  pendingCommit: EmojiEditSession | null
-  reenterOnCommit: boolean
-}
 
 function emptyState(): EmojiSourceEditState {
   return { session: null, pendingCommit: null, reenterOnCommit: false }

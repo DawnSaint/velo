@@ -33,7 +33,7 @@ export interface CodeHighlightState {
 
 export const codeHighlightKey = new PluginKey<CodeHighlightState>('codeHighlight')
 
-export const CODE_HEADER_KEY_PREFIX = 'code-header:'
+const CODE_HEADER_KEY_PREFIX = 'code-header:'
 const CODE_ACTIVE_KEY_PREFIX = 'code-active:'
 
 export function makeInitialState(): CodeHighlightState {

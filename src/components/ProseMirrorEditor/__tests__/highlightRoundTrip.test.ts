@@ -5,7 +5,7 @@
 //    都能正确加 highlight mark
 //  - toMarkdown:highlight mark 的 PM doc 序列化回 `==xxx==`(可含嵌套 strong)
 //  - 双向:from → to → from 后 mark 仍在(不丢)
-//  - live keystroke(`==hi==`)→ highlight mark(syntax/inline/highlight.ts 已在 syntaxAutoFormat.test.ts 覆盖)
+//  - live keystroke(`==hi==`)→ highlight mark(syntax/inline/highlight.ts 已在 syntaxAutoFormat.*.test.ts 覆盖)
 //
 // 不覆盖:跨 atom 节点(image / math_inline / footnote_ref / hardbreak)的
 // highlight —— schema 不允许 atom 带 mark,实际不会触发;round-trip 这类

@@ -30,7 +30,7 @@ import { viewportPlugin, viewportKey } from '../nodes/viewportPlugin'
 
 // ★ stub pele:本测关心 widget DOM 复用 / 重建时机,不需要真渲染 SVG。
 // vi.mock 工厂提供 render / PeleError 最小形状(对齐 MermaidDecoration.getPele
-// 的用法),把渲染产物固定为空 SVG,零真实计算(同 codeHighlight.test.ts)。
+// 的用法),把渲染产物固定为空 SVG,零真实计算(同 codeHighlight.*.test.ts)。
 vi.mock('pele', () => {
   class PeleError extends Error {
     code = 'syntax'

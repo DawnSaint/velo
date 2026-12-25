@@ -39,7 +39,6 @@ import {
 } from './fold/foldCommands'
 
 export {
-  type FoldState,
   foldKey,
   isCodeBlockFolded,
   isCodeBlockAncestorFolded,

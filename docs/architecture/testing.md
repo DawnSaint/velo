@@ -17,7 +17,7 @@
 - **不追求覆盖率阈值**，覆盖率只用来发现「哪块完全没被测过」。
 - **纯展示 / 低交互组件不写测试**，除非出现异步竞态 / 状态切换等真实失败模式。
 - **Bug 修复先写失败用例**：第一条 commit 加会失败的测试，第二条才修代码。
-- **改 schema / markdownIO 必跑 round-trip**（`markdownIO.test.ts` 是合约门）。
+- **改 schema / markdownIO 必跑 round-trip**（`markdownIO.roundTrip.test.ts` 是合约门）。
 - **CI 不挂覆盖率阈值**，只挂「测试通过」门。
 
 ## 架构
@@ -37,24 +37,34 @@
 
 ### 测试分层与规模
 
-150 个测试文件，按「越便宜越优先」分布：
+170 个测试文件，按「越便宜越优先」分布：
 
 | 位置 | 数量 | 覆盖重点 |
 | --- | --- | --- |
 | `src/i18n/__tests__/` | 2 | 国际化核心引擎（翻译、插值、复数、回落、系统探测、格式化器）与中英词条键/占位符完整性 |
-| `src/components/ProseMirrorEditor/__tests__/` | 62 | 编辑器核心：markdownIO round-trip / 块级增量序列化 / 语法实时转换 / Enter·Backspace·Shift+Enter 键位链 / 数学·emoji·char_ref·escape·HTML 图片源码会话与行内展开态装饰 / 表格 CellSelection 与剪贴板 / 折叠占位符 / CJK 排版三件套 / diff 语义化装饰 / 代码高亮 |
+| `src/components/ProseMirrorEditor/__tests__/` | 75 | 编辑器核心：markdownIO round-trip / 块级增量序列化 / 语法实时转换 / Enter·Backspace·Shift+Enter 键位链 / 数学·emoji·char_ref·escape·HTML 图片源码会话与行内展开态装饰 / 表格 CellSelection 与剪贴板 / 折叠占位符 / CJK 排版三件套 / diff 语义化装饰 / 代码高亮 |
 | `src/utils/__tests__/` | 19 | 纯函数：fuzzy / outline / quickCommand / commandPalette / quickOpenIndex / workspaceSearch(JS + Rust) / lineDiff / diffAnchors / imageSrc / imagePath / markdownPath / documentStats / statusPath / breadcrumbs / revealHeading / shortcuts / formatError / themeTransition |
-| `src/components/__tests__/` | 18 | 组件：QuickCommandPanel / WorkspaceSearchPanel / FileTree / Sidebar / SidebarSegmentedNav / StatusCapsule / SourceModeEditor / DiffView / DiffOverviewRuler / VeloConfirmDialog / TabContextMenu / FileMenuButton / crossModeSync / treeUtils / MermaidContextMenu / ImagePreviewLightbox / TableSizePicker / ShortcutsGroup |
-| `src/stores/__tests__/` | 11 | Pinia：document（多标签 + 自动保存快照下沉）/ workspace / migration（settings v1→vN、workspaces v1→v5）/ recentFiles / versionHistory / system / editor / export / confirm / notify / shortcuts |
+| `src/components/__tests__/` | 21 | 组件：QuickCommandPanel / WorkspaceSearchPanel / FileTree（render / contextMenu / inlineEdit / clipboard 四份）/ Sidebar / SidebarSegmentedNav / StatusCapsule / SourceModeEditor / DiffView / DiffOverviewRuler / VeloConfirmDialog / TabContextMenu / FileMenuButton / crossModeSync / treeUtils / MermaidContextMenu / ImagePreviewLightbox / TableSizePicker / ShortcutsGroup |
+| `src/stores/__tests__/` | 15 | Pinia：document（save / externalChange / tabs / restore / load 五份，覆盖多标签 + 自动保存快照下沉）/ workspace / migration（settings v1→vN、workspaces v1→v5）/ recentFiles / versionHistory / system / editor / export / confirm / notify / shortcuts |
 | `ProseMirrorEditor/plugins/__tests__/` | 12 | 插件：resolvePlugins / remarkAlert / preserveEmptyLine / charRefSourceEdit / escapeSourceEdit / focusMode / linkClick / linkSyntax / sessionRetreat / slashCommand / tableInsertHandle / typewriterMode |
 | `ProseMirrorEditor/nodes/__tests__/` | 4 | HtmlNodeView / FootnoteNodeViews(+integration) / mathLazyRender |
 | `ProseMirrorEditor/findreplace/__tests__/` | 2 | backend / findMatches |
 | `ProseMirrorEditor/composables/__tests__/` | 1 | useProseMirror |
-| `src/lib/export/__tests__/` | 14 | htmlRenderer（含 CSS 源断言）/ svgRaster / fontFaceCss / docxRenderer + pdfPreview（paperSize / htmlInline / codeIndent / links / footnote / fontSubset / formulaVector / emptyLine / svgToPdf / pagination） |
+| `src/lib/export/__tests__/` | 4 | htmlRenderer（含 CSS 源断言）/ svgRaster / fontFaceCss / docxRenderer |
+| `src/lib/export/pdfPreview/__tests__/` | 10 | pdfPreview（paperSize / htmlInline / codeIndent / links / footnote / fontSubset / formulaVector / emptyLine / svgToPdf / pagination） |
 | `src/composables/__tests__/` | 4 | useStaleEntry / useUpdater / useResizeSplitter / zoomCommands |
 | `src/directives/__tests__/` | 1 | veloScroll（浮动滚动条坐标同步与祖先位移过渡追踪） |
 
 完整清单以文件系统为准（`find src -name '*.test.ts'`）；本表只用于判断「哪一层缺覆盖」。
+
+#### 超大测试文件的场景拆分
+
+单个测试文件超过 800 行时按 `describe` 场景拆分：
+
+- **每个文件保留自己的 `vi.mock` / `vi.hoisted`** —— mock 是模块级的，跨文件共享会让「哪个文件在 mock 什么」变得不可见。
+- **只保留本文件用到的 import 与 helper**（`noUnusedLocals` 会卡未使用符号）；同一 helper 在多个 describe 里重复定义时提升为文件级单份。
+- **纯参数变体合并为 `it.each`** —— 断言相同、仅入参不同的用例（如 `<hr>` 写法变体、闭合后继续输入不继承 mark 的各 mark）合并成一个 `it.each` 表，覆盖不变、体积更小。
+- 改 schema / markdownIO 仍跑 `vitest run markdownIO`（前缀匹配三份 markdownIO 文件）。
 
 ### Tauri API 隔离层
 
@@ -81,7 +91,7 @@
 
 **全局指令与默认语言**：`setup.ts` 全局注册 `v-velo-scroll`（`src/directives/veloScroll.ts`），避免每个 mount 用到它的组件测试单独传 `global.directives`；并在全局及 `beforeEach` 中锁定测试默认语言为 `'zh-CN'`（`setLocalePreference('zh-CN')`），防止存量中文断言受宿主机 `navigator.language` 或跨用例切语言污染。
 
-**确认弹窗**：单测不挂载 `VeloConfirmDialog`，`useConfirmStore().ask()` 会留下永不 resolve 的 promise。触发确认决策的用例（`document.test.ts` / `FileTree.test.ts`）在各自文件内 `vi.mock('@/stores/confirm')` 把 `ask` 换成 `vi.fn()` 桩 —— `vi.resetAllMocks()` 后桩返回 undefined（falsy = 取消），放行时 `mockResolvedValue(true)`。测弹窗本身 / 失效清理的用例（`confirm.test.ts` / `VeloConfirmDialog.test.ts` / `useStaleEntry.test.ts` / `QuickCommandPanel.test.ts`）用真实 store，通过 `store.current` 断言文案、`store.confirm()` / `store.cancel()` 结算。
+**确认弹窗**：单测不挂载 `VeloConfirmDialog`，`useConfirmStore().ask()` 会留下永不 resolve 的 promise。触发确认决策的用例（`document.*.test.ts` / `FileTree.*.test.ts`）在各自文件内 `vi.mock('@/stores/confirm')` 把 `ask` 换成 `vi.fn()` 桩 —— `vi.resetAllMocks()` 后桩返回 undefined（falsy = 取消），放行时 `mockResolvedValue(true)`。测弹窗本身 / 失效清理的用例（`confirm.test.ts` / `VeloConfirmDialog.test.ts` / `useStaleEntry.test.ts` / `QuickCommandPanel.test.ts`）用真实 store，通过 `store.current` 断言文案、`store.confirm()` / `store.cancel()` 结算。
 
 **新增 Tauri 调用的规约**：
 
@@ -112,7 +122,7 @@
 1. 新加业务逻辑默认带测试 —— 改 `document.ts` / `outline.ts` / `markdownIO.ts` 这种核心文件时，PR 必须包含对应 `*.test.ts`。
 2. Bug 修复先写一个失败用例。
 3. 失败用例优先于新功能测试 —— 升级 ProseMirror / remark / Pinia / Tauri 时先跑 `npm test`，红了再决定要不要升级。
-4. 改 schema / markdownIO 必跑 round-trip —— `markdownIO.test.ts` 是合约门，开发中跑 `vitest run markdownIO` 确认不破，commit 前跑全量 `vitest run` 必须全绿。
+4. 改 schema / markdownIO 必跑 round-trip —— `markdownIO.roundTrip.test.ts` 是合约门，开发中跑 `vitest run markdownIO` 确认不破，commit 前跑全量 `vitest run` 必须全绿。
 5. 不强求覆盖 —— `MathNodeViews.ts` / `TaskListNodeView.ts` 这类强依赖 ProseMirror 视图 / CodeMirror 内嵌的，绕过。
 6. 本文件是测试文档的唯一 canonical source；新增 / 删除测试文件、动测试基建、改变测试规约时更新本文件；纯加测试用例通常不需要改文档，发版时才更新「现状快照」。
 7. 不要把阶段勾选表写进测试文档，向前规划走 [ROADMAP.md](../ROADMAP.md)。

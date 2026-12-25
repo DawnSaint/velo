@@ -1,7 +1,7 @@
 // frontmatter 折叠回归测试。
 //
 // 独立文件:FoldDecoration 的 module-level collapsedSet 跨 suite 泄漏,
-// 不能跟 foldDecoration.test.ts 同文件。
+// 不能跟 foldDecoration.*.test.ts 同文件。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'

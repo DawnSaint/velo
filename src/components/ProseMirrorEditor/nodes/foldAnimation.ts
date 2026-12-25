@@ -14,16 +14,16 @@
 
 import type { EditorView } from 'prosemirror-view'
 
-export const FOLD_ANIM_DURATION_MS = 200
-export const FOLD_ANIM_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const FOLD_ANIM_DURATION_MS = 200
+const FOLD_ANIM_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)'
 
-export function prefersReducedMotion(): boolean {
+function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined'
     && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export function maxFoldAnimHeight(): number {
+function maxFoldAnimHeight(): number {
   const vh = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800
   return Math.max(vh * 0.75, 480)
 }

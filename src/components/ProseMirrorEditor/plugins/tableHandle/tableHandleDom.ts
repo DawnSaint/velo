@@ -97,7 +97,7 @@ function collectCellsOfTable(tableStart: number, table: PMNode): number[] {
   return cells
 }
 
-export function tableMetaFromDom(v: EditorView, tableDom: HTMLElement) {
+function tableMetaFromDom(v: EditorView, tableDom: HTMLElement) {
   if (!tableDom || tableDom.tagName !== "TABLE") return null
   const openGapPos = v.posAtDOM(tableDom, 0)
   const $gap = v.state.doc.resolve(openGapPos)
@@ -112,7 +112,7 @@ export function tableMetaFromDom(v: EditorView, tableDom: HTMLElement) {
   return null
 }
 
-export function cellPosAt(v: EditorView, tableDom: HTMLElement, rowIdx: number, colIdx: number): number | null {
+function cellPosAt(v: EditorView, tableDom: HTMLElement, rowIdx: number, colIdx: number): number | null {
   const meta = tableMetaFromDom(v, tableDom)
   if (!meta) return null
   const map = TableMap.get(meta.table)

@@ -11,27 +11,6 @@
 > - **文件命名**: `docs/research/<feature-name>.md`，一个功能一篇，不设总索引文件
 > - **写什么**: 候选方案对比、第三方依赖评估、与现有架构的结合点、风险点、推荐路线；不写实现步骤（实现后进 architecture docs）
 
-## P2 — 代码健康与长文件拆分
-
-- [x] **第二优先级长文件拆分（900–1500 行）** `#split-p2-files` `P2` `M`
-  - 遵循 `AGENTS.md` 文件长度规范（非测试 `.ts`/`.vue` 超过 800 行按职责拆分，不改语义与公开接口）：
-    - `src/components/ProseMirrorEditor/nodes/FoldDecoration.ts`（装饰逻辑、样式计算、交互）
-    - `src/components/ProseMirrorEditor/nodes/CodeHighlightWidget.ts`（Widget 渲染与主题映射）
-    - `src/components/ProseMirrorEditor/plugins/tableInsertHandle.ts`（表格插入手柄）
-    - `src/stores/persistence.ts`（持久化读写与格式迁移）
-    - `src/components/ProseMirrorEditor/nodes/MermaidDecoration.ts`（装饰与渲染样式）
-    - `src/components/Sidebar/FileTree.vue`（树渲染、拖拽、多选、右键菜单）
-    - `src/components/ProseMirrorEditor/editor/shortcuts/commands/tableCommands.ts`（行、列、合并命令分组）
-  - 拆分完成后同步对应 `docs/architecture/*.md`
-
-- [ ] **超大测试文件拆分与冗余清理** `#split-large-tests` `P2` `M`
-  - 按 `describe` 场景拆分超过 800 行的测试文件，并移除重复/冗余/失效用例：
-    - `src/stores/__tests__/document.test.ts`
-    - `src/components/ProseMirrorEditor/__tests__/shortcuts.test.ts`
-    - `src/components/__tests__/FileTree.test.ts`
-    - `syntaxAutoFormat.test.ts`、`foldDecoration.test.ts`、`markdownIO.test.ts`、`codeHighlight.test.ts`、`tableClipboard.test.ts`
-  - 增删测试文件后同步更新 `docs/architecture/testing.md`
-
 ## P3 — 远期方向
 
 

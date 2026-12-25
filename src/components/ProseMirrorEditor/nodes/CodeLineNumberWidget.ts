@@ -12,7 +12,7 @@ import type { EditorState, Transaction } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
 import { isCodeBlockFolded, foldKey } from './FoldDecoration'
-import { mermaidDecoKey } from './MermaidDecoration'
+import { mermaidDecoKey } from './mermaid/mermaidKeys'
 import { scanDoc } from './docScanCache'
 import { getViewport, isInViewport, viewportKey } from './viewportPlugin'
 

@@ -27,7 +27,7 @@
 //    必须留,addStoredMark 首字符后靠边界继承)。
 
 import { keymap } from 'prosemirror-keymap'
-import { Plugin, PluginKey, TextSelection } from 'prosemirror-state'
+import { Plugin, TextSelection } from 'prosemirror-state'
 import type { EditorState, Transaction } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { Decoration, DecorationSet } from 'prosemirror-view'
@@ -41,10 +41,15 @@ import { SKIP_CONTENT_EMIT } from '../editor/transactionMeta'
 import { linkClickPluginKey } from './linkClick'
 import { imageEditKey } from '../image/imageEditPlugin'
 import { htmlSourceEditKey } from './htmlSourceEdit'
-import { emojiSourceEditKey } from './emojiSourceEdit'
+import {
+  emojiSourceEditKey,
+  type MarkSourceEditSession,
+  type MarkSourceEditState,
+  markSourceEditKey,
+} from './sourceEditKeys'
 import { isFindReplaceActive } from '../findreplace/findHighlight'
 
-export const markSourceEditKey = new PluginKey<MarkSourceEditState>('markSourceEdit')
+export { markSourceEditKey }
 
 // 模块级 view 引用:appendTransaction 没有 view 参数,用它读 view.editable 判断阅读模式。
 // 单 EditorView 实例场景安全(view spec 设置,destroy 清 null)。
@@ -59,22 +64,6 @@ const TARGET_MARKS = new Set(['strong', 'emphasis', 'highlight', 'underline', 's
 // code 排最末(最内)—— 对应 CommonMark 中外层容器包裹 inlineCode（如 ``**`code`**``）的嵌套顺序。
 const OPEN_ORDER = ['strong', 'emphasis', 'strike_through', 'highlight', 'underline', 'superscript', 'subscript', 'code'] as const
 const CLOSE_ORDER = [...OPEN_ORDER].reverse() as readonly string[]
-
-interface MarkSourceEditSession {
-  editFrom: number
-  editTo: number
-  originalSource: string
-}
-
-interface MarkSourceEditState {
-  session: MarkSourceEditSession | null
-  /** apply 检测到光标移出 edit 范围,标记等下一次 view.update 触发 commit。
-   *  不能在 apply 里直接 dispatch,会陷入 dispatch → apply → dispatch 循环。 */
-  pendingCommit: MarkSourceEditSession | null
-  /** 仅当触发离开的事务是纯选区变化（点击 / 方向键）时置 true，
-   *  commit 完成后允许 appendTransaction 对新光标处的目标 mark 立即展开。 */
-  reenterOnCommit: boolean
-}
 
 function emptyState(): MarkSourceEditState {
   return { session: null, pendingCommit: null, reenterOnCommit: false }

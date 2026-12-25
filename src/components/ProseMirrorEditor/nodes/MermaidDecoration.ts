@@ -11,12 +11,11 @@ import { scanDoc } from './docScanCache'
 import { getViewport, isInViewport, viewportKey } from './viewportPlugin'
 import { currentLocale } from '@/i18n'
 import { LOCALE_CHANGED_META } from '../editor/transactionMeta'
+import { type MermaidDecoState, mermaidDecoKey } from './mermaid/mermaidKeys'
 import {
-  type MermaidDecoState,
   clearCurrentMermaidView,
   initialMermaidState,
   makeMermaidWidget,
-  mermaidDecoKey,
   setCurrentMermaidView,
   toggleMermaidSourceAt,
 } from './mermaid/mermaidWidget'
@@ -27,8 +26,8 @@ export {
   copyMermaidAsImage,
 } from './mermaid/mermaidRenderer'
 
+export { mermaidDecoKey } from './mermaid/mermaidKeys'
 export {
-  mermaidDecoKey,
   ensureMermaidSourceVisibleAt,
   toggleMermaidSourceAt,
   deleteMermaidBlockAt,

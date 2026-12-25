@@ -10,16 +10,13 @@ export {
 } from './persistence/settings'
 
 export {
-  type PersistedOutlineState,
   loadOutlineState,
   saveOutlineState,
-  type PersistedFoldState,
   loadFoldState,
   saveFoldState,
 } from './persistence/foldOutline'
 
 export {
-  type Draft,
   saveDraft,
   loadDraft,
   deleteDraft,
@@ -30,7 +27,6 @@ export {
   VERSION_SNAPSHOT_MAX_AGE_DAYS,
   type SnapshotTrigger,
   type VersionSnapshot,
-  type VersionSnapshotCommitResult,
   saveVersionSnapshot,
   loadVersionSnapshots,
 } from './persistence/versions'
@@ -50,7 +46,6 @@ export {
   RECENT_FILES_CAP,
   type RecentFileEntry,
   type PersistedRecentFiles,
-  type RecentFilesPatch,
   loadRecentFiles,
   saveRecentFilesPatch,
 } from './persistence/recentFiles'

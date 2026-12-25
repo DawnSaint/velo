@@ -36,15 +36,15 @@ import type { SlashCommandItem } from '../plugins/slashCommands'
 
 export const addRowAfter = (anchorPos?: number) => cmdAddRowAfter(veloSchema, anchorPos)
 export const addRowBefore = (anchorPos?: number) => cmdAddRowBefore(veloSchema, anchorPos)
-export const deleteRow = (anchorPos?: number) => cmdDeleteRow(veloSchema, anchorPos)
+const deleteRow = (anchorPos?: number) => cmdDeleteRow(veloSchema, anchorPos)
 export const addColumnAfter = (anchorPos?: number) => cmdAddColumnAfter(veloSchema, anchorPos)
 export const addColumnBefore = (anchorPos?: number) => cmdAddColumnBefore(veloSchema, anchorPos)
-export const deleteColumn = (anchorPos?: number) => cmdDeleteColumn(veloSchema, anchorPos)
-export const deleteTable = (anchorPos?: number) => cmdDeleteTable(veloSchema, anchorPos)
-export const moveRowUp = () => cmdMoveRow(-1)
-export const moveRowDown = () => cmdMoveRow(1)
-export const moveColLeft = () => cmdMoveColumn(-1)
-export const moveColRight = () => cmdMoveColumn(1)
+const deleteColumn = (anchorPos?: number) => cmdDeleteColumn(veloSchema, anchorPos)
+const deleteTable = (anchorPos?: number) => cmdDeleteTable(veloSchema, anchorPos)
+const moveRowUp = () => cmdMoveRow(-1)
+const moveRowDown = () => cmdMoveRow(1)
+const moveColLeft = () => cmdMoveColumn(-1)
+const moveColRight = () => cmdMoveColumn(1)
 
 export function useEditorMenus(getView: () => EditorView | null, focusEditor: () => void) {
   const showTableMenu = ref(false)

@@ -1,7 +1,7 @@
 // 文件树纯函数工具的 vitest 用例(v0.5.1)。
 //
 // 测试范围:只测 treeUtils.ts 的纯函数(路径解析 / 名字过滤排序 / 命名校验 / 错误格式)。
-// 不测 useTreeData / FileTree.vue 的 IO 与状态机 —— 那些走 FileTree.test.ts 的组件测。
+// 不测 useTreeData / FileTree.vue 的 IO 与状态机 —— 那些走 FileTree.*.test.ts 的组件测。
 
 import { describe, expect, it } from 'vitest'
 import {

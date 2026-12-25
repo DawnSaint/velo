@@ -14,7 +14,6 @@ function makeSvg(inner: string, size: number, strokeWidth = 2): string {
 }
 
 const CHEVRON_DOWN_INNER = '<polyline points="6 9 12 15 18 9" />'
-const CHEVRON_UP_INNER = '<polyline points="18 15 12 9 6 15" />'
 const COPY_INNER
   = '<rect x="9" y="9" width="13" height="13" rx="2" ry="2" />'
   + '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />'
@@ -30,23 +29,12 @@ const WRAP_TEXT_INNER
   + '<path d="M3 12h15a3 3 0 0 1 0 6h-4" />'
   + '<polyline points="16 16 14 18 16 20" />'
   + '<line x1="3" y1="18" x2="10" y2="18" />'
-// nowrap:横线 + 右箭头,表示文本向右溢出不换行(与 wrap-text 对仗)
-const NOWRAP_INNER
-  = '<line x1="3" y1="6" x2="21" y2="6" />'
-  + '<line x1="3" y1="12" x2="18" y2="12" />'
-  + '<polyline points="15 9 18 12 15 15" />'
-  + '<line x1="3" y1="18" x2="21" y2="18" />'
 // list-ordered:lucide 标准 path(带序号的列表,表示行号开启态)
 const LIST_ORDERED_INNER
   = '<line x1="10" y1="6" x2="21" y2="6" />'
   + '<line x1="10" y1="12" x2="21" y2="12" />'
   + '<line x1="10" y1="18" x2="21" y2="18" />'
   + '<path d="M4 6h1v4" /><path d="M4 10h2" /><path d="M6 18H4c0-1 2-2 2-3l-1-1c-.5 0-1 .5-1 1" />'
-// align-justify:lucide 标准 path(等宽填充行,表示行号关闭态)
-const ALIGN_JUSTIFY_INNER
-  = '<line x1="3" y1="6" x2="21" y2="6" />'
-  + '<line x1="3" y1="12" x2="21" y2="12" />'
-  + '<line x1="3" y1="18" x2="21" y2="18" />'
 
 // Trash2:lucide 标准 path(lid + body 合并,line 表中间两条竖线)
 const TRASH_INNER
@@ -80,9 +68,6 @@ const ELLIPSIS_INNER
 /** 向下箭头(代码块语言下拉、mermaid 收起)。 */
 export const chevronDownSvg = (size: number): string => makeSvg(CHEVRON_DOWN_INNER, size)
 
-/** 向上箭头(mermaid 展开)。 */
-export const chevronUpSvg = (size: number): string => makeSvg(CHEVRON_UP_INNER, size)
-
 /** 复制图标(代码块复制按钮)。 */
 export const copySvg = (size: number): string => makeSvg(COPY_INNER, size)
 
@@ -98,14 +83,8 @@ export const codeXmlSvg = (size: number): string => makeSvg(CODE_XML_INNER, size
 /** 自动换行图标(代码块 wrap toggle 按钮,wrap 开启态)。 */
 export const wrapTextSvg = (size: number): string => makeSvg(WRAP_TEXT_INNER, size)
 
-/** 不换行图标(代码块 wrap toggle 按钮,wrap 关闭态:横线 + 右箭头表示溢出)。 */
-export const nowrapSvg = (size: number): string => makeSvg(NOWRAP_INNER, size)
-
 /** 行号开启图标(带序号的列表,表示行号已开启)。 */
 export const listOrderedSvg = (size: number): string => makeSvg(LIST_ORDERED_INNER, size)
-
-/** 行号关闭图标(等宽填充行,表示行号已关闭)。 */
-export const alignJustifySvg = (size: number): string => makeSvg(ALIGN_JUSTIFY_INNER, size)
 
 /** image-off 图标(图片加载失败占位符)。描边收细到 1.5,与提示文案同重量级。 */
 export const imageOffSvg = (size: number): string => makeSvg(IMAGE_OFF_INNER, size, 1.5)

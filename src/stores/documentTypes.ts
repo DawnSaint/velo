@@ -59,14 +59,3 @@ export function newBlankDoc(id: string): DocState {
   }
 }
 
-export function docFileName(d: DocState, untitledLabel: string): string {
-  if (d.virtualFileName) return d.virtualFileName
-  if (!d.currentFilePath) return untitledLabel
-  const parts = d.currentFilePath.split(/[\\/]/)
-  return parts[parts.length - 1] || untitledLabel
-}
-
-export function isPristineBlank(d: DocState | undefined): d is DocState {
-  if (!d) return false
-  return d.currentFilePath === null && d.virtualFileName === null && d.content === '' && d.lastSavedContent === ''
-}

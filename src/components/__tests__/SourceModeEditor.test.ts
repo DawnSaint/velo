@@ -372,14 +372,18 @@ describe('SourceModeEditor 代码块主题切换 (CM6)', () => {
   it('卸载前 flush 最后一次编辑,不丢 debounce 里的尾字', async () => {
     vi.useFakeTimers()
     try {
-      wrapper = mount(SourceModeEditor, { props: { modelValue: 'abc' } })
+      const onUpdate = vi.fn()
+      wrapper = mount(SourceModeEditor, {
+        props: { modelValue: 'abc' },
+        attrs: { 'onUpdate:modelValue': onUpdate },
+      })
       await nextTick()
       const view = (wrapper.vm as unknown as { view: import('@codemirror/view').EditorView }).view
       view.dispatch({ changes: { from: 0, insert: 'Z' } })
-      expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+      expect(onUpdate).not.toHaveBeenCalled()
 
       wrapper.unmount()
-      expect(wrapper.emitted('update:modelValue')?.[0]).toEqual(['Zabc'])
+      expect(onUpdate).toHaveBeenCalledWith('Zabc')
       wrapper = null
     }
     finally { vi.useRealTimers() }

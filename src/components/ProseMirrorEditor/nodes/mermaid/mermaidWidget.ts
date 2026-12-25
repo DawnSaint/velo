@@ -1,5 +1,5 @@
-import { PluginKey, TextSelection } from 'prosemirror-state'
-import type { DecorationSet, EditorView } from 'prosemirror-view'
+import { TextSelection } from 'prosemirror-state'
+import type { EditorView } from 'prosemirror-view'
 import { useNotifyStore } from '@/stores/notify'
 import {
   codeXmlSvg,
@@ -13,8 +13,6 @@ import { setCodeBlockLanguage } from '../CodeHighlightWidget'
 import { runMermaidSourceAnimation } from '../foldAnimation'
 import { t } from '@/i18n'
 import {
-  type CachedSvg,
-  type RenderOutcome,
   copyMermaidAsImage,
   openMermaidPreview,
   renderError,
@@ -24,19 +22,7 @@ import {
   renderSvg,
   uid,
 } from './mermaidRenderer'
-
-export interface MermaidDecoState {
-  svgCache: Map<string, CachedSvg>
-  errorCache: Map<string, string>
-  pending: Map<string, Promise<RenderOutcome>>
-  /** 正在展开源码的 mermaid contentStart 集合(assoc=-1)。 */
-  editNodeSet: Set<number>
-  /** 一次性 focus 标记，由 view.update 消费一次后清除。 */
-  pendingFocusSet: Set<number>
-  /** 已装饰过的 mermaid contentStart 粘性集合。 */
-  seenSet: Set<number>
-  decoSet: DecorationSet | null
-}
+import { type MermaidDecoState, mermaidDecoKey } from './mermaidKeys'
 
 export function initialMermaidState(): MermaidDecoState {
   return {
@@ -49,8 +35,6 @@ export function initialMermaidState(): MermaidDecoState {
     decoSet: null,
   }
 }
-
-export const mermaidDecoKey = new PluginKey<MermaidDecoState>('mermaidDecoration')
 
 let currentView: EditorView | null = null
 
