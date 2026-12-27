@@ -27,3 +27,5 @@ export {
   cmdTableCellHardBreak,
   cmdTableTab,
 } from "./table/tableMoveNavCommands"
+
+export { cmdResetTableColumnWidths } from "../../../plugins/tableColumnResize"

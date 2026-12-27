@@ -44,8 +44,10 @@ const {
   tableMenuIsCellSelection,
   tableMenuHideMoveRow,
   tableMenuHideMoveColumn,
+  tableMenuHasManualWidths,
   onTableMenuAction,
   computeTableMenuHideMoveColumn,
+  computeTableMenuHasManualWidths,
   showMermaidMenu,
   mermaidMenuCtx,
   onMermaidContextMenu,
@@ -109,8 +111,10 @@ const allPlugins = createEditorPlugins({
   tableMenuY,
   tableMenuHideMoveRow,
   tableMenuHideMoveColumn,
+  tableMenuHasManualWidths,
   showTableMenu,
   computeTableMenuHideMoveColumn,
+  computeTableMenuHasManualWidths,
   onEditorContextMenu,
   onMermaidContextMenu,
   onImageContextMenu,
@@ -664,6 +668,7 @@ onBeforeUnmount(() => {
     :hide-delete-row="tableMenuInHeader && !tableMenuIsCellSelection"
     :hide-move-row="tableMenuHideMoveRow"
     :hide-move-column="tableMenuHideMoveColumn"
+    :has-manual-widths="tableMenuHasManualWidths"
     @action="onTableMenuAction"
     @close="showTableMenu = false"
   />

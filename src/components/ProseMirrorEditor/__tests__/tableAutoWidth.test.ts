@@ -20,8 +20,10 @@ import { describe, expect, it } from 'vitest'
 import { schema } from '../editor/schema'
 import {
   MAX_AUTO_COL_PX,
+  MIN_READABLE_COL_PX,
   columnWidthBudget,
   computeColumnWidths,
+  hasManualColumnWidths,
   readManualWidths,
 } from '../editor/tableAutoWidth'
 
@@ -115,11 +117,59 @@ describe('computeColumnWidths', () => {
     expect(plan.totalPx).toBe(880)
   })
 
+  it('4 列对比表在 720~820px 新版心内 → 挤一挤放得下,精确贴合容器不出横向滚动条', () => {
+    // 对应真实 4 列对比表(对比维度 / MHA / MQA / GQA):单行宽均 > 200px,但折行后完全放得下。
+    for (const available of [720, 760, 820]) {
+      const plan = planOf([], available, [200, 320, 290, 420])
+      expect(plan.totalPx).toBe(available)
+      expect(plan.px.every((w) => w >= MIN_READABLE_COL_PX)).toBe(true)
+      // 内容更长的列获得更宽的空间,但不把短/中等列压扁
+      expect(plan.px[3]).toBeGreaterThan(plan.px[0])
+    }
+  })
+
   it('4 列全长文表在 880px 容器内 → 均等折行铺满容器,不出无意义的微溢出滚动条', () => {
     const plan = planOf([], 880, [400, 400, 400, 400])
     const px = plan.widths.map((w) => Number.parseFloat(w))
     expect(px).toEqual([220, 220, 220, 220])
     expect(plan.totalPx).toBe(880)
+  })
+
+  it('两列长文长度悬殊 → 次线性权重避免超长段吞光空间压扁中等列', () => {
+    const plan = planOf([], 760, [60, 2400, 380])
+    expect(plan.totalPx).toBe(760)
+    expect(plan.px[0]).toBe(60)
+    // 次线性权重下第 3 列应保住合理阅读宽度(不被线性分配挤成紧贴 comfortCap)
+    expect(plan.px[2]).toBeGreaterThan(250)
+    expect(plan.px[1]).toBeGreaterThan(plan.px[2])
+  })
+
+  it('不拆词保护:存在较长无空格标识符列时,自动列宽保底不低于该词 minContent', () => {
+    const plan = computeColumnWidths({
+      natural: [215, 360, 340, 380],
+      minContent: [215, 64, 64, 64],
+      manual: [],
+      available: 760,
+    })
+    expect(plan).not.toBeNull()
+    expect(plan!.totalPx).toBe(760)
+    expect(plan!.px[0]).toBeGreaterThanOrEqual(215)
+    expect(plan!.px[1]).toBeGreaterThanOrEqual(MIN_READABLE_COL_PX)
+  })
+
+  it('极窄 2 列短表 → 仍按固有宽度比例自动铺满容器', () => {
+    const plan = planOf([], 760, [48, 56])
+    expect(plan.totalPx).toBe(760)
+    expect(plan.px[1]).toBeGreaterThan(plan.px[0])
+  })
+
+  it('方案 A 独立列宽:手动拖窄最后一列时仅该列缩窄、其余列不变、总宽同步减小', () => {
+    const before = planOf([], 760, [215, 1400])
+    const after = planOf([null, 360], 760, [215, 1400])
+    expect(after.px[0]).toBe(before.px[0])
+    expect(after.px[1]).toBe(360)
+    expect(after.totalPx).toBe(before.px[0] + 360)
+    expect(after.totalPx).toBeLessThan(760)
   })
 
   it('窄表内容总宽小于容器 → 按固有宽度比例铺满容器且无滚动条', () => {
@@ -278,5 +328,12 @@ describe('readManualWidths', () => {
   it('按 colspan 展开成多列', () => {
     const t = mkTable([mkCell('a', { colspan: 2, colwidth: [100, 80] }), mkCell('b')])
     expect(readManualWidths(t)).toEqual([100, 80, null])
+  })
+})
+
+describe('hasManualColumnWidths', () => {
+  it('全为 null / 0 返回 false,任意正整数列宽返回 true', () => {
+    expect(hasManualColumnWidths(mkTable([mkCell('a'), mkCell('b', { colwidth: [0] })]))).toBe(false)
+    expect(hasManualColumnWidths(mkTable([mkCell('a'), mkCell('b', { colwidth: [180] })]))).toBe(true)
   })
 })

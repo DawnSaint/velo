@@ -14,8 +14,6 @@ import { cmdAddRowAfter, cmdAddRowBefore, cmdDeleteRow, cmdDeleteColumn, setCell
 
 import { CellSelection } from 'prosemirror-tables'
 
-import { createTableResizeCursorPlugin } from '../plugins/tableResizeCursor'
-
 function mountView(blocks: ReturnType<typeof schema.node>[] = [schema.node('paragraph')], plugins: Plugin[] = [linkClickPlugin, syntaxAutoFormatPlugin]): {
   view: EditorView
   cleanup: () => void
@@ -427,48 +425,6 @@ describe("shortcuts: cmdTableCellHardBreak", () => {
     const { view, cleanup } = mountView()
     const cmd = cmdTableCellHardBreak()
     expect(cmd(view.state, view.dispatch)).toBe(false)
-    cleanup()
-  })
-})
-
-describe("shortcuts: tableResizeCursor plugin", () => {
-  it("鼠标在 cell 右侧 8px 内 → table 加 class;离开 → 移除", () => {
-    const plugin = createTableResizeCursorPlugin()
-    const table = schema.nodes.table.create(null, [
-      schema.nodes.table_header_row.create(null, [
-        schema.nodes.table_header.create(null, schema.nodes.paragraph.create()),
-      ]),
-    ])
-    const { view, cleanup } = mountView([table], [plugin])
-    const tblDom = view.dom.querySelector("table") as HTMLTableElement
-    expect(tblDom).toBeTruthy()
-
-    // mock cell rect 右侧 5px → 命中 resize zone
-    const cell = tblDom.querySelector("th")!
-    cell.getBoundingClientRect = () => ({
-      right: 100, left: 0, top: 0, bottom: 20, width: 100, height: 20,
-      x: 0, y: 0, toJSON: () => "",
-    })
-    const moveEvt = new MouseEvent("mousemove", {
-      clientX: 95,
-      clientY: 10,
-      bubbles: true,
-    })
-    // dispatch 前,事件 handler 通过 plugin.props.handleDOMEvents.mousemove 捕获
-    // prosemirror-view 会自动转发 view.dom 上的事件到 handler
-    Object.defineProperty(moveEvt, "target", { value: cell })
-    // 通过 props.handleDOMEvents 直接调用 handler,绕过 view 的事件路由,
-    // 因此需要对 this 上下文做一次 as any 适配
-    const domHandlers: any = plugin.props.handleDOMEvents
-    const r1 = domHandlers.mousemove(view, moveEvt)
-    expect(r1).toBe(false)
-    expect(tblDom.classList.contains("velo-table-resize-active")).toBe(true)
-
-    // mouseleave 时移除
-    const leaveEvt = new MouseEvent("mouseleave", { bubbles: true })
-    domHandlers.mouseleave(view, leaveEvt)
-    expect(tblDom.classList.contains("velo-table-resize-active")).toBe(false)
-
     cleanup()
   })
 })

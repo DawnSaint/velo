@@ -41,7 +41,6 @@ export const CANONICAL_PLUGIN_ORDER: readonly string[] = [
   'tableColumnResizing', // must precede tableEditing (resize handles first)
   'tableCellInputGuard', // must precede tableEditing (paste interception)
   'tableEditing',
-  'tableResizeCursor',
   'tableInsertHandle',
   'tableContextMenu',
   // 常规正文右键菜单必须排在 mermaid / image / table 专属右键菜单之后，

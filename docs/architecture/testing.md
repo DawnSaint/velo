@@ -37,7 +37,7 @@
 
 ### 测试分层与规模
 
-170 个测试文件，按「越便宜越优先」分布：
+171 个测试文件，按「越便宜越优先」分布：
 
 | 位置 | 数量 | 覆盖重点 |
 | --- | --- | --- |
@@ -46,7 +46,7 @@
 | `src/utils/__tests__/` | 19 | 纯函数：fuzzy / outline / quickCommand / commandPalette / quickOpenIndex / workspaceSearch(JS + Rust) / lineDiff / diffAnchors / imageSrc / imagePath / markdownPath / documentStats / statusPath / breadcrumbs / revealHeading / shortcuts / formatError / themeTransition |
 | `src/components/__tests__/` | 21 | 组件：QuickCommandPanel / WorkspaceSearchPanel / FileTree（render / contextMenu / inlineEdit / clipboard 四份）/ Sidebar / SidebarSegmentedNav / StatusCapsule / SourceModeEditor / DiffView / DiffOverviewRuler / VeloConfirmDialog / TabContextMenu / FileMenuButton / crossModeSync / treeUtils / MermaidContextMenu / ImagePreviewLightbox / TableSizePicker / ShortcutsGroup |
 | `src/stores/__tests__/` | 15 | Pinia：document（save / externalChange / tabs / restore / load 五份，覆盖多标签 + 自动保存快照下沉）/ workspace / migration（settings v1→vN、workspaces v1→v5）/ recentFiles / versionHistory / system / editor / export / confirm / notify / shortcuts |
-| `ProseMirrorEditor/plugins/__tests__/` | 12 | 插件：resolvePlugins / remarkAlert / preserveEmptyLine / charRefSourceEdit / escapeSourceEdit / focusMode / linkClick / linkSyntax / sessionRetreat / slashCommand / tableInsertHandle / typewriterMode |
+| `ProseMirrorEditor/plugins/__tests__/` | 13 | 插件：resolvePlugins / remarkAlert / preserveEmptyLine / charRefSourceEdit / escapeSourceEdit / focusMode / linkClick / linkSyntax / sessionRetreat / slashCommand / tableColumnResize / tableInsertHandle / typewriterMode |
 | `ProseMirrorEditor/nodes/__tests__/` | 4 | HtmlNodeView / FootnoteNodeViews(+integration) / mathLazyRender |
 | `ProseMirrorEditor/findreplace/__tests__/` | 2 | backend / findMatches |
 | `ProseMirrorEditor/composables/__tests__/` | 1 | useProseMirror |

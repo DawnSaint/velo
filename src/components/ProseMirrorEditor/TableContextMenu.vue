@@ -24,6 +24,8 @@ defineProps<{
   hideMoveRow: boolean
   /** 隐藏"左/右移该列":单列表格无列移动意义 */
   hideMoveColumn: boolean
+  /** 表格存在手动拖拽列宽时显示"重置列宽" */
+  hasManualWidths?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -46,6 +48,7 @@ type TableAction =
   | "align-left"
   | "align-center"
   | "align-right"
+  | "reset-column-widths"
   | "delete-table"
 
 const shellRef = ref<InstanceType<typeof ContextMenuShell> | null>(null)
@@ -139,6 +142,14 @@ function fire(action: TableAction) {
     <button class="ctx-menu-item" data-testid="table-align-right" @click="fire('align-right')">
       {{ t('editor.tableMenu.alignRight') }}
     </button>
+
+    <!-- 重置列宽（仅手动调整过列宽时显示） -->
+    <template v-if="hasManualWidths">
+      <div class="ctx-menu-separator" />
+      <button class="ctx-menu-item" data-testid="table-reset-column-widths" @click="fire('reset-column-widths')">
+        {{ t('editor.tableMenu.resetColumnWidths') }}
+      </button>
+    </template>
 
     <div class="ctx-menu-separator" />
 

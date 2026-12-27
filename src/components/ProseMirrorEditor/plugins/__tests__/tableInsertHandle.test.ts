@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EditorState, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
-import { columnResizing, tableEditing } from 'prosemirror-tables'
+import { tableEditing } from 'prosemirror-tables'
 import { schema } from '../../editor/schema'
 import { fromMarkdown } from '../../editor/markdownIO'
-import { AutoWidthTableView } from '../../editor/tableAutoWidth'
+import { createTableColumnResizePlugin } from '../tableColumnResize'
 import { createTableInsertHandlePlugin } from '../tableInsertHandle'
 import { customCaretPlugin } from '../customCaret'
 import {
@@ -71,7 +71,7 @@ function mountTable(md: string, withCustomCaret = false) {
 
   const onInsert = vi.fn()
   const plugins = [
-    columnResizing({ defaultCellMinWidth: 48, View: AutoWidthTableView }),
+    createTableColumnResizePlugin(),
     tableEditing(),
     createTableInsertHandlePlugin({ onInsert }),
   ]

@@ -1,78 +1,70 @@
-// 表格列宽自适应 —— view-only 的「单行固有宽度测量 → 同帧锁定」。
+// 表格列宽自适应与单一视图控制 —— view-only 的「双态实测 → 同帧锁定」。
 //
-// 背景:GFM 没有列宽语义,markdownIO 建表时 cell 的 colwidth 全为 null,
-// columnResizing 的 TableView 因此把 <colgroup> 写成空宽度;原先 CSS 又是
-// table-layout: fixed + width: 100%,浏览器只能按列数均分。
+// 背景:GFM 没有列宽语义,markdownIO 建表时 cell 的 colwidth 全为 null。
+// 本模块不碰 doc 的文本内容,负责两件事:
+//   1) 未锁定态保持 table-layout: auto(首个可见态即内容自适应,无均分闪跳);
+//   2) 在 rAF(paint 之前)里同步完成「单行固有宽(measuring) + 不拆词最小宽
+//      (measuring-min)」两步实测,按三段式弹性模型算出 px 列宽并显式写入
+//      <colgroup> 与 table.style.width(总宽 + 1px 折叠边框),同一回调内切到
+//      locked(真正的 definite-width table-layout: fixed)。
 //
-// 本模块不碰 doc:不 dispatch transaction、不写 colwidth、不改 markdownIO。
-// 只做两件事:
-//   1) 未锁定态保持 table-layout: auto(浏览器按内容分配),首个可见态就是自适应的,
-//      不存在「先均分再跳到自适应」这一帧;
-//   2) 在 rAF(paint 之前)里同步切到瞬时 measuring 态(width: max-content +
-//      white-space: pre)读出各列完整展示单行内容所需的固有宽度,再按「短列保护 +
-//      长列封顶 + 余量填充」算出 px 列宽写回 <colgroup>,同一回调内切到 locked
-//      (fixed + width: max-content)。浏览器该帧只 paint 最终态 → 零跳变。
+// 三段式弹性算法(区分「可读底线」与「舒适宽」):
+//   - 真·宽表(可读底线之和 > 容器预算,如 10~15 列数据表):各列取舒适宽(短列
+//     单行完整保护、长文列封顶于 comfortCap 折行),总宽超出容器走 .tableWrapper
+//     横向滚动,不挤成单字竖排;
+//   - 可挤压适配表(可读底线之和 <= 预算 < 舒适宽之和,如 4 列对比表):保底每列
+//     可读底线与合理长度的不可断词宽度,余量按次线性权重(sqrt)精确铺满容器,
+//     消除「差几十像素就出横向滚动条」的悬崖溢出;
+//   - 宽松表(舒适宽之和 <= 预算,含极窄短表):先让长文列按次线性权重展开,
+//     全表展开后仍有余量再按固有宽度比例铺满容器(不留横向滚动条)。
 //
-// 宽表不压扁:每列的保护底宽 = clamp(固有宽度, MIN_COL_PX, comfortCap)。
-//   - 当保护底宽之和 >= 容器预算(如 15 列表格):各列直接采用保护底宽,短/中列完整
-//     单行排布、长文列封顶后自然折行,表格总宽超出容器交由 .tableWrapper 横向滚动;
-//   - 当保护底宽之和 < 容器预算(常规 2~4 列表格):先将容器余量分给超过上限的长文列,
-//     若所有列均已完全展开仍有余量再按固有宽度比例铺满容器(总宽 = 容器宽度 - 1px
-//     折叠边框,无常驻横向滚动条)。
-//
-// 锁定态永不因 hover / 拖拽切换 table-layout:columnResizing 的 hover 判定基于
-// cell 边界的 5px 命中区,布局一变边界就位移 → hover 反转 → 自激闪烁。
-// 而官方 updateColumnsOnResize 每次(含 PM 的 view.update、拖拽预览)会把无
-// colwidth 列的 inline width 清成 '',所以自适应宽度同时写进 --velo-col-width,
-// 由 editor-tables.css 的 col 规则兜底;拖拽 override 列的 inline px 优先级
-// 更高,自然覆盖兜底值。
-//
-// 列宽一律用 px(不用百分比):拖拽预览写的是 px,混合 px / % 时 fixed 布局会在
-// 固定的 100% 表格宽度下重新平衡,吃掉 override 增量 → 第一次拖拽不跟手。
-// 配合 locked 态的 width: max-content,表格总宽 = 列宽之和,override 变化即总宽
-// 变化。Chromium 实测 width:auto 仍会把表格限制在容器宽度内按比例缩放列宽,
-// 只有 max-content 能让 override 精确跟手;超出部分交给 .tableWrapper 横向滚动。
-//
-// mouseup 时官方 updateColumnWidth 只给被拖的那一列写 colwidth,其余列仍是 0。
-// 因此有手动列时,自动列必须保持「无手动列时的基准宽度」,不能按
-// available - manualSum 重新分配:否则拖宽一列就把其它列压到 MIN_COL_PX,出现
-// 文字竖排 / 行高暴涨,且预览宽度与最终宽度对不上。
-//
-// 锁定后普通打字不重测(列宽不动,文字在固定列宽内换行);只在结构变化、
-// 字体加载、字号变化、容器宽度变化时重算;手动列宽变化只需按缓存固有宽度同步重算一次。
-// 导出 HTML 没有 NodeView,天然停在 auto 态。
+// 拖拽与渲染单一控制权:
+//   - 不继承 prosemirror-tables 的 TableView,彻底切断其 updateColumnsOnResize
+//     覆写 inline width / table.style.minWidth 引发的 DOM 竞态;
+//   - 锁定态由本类显式维护 table.style.width = totalPx + 1px,激活浏览器真正的
+//     fixed 表格布局(不再依赖 width: max-content 的伪 fixed 布局);
+//   - 有手动 colwidth 时遵循独立列宽(Notion 风格):只改变手动列宽度,自动列保持
+//     无手动列时的基准宽,整表总宽随手动列同步增减。
 
-import { TableView } from 'prosemirror-tables'
 import type { Node as PMNode } from 'prosemirror-model'
-import type { EditorView } from 'prosemirror-view'
+import type { EditorView, NodeView, ViewMutationRecord } from 'prosemirror-view'
 
-/** <table> 上的布局态标记。auto = 回退自适应,measuring = rAF 瞬时测量,locked = 宽度锁定。 */
+/** <table> 上的布局态标记。 */
 const LAYOUT_AUTO = 'auto'
 const LAYOUT_MEASURING = 'measuring'
+const LAYOUT_MEASURING_MIN = 'measuring-min'
 const LAYOUT_LOCKED = 'locked'
 
-/** 自动列的最小宽度,对齐 columnResizing 的 defaultCellMinWidth(48)。 */
-const MIN_COL_PX = 48
+/** 绝对最小列宽(px),用于空列兜底与拖拽最小保护下限。 */
+export const MIN_COL_PX = 48
 
 /**
- * 16px 默认字号下的单列保护上限(px):
- * - 固有宽度 <= 本上限的短/中列(姓名/日期/电话/邮箱/短标题等)不被压成竖排;
- * - 固有宽度 > 本上限的长文列在宽表场景下封顶折行,避免单格长段落把表撑出数千像素;
- * - 220px 既能完整容纳常见邮箱与 ~12 字中文短语,又保证 4 列长文表在常见版心内不溢出。
+ * 16px 默认字号下的单列可读底线(px):
+ * - 约 6 个汉字宽,避免多列表格被挤成单字竖排;
+ * - 固有宽度 <= 本底线的短列天然 100% 完整单行保护;
+ * - 长文列在「挤一挤放得下」的场景下允许向本底线弹性收缩,不再死守 comfortCap。
+ */
+export const MIN_READABLE_COL_PX = 120
+
+/**
+ * 16px 默认字号下的单列舒适保护上限(px):
+ * - 宽表溢出时,短/中列(<= 220px)完整单行展示,长文列在此封顶折行;
+ * - 宽松表下作为长文列吸收余量的起点。
  */
 export const MAX_AUTO_COL_PX = 220
 
-/** 基准字号(px):字号调大时按比例放宽单列保护上限,保证大字号下邮箱/短语仍不意外折行。 */
+/** 自动布局阶段对不可断词(如驼峰标识符)的保护上限倍率(相对 maxAutoColPx)。 */
+const WORD_PROTECT_RATIO = 1.25
+
+/** 基准字号(px):字号调大时按比例放宽可读底线与舒适上限。 */
 const BASE_FONT_SIZE_PX = 16
 
 /**
- * border-collapse: collapse 下 <table> 的边框盒宽度 = colgroup 列宽之和 + 1px 外框。
- * locked 态 width: max-content 按边框盒算;若让列宽之和恰等于 .tableWrapper 的
- * clientWidth,表格就会宽出 1px,每个表格常驻一条横向滚动条。把容器宽度折算成
- * 「列宽之和的预算」时扣掉这 1px,初始表格正好铺满且无滚动条;宽表或拖宽后总宽
- * 超出容器,滚动条才按需出现。
+ * border-collapse: collapse 下 <table> 的边框盒总宽 = colgroup 列宽之和 + 1px 外框。
+ * 把容器宽度折算成列宽预算时扣掉这 1px,写入 table.style.width 时再加回这 1px,
+ * 使初始铺满容器的表格边框盒恰等于 .tableWrapper clientWidth,不出常驻横向滚动条。
  */
-const COLLAPSED_BORDER_PX = 1
+export const COLLAPSED_BORDER_PX = 1
 
 /** .tableWrapper clientWidth → 可分配给 <colgroup> 的 px 预算。 */
 export function columnWidthBudget(containerWidth: number): number {
@@ -80,9 +72,11 @@ export function columnWidthBudget(containerWidth: number): number {
 }
 
 export interface WidthPlan {
-  /** 逐个写入 <col style="width"> 的 px 值。 */
+  /** 每列整数 px 数值。 */
+  px: number[]
+  /** 逐个写入 <col style="width"> 的 px 字符串。 */
   widths: string[]
-  /** 所有列宽之和。locked 态 table 用 width: max-content,表格总宽即等于这个值;超出容器部分由 .tableWrapper 横向滚动。 */
+  /** 所有列宽之和(不含外层 1px 折叠边框)。 */
   totalPx: number
 }
 
@@ -105,10 +99,15 @@ export function readManualWidths(node: PMNode): (number | null)[] {
   return out
 }
 
-/** 最大余数法取整:保证整数结果总和精确等于 targetSum,且每项不低于下界 floors[i]。 */
+/** 判断表格是否存在任意手动设置的列宽。 */
+export function hasManualColumnWidths(node: PMNode): boolean {
+  return readManualWidths(node).some((w) => w != null)
+}
+
+/** 最大余数法取整:保证整数结果总和精确等于 targetSum。 */
 function roundToExactSum(exact: number[], targetSum: number): number[] {
   const px = exact.map((v) => Math.floor(v))
-  let rem = targetSum - px.reduce((a, b) => a + b, 0)
+  const rem = targetSum - px.reduce((a, b) => a + b, 0)
   if (rem <= 0) return px
   const order = exact
     .map((v, i) => ({ i, frac: v - px[i], val: v }))
@@ -119,37 +118,117 @@ function roundToExactSum(exact: number[], targetSum: number): number[] {
   return px
 }
 
+/**
+ * 带上限的次线性(sqrt)加权水填充分配:
+ * 将 extra 分给 demands[i] > 0 的列,单列增量不超过 demands[i],避免超长段吞掉全部空间。
+ * 调用方保证 sum(demands) >= extra。
+ */
+function distributeSublinearWithCap(demands: number[], extra: number): number[] {
+  const n = demands.length
+  const alloc = new Array<number>(n).fill(0)
+  if (extra <= 0) return alloc
+
+  const active = new Set<number>()
+  for (let i = 0; i < n; i++) {
+    if (demands[i] > 0) active.add(i)
+  }
+
+  let remaining = extra
+  while (remaining > 1e-6 && active.size > 0) {
+    let weightSum = 0
+    for (const i of active) {
+      weightSum += Math.sqrt(demands[i] - alloc[i])
+    }
+    if (weightSum <= 0) break
+
+    let cappedAny = false
+    const pending: Array<{ i: number; share: number; cap: number }> = []
+    for (const i of active) {
+      const cap = demands[i] - alloc[i]
+      const share = (remaining * Math.sqrt(cap)) / weightSum
+      if (share >= cap - 1e-6) {
+        alloc[i] = demands[i]
+        remaining -= cap
+        active.delete(i)
+        cappedAny = true
+      } else {
+        pending.push({ i, share, cap })
+      }
+    }
+
+    if (!cappedAny) {
+      for (const { i, share } of pending) {
+        alloc[i] += share
+      }
+      remaining = 0
+    }
+  }
+
+  return alloc
+}
+
 /** 计算无手动列时的自动基准列宽(px)。 */
 function computeAutoBaseline(
   natural: number[],
+  minContent: number[] | undefined,
   budget: number,
   maxAutoColPx: number,
+  minReadableColPx: number,
 ): number[] {
   const clean = natural.map((w) =>
     Number.isFinite(w) && w > 0 ? Math.max(MIN_COL_PX, Math.ceil(w)) : MIN_COL_PX,
   )
-  // 单列保护上限不超过容器预算(避免极窄容器下单列表无故溢出),也不低于 MIN_COL_PX。
   const comfortCap = Math.max(MIN_COL_PX, Math.min(Math.round(maxAutoColPx), budget))
-  const floors = clean.map((w) => Math.min(w, comfortCap))
-  const floorSum = floors.reduce((a, b) => a + b, 0)
+  const readableCap = Math.max(MIN_COL_PX, Math.min(Math.round(minReadableColPx), comfortCap))
+  const wordProtectCap = Math.max(
+    comfortCap,
+    Math.min(budget, Math.round(maxAutoColPx * WORD_PROTECT_RATIO)),
+  )
 
-  // 宽表:各列保护底宽之和已 >= 容器预算,不压缩列宽,直接交给 .tableWrapper 横向滚动。
-  if (floorSum >= budget) {
-    return floors
+  const wordFloors = clean.map((w, i) => {
+    const rawMin = minContent?.[i]
+    if (rawMin == null || !Number.isFinite(rawMin) || rawMin <= 0) return MIN_COL_PX
+    return Math.min(w, Math.max(MIN_COL_PX, Math.ceil(rawMin)), wordProtectCap)
+  })
+
+  const minReadable = clean.map((w, i) => Math.min(w, Math.max(readableCap, wordFloors[i])))
+  const ideal = clean.map((w, i) => Math.min(w, Math.max(comfortCap, wordFloors[i])))
+
+  const minReadableSum = minReadable.reduce((a, b) => a + b, 0)
+  // 1) 真·宽表:压到可读底线仍超出容器,不强行压成单字竖排,改用舒适宽 + 横向滚动。
+  if (minReadableSum > budget) {
+    return ideal
   }
 
-  // 常规表:先满足超过 comfortCap 的长文列需求;若全表均已展开仍有余量,再按固有宽度比例铺满容器。
-  const extra = budget - floorSum
-  const demands = clean.map((w, i) => Math.max(0, w - floors[i]))
+  const idealSum = ideal.reduce((a, b) => a + b, 0)
+  // 2) 可挤压适配表:可读底线之和 <= 预算 < 舒适宽之和,按次线性权重贴合容器,零横向滚动条。
+  if (idealSum > budget) {
+    const extra = budget - minReadableSum
+    const demands = clean.map((w, i) => Math.max(0, w - minReadable[i]))
+    const totalDemand = demands.reduce((a, b) => a + b, 0)
+    const exact =
+      totalDemand >= extra && totalDemand > 0
+        ? (() => {
+            const alloc = distributeSublinearWithCap(demands, extra)
+            return minReadable.map((base, i) => base + alloc[i])
+          })()
+        : minReadable.map((base) => base + (extra * base) / Math.max(1, minReadableSum))
+    return roundToExactSum(exact, budget)
+  }
+
+  // 3) 宽松表:先让超限长文列吸收余量,若全表已展开仍有余量(含极窄短表)则按固有宽度比例铺满容器。
+  const extra = budget - idealSum
+  const demands = clean.map((w, i) => Math.max(0, w - ideal[i]))
   const totalDemand = demands.reduce((a, b) => a + b, 0)
 
   let exact: number[]
-  if (totalDemand >= extra) {
-    exact = floors.map((f, i) => f + (extra * demands[i]) / totalDemand)
+  if (totalDemand >= extra && totalDemand > 0) {
+    const alloc = distributeSublinearWithCap(demands, extra)
+    exact = ideal.map((base, i) => base + alloc[i])
   } else {
     const leftover = extra - totalDemand
     const cleanSum = clean.reduce((a, b) => a + b, 0)
-    exact = clean.map((w) => w + (leftover * w) / cleanSum)
+    exact = clean.map((w) => w + (leftover * w) / Math.max(1, cleanSum))
   }
 
   return roundToExactSum(exact, budget)
@@ -158,34 +237,43 @@ function computeAutoBaseline(
 /**
  * 生成列宽方案,一律输出 px。
  *
- * columnResizing 的拖拽预览(updateColumnsOnResize)只写 px:override 列写新的
- * inline px,没有 doc colwidth 的列写空字符串(由 CSS 变量兜底)。统一 px 后
- * 表格宽度 = 列宽总和(locked 态 width: max-content),override 直接反映为总宽变化。
- *
- * 有手动列时,自动列保持「无手动列时的基准宽度」,不再被塞进 available - manualSum
- * 的剩余空间:updateColumnWidth 在 mouseup 时只写被拖列的 colwidth,其余列仍是 0;
- * 若按剩余空间重算,拖宽一列就会把其它列压到 MIN_COL_PX,且预览宽度与最终宽度对不上。
+ * 有手动列时遵循独立列宽模型(方案 A):手动列取用户指定 px,自动列保持无手动列时的基准宽,
+ * 总宽随手动列同步增减,避免拖拽一列时其它列连带跳动或被压扁。
  *
  * available <= 0(容器隐藏 / 未挂载)时返回 null,调用方保持 auto 态不锁定。
  */
 export function computeColumnWidths(params: {
   natural: number[]
+  minContent?: number[]
   manual: (number | null)[]
   available: number
   maxAutoColPx?: number
+  minReadableColPx?: number
 }): WidthPlan | null {
-  const { natural, available, maxAutoColPx = MAX_AUTO_COL_PX } = params
+  const {
+    natural,
+    minContent,
+    available,
+    maxAutoColPx = MAX_AUTO_COL_PX,
+    minReadableColPx = MIN_READABLE_COL_PX,
+  } = params
   const n = natural.length
   const budget = Math.floor(available)
   if (n === 0 || budget <= 0) return null
   const manual = Array.from({ length: n }, (_, i) => params.manual[i] ?? null)
-  const baseline = computeAutoBaseline(natural, budget, maxAutoColPx)
+  const baseline = computeAutoBaseline(
+    natural,
+    minContent,
+    budget,
+    maxAutoColPx,
+    minReadableColPx,
+  )
   const px = baseline.map((base, i) => {
     const w = manual[i]
-    return w != null ? Math.round(w) : base
+    return w != null ? Math.max(MIN_COL_PX, Math.round(w)) : base
   })
   const totalPx = px.reduce((a, b) => a + b, 0)
-  return { widths: px.map((w) => `${w}px`), totalPx }
+  return { px, widths: px.map((w) => `${w}px`), totalPx }
 }
 
 /** 结构签名:行数 + 列数(colspan 展开)。打字改文本不会变 → 不触发重测。 */
@@ -194,14 +282,19 @@ function tableShape(node: PMNode): string {
 }
 
 // ============================================================
-//  同帧批处理:一帧内所有表格「统一切 measuring → 统一读 → 统一锁」,
-//  避免逐表读写交错造成多次强制 layout。
+//  同帧批处理 + DOM ↔ View 弱映射
 // ============================================================
 
 const pending = new Map<AutoWidthTableView, boolean>()
 const activeViews = new Set<AutoWidthTableView>()
+const domToView = new WeakMap<HTMLTableElement, AutoWidthTableView>()
 let rafHandle = 0
 let envWatched = false
+
+/** 通过 <table> DOM 反查对应的 AutoWidthTableView(供列宽拖拽插件单一数据源复用)。 */
+export function getTableViewForDom(table: HTMLTableElement | null): AutoWidthTableView | null {
+  return table ? (domToView.get(table) ?? null) : null
+}
 
 function scheduleMeasure(view: AutoWidthTableView, remeasure: boolean): void {
   pending.set(view, (pending.get(view) ?? false) || remeasure)
@@ -217,13 +310,42 @@ function flush(): void {
   rafHandle = 0
   const batch = Array.from(pending.entries())
   pending.clear()
-  const measured = new Map<AutoWidthTableView, number[] | null>()
+  const prevScrollLefts = new Map<AutoWidthTableView, number>()
+  const measuredNatural = new Map<AutoWidthTableView, number[] | null>()
+  const measuredMin = new Map<AutoWidthTableView, number[] | null>()
+
+  // 测量态会瞬时改变 table 宽度并触发同步 layout,可能被浏览器钳回 scrollLeft;
+  // 先记录并在锁定恢复宽度后还原,避免宽表在重测后跳回最左侧。
+  for (const [view, remeasure] of batch) {
+    if (remeasure) prevScrollLefts.set(view, view.dom.scrollLeft)
+  }
+
+  // 阶段 1:统一测单行固有宽度(max-content)
   for (const [view, remeasure] of batch) if (remeasure) view.enterMeasuring()
   for (const [view, remeasure] of batch) {
-    if (remeasure) measured.set(view, view.readNaturalWidths())
+    if (remeasure) measuredNatural.set(view, view.readColumnWidths(true))
+  }
+
+  // 阶段 2:统一测不拆词最小宽度(min-content)
+  for (const [view, remeasure] of batch) {
+    if (remeasure && measuredNatural.get(view)) view.enterMeasuringMin()
   }
   for (const [view, remeasure] of batch) {
-    view.applyWidths(remeasure ? (measured.get(view) ?? null) : null)
+    if (remeasure && measuredNatural.get(view)) {
+      measuredMin.set(view, view.readColumnWidths(false))
+    }
+  }
+
+  // 阶段 3:统一写回 px 列宽与确定总宽并切 locked,随后还原横向滚动位置
+  for (const [view, remeasure] of batch) {
+    view.applyWidths(
+      remeasure ? (measuredNatural.get(view) ?? null) : null,
+      remeasure ? (measuredMin.get(view) ?? null) : null,
+    )
+    const savedScrollLeft = prevScrollLefts.get(view)
+    if (savedScrollLeft && savedScrollLeft > 0 && view.dom.scrollLeft !== savedScrollLeft) {
+      view.dom.scrollLeft = savedScrollLeft
+    }
   }
 }
 
@@ -242,26 +364,47 @@ function watchEnvironment(win: Window): void {
 }
 
 /**
- * columnResizing 的自定义 NodeView。
- * 继承官方 TableView 以保留 colgroup 维护 / ignoreMutation / 拖拽预览逻辑,
- * 只在 update 之后补写自适应列宽。
+ * 表格自定义 NodeView —— 独占管理 .tableWrapper / <table> / <colgroup> / <tbody>。
+ * 不继承 prosemirror-tables 的 TableView,避免 updateColumnsOnResize 覆写 DOM。
  */
-export class AutoWidthTableView extends TableView {
+export class AutoWidthTableView implements NodeView {
+  readonly dom: HTMLDivElement
+  readonly table: HTMLTableElement
+  readonly colgroup: HTMLTableColElement
+  readonly contentDOM: HTMLTableSectionElement
   readonly ownerWindow: Window
+  node: PMNode
+
   private natural: number[] | null = null
+  private minContent: number[] | null = null
+  private resolvedPx: number[] = []
   private maxAutoColPx = MAX_AUTO_COL_PX
+  private minReadableColPx = MIN_READABLE_COL_PX
   private locked = false
   private lastShape: string
   private lastAvailable = 0
+  private dragStartScrollLeft = 0
+  private dragPreviewActive = false
+  private scrollSpacer: HTMLDivElement | null = null
   private observer: ResizeObserver | null = null
   private disposed = false
 
-  constructor(node: PMNode, defaultCellMinWidth: number, view: EditorView) {
-    super(node, defaultCellMinWidth)
+  constructor(node: PMNode, view: EditorView) {
+    this.node = node
     this.ownerWindow = view.dom.ownerDocument.defaultView ?? window
-    // 显式声明初始态,避免上一个 NodeView 复用 DOM 时残留 locked。
+    const doc = view.dom.ownerDocument
+
+    this.dom = doc.createElement('div')
+    this.dom.className = 'tableWrapper'
+    this.table = this.dom.appendChild(doc.createElement('table'))
+    this.colgroup = this.table.appendChild(doc.createElement('colgroup')) as HTMLTableColElement
+    this.contentDOM = this.table.appendChild(doc.createElement('tbody'))
+
     this.table.dataset.veloWidths = LAYOUT_AUTO
+    this.syncColCount(readManualWidths(node).length)
     this.lastShape = tableShape(node)
+
+    domToView.set(this.table, this)
     activeViews.add(this)
     watchEnvironment(this.ownerWindow)
     this.observeWrapper()
@@ -270,113 +413,258 @@ export class AutoWidthTableView extends TableView {
   }
 
   update(node: PMNode): boolean {
+    if (node.type !== this.node.type) return false
+    this.node = node
     const shapeChanged = tableShape(node) !== this.lastShape
-    // super.update → updateColumnsOnResize 会把无 colwidth 列的 inline width
-    // 清空(CSS 变量已兜底,视觉不会退回均分)。
-    const ok = super.update(node)
-    if (!ok) return false
     this.lastShape = tableShape(node)
+    this.syncColCount(readManualWidths(node).length)
     if (shapeChanged || !this.locked) {
-      // 增删行列 / 尚未锁定:重新测量。
       scheduleMeasure(this, true)
     } else {
-      // 结构没变(打字、拖拽结束):按缓存固有宽度同步补回 inline width。
-      // 不 remeasure、不切布局,列边界纹丝不动,hover 判定不会反转。
-      this.applyWidths(null)
+      this.applyWidths(null, null)
     }
     return true
   }
 
-  /** 清空上一轮 colgroup 宽度并切到 measuring 态,让浏览器按单行内容展开测量。 */
-  enterMeasuring(): void {
-    this.table.dataset.veloWidths = LAYOUT_MEASURING
-    // updateColumnsOnResize 可能留下 width / minWidth;不消掉会钳住测量帧。
-    this.table.style.width = ''
-    this.table.style.minWidth = ''
-    for (const col of Array.from(this.colgroup.children)) {
-      const colEl = col as HTMLTableColElement
-      colEl.style.width = ''
+  ignoreMutation(record: ViewMutationRecord): boolean {
+    if (record.type === 'attributes') {
+      return record.target === this.table || this.colgroup.contains(record.target)
+    }
+    if (record.type === 'childList') {
+      return record.target === this.colgroup || record.target === this.dom
+    }
+    return false
+  }
+
+  /** 确保 <colgroup> 内的 <col> 数量与列数一致。 */
+  private syncColCount(colCount: number): void {
+    const doc = this.table.ownerDocument
+    while (this.colgroup.children.length < colCount) {
+      this.colgroup.appendChild(doc.createElement('col'))
+    }
+    while (this.colgroup.children.length > colCount) {
+      this.colgroup.lastElementChild?.remove()
     }
   }
 
-  /** 读首行各列单行固有宽度。视口外 / colspan 不规则时返回 null,退化为保持 auto 态。 */
-  readNaturalWidths(): number[] | null {
+  /** 清空列宽与表宽并切到单行固有宽度测量态。 */
+  enterMeasuring(): void {
+    this.table.dataset.veloWidths = LAYOUT_MEASURING
+    this.table.style.width = ''
+    this.table.style.minWidth = ''
+    for (const col of Array.from(this.colgroup.children)) {
+      ;(col as HTMLTableColElement).style.width = ''
+    }
+  }
+
+  /** 清空列宽与表宽并切到不拆词最小宽度测量态。 */
+  enterMeasuringMin(): void {
+    this.table.dataset.veloWidths = LAYOUT_MEASURING_MIN
+    this.table.style.width = ''
+    this.table.style.minWidth = ''
+    for (const col of Array.from(this.colgroup.children)) {
+      ;(col as HTMLTableColElement).style.width = ''
+    }
+  }
+
+  /** 读首行各列实测宽度。视口外 / colspan 不规则时返回 null。 */
+  readColumnWidths(updateFontScale: boolean): number[] | null {
     const colCount = this.colgroup.children.length
     const row = this.table.querySelector('tr')
     if (!row || colCount === 0 || row.cells.length !== colCount) return null
-    // +1px 缓冲吸收 auto → fixed 与 Windows 125%/150% DPI 下的子像素舍入差异,
-    // 避免短列在锁定态恰好差 <1px 而意外折行。
+    // +1px 缓冲吸收 auto → fixed 与 Windows 125%/150% DPI 下的子像素舍入差异。
     const widths = Array.from(row.cells, (cell) => {
       const w = cell.getBoundingClientRect().width
       return w > 0 ? Math.ceil(w) + 1 : 0
     })
     if (!widths.some((w) => w > 0)) return null
-    const fontSize = Number.parseFloat(this.ownerWindow.getComputedStyle(this.table).fontSize)
-    this.maxAutoColPx =
-      Number.isFinite(fontSize) && fontSize > BASE_FONT_SIZE_PX
-        ? Math.round((MAX_AUTO_COL_PX * fontSize) / BASE_FONT_SIZE_PX)
-        : MAX_AUTO_COL_PX
+    if (updateFontScale) {
+      const fontSize = Number.parseFloat(this.ownerWindow.getComputedStyle(this.table).fontSize)
+      if (Number.isFinite(fontSize) && fontSize > BASE_FONT_SIZE_PX) {
+        const scale = fontSize / BASE_FONT_SIZE_PX
+        this.maxAutoColPx = Math.round(MAX_AUTO_COL_PX * scale)
+        this.minReadableColPx = Math.round(MIN_READABLE_COL_PX * scale)
+      } else {
+        this.maxAutoColPx = MAX_AUTO_COL_PX
+        this.minReadableColPx = MIN_READABLE_COL_PX
+      }
+    }
     return widths
   }
 
-  /** 写回 colgroup + 切 locked。首次必须与 enterMeasuring 在同一个 rAF 回调里。 */
-  applyWidths(natural: number[] | null): void {
+  /** 将给定像素列宽一次性写入 <colgroup> 与 <table> 显式总宽,并通知浮层同步。 */
+  private renderLockedWidths(px: number[]): void {
+    this.syncColCount(px.length)
+    const cols = Array.from(this.colgroup.children) as HTMLTableColElement[]
+    let totalPx = 0
+    for (let i = 0; i < px.length; i++) {
+      const w = Math.max(MIN_COL_PX, Math.round(px[i]))
+      totalPx += w
+      const cssW = `${w}px`
+      if (cols[i].style.width !== cssW) cols[i].style.width = cssW
+    }
+    // 显式写入 definite px 总宽(含 1px 折叠边框),激活 Chromium 真正的 fixed 表格布局。
+    this.table.style.width = `${totalPx + COLLAPSED_BORDER_PX}px`
+    this.table.style.minWidth = ''
+    this.table.dataset.veloWidths = LAYOUT_LOCKED
+    this.table.dispatchEvent(new CustomEvent('velo:table-layout-change', { bubbles: true }))
+  }
+
+  /** 写回 colgroup + 切 locked。首次必须与测量在同一个 rAF 回调里。 */
+  applyWidths(natural: number[] | null, minContent: number[] | null): void {
     if (this.disposed) return
     if (natural) this.natural = natural
-    const cols = Array.from(this.colgroup.children) as HTMLTableColElement[]
-    if (!this.natural || cols.length === 0 || cols.length !== this.natural.length) {
+    if (minContent) this.minContent = minContent
+    const colCount = readManualWidths(this.node).length
+    this.syncColCount(colCount)
+    if (!this.natural || colCount === 0 || colCount !== this.natural.length) {
       this.fallbackToAuto()
       return
     }
-    // 只读 clientWidth:同步流程(update / ResizeObserver)里调用时避免
-    // getBoundingClientRect 触发强制 layout。lastAvailable 存原始容器宽度,
-    // 供 ResizeObserver 比较用;列宽预算另扣掉折叠边框的 1px。
     const containerWidth = this.dom.clientWidth
     const plan = computeColumnWidths({
       natural: this.natural,
+      minContent: this.minContent ?? undefined,
       manual: readManualWidths(this.node),
       available: columnWidthBudget(containerWidth),
       maxAutoColPx: this.maxAutoColPx,
+      minReadableColPx: this.minReadableColPx,
     })
     if (!plan) {
-      // 容器不可见:保持 auto 态,浏览器仍按内容自适应;可见后由 ResizeObserver
-      // 或下一次 update 重新锁定。
       this.fallbackToAuto()
       return
     }
-    cols.forEach((col, i) => {
-      const w = plan.widths[i]
-      if (col.style.width !== w) col.style.width = w
-      // updateColumnsOnResize 只改 style.width,绝不动自定义属性。它清空
-      // inline width 后,CSS 的 col{width:var(--velo-col-width)} 仍锁定 px
-      // 列宽;拖拽 override 列写的 inline px 优先级更高,会覆盖兜底值。
-      col.style.setProperty('--velo-col-width', w)
-    })
-    // 清掉 updateColumnsOnResize 留下的 inline width / minWidth → CSS 的
-    // width: max-content 生效,表格总宽 = colgroup 的 px 列宽之和,拖拽时 override
-    // 变化直接反映为总宽变化,超出容器由 .tableWrapper 横向滚动。
-    // 不设 minWidth:否则 override 变窄时表格宽度会被旧总宽钳住,又触发重新平衡。
-    this.table.style.width = ''
-    this.table.style.minWidth = ''
-    this.table.dataset.veloWidths = LAYOUT_LOCKED
+    this.resolvedPx = plan.px
     this.locked = true
     this.lastAvailable = containerWidth
-    // 通知表格浮层（tableInsertHandle）同步重算圆点与拾取条位置：增删列后即使整表总宽
-    // 仍铺满容器（ResizeObserver 不触发），各列边界坐标也已在 rAF 锁定阶段发生变化。
-    this.table.dispatchEvent(new CustomEvent('velo:table-layout-change', { bubbles: true }))
+    this.renderLockedWidths(plan.px)
+  }
+
+  /** 获取某列当前的生效像素宽度(供拖拽起始值使用)。 */
+  getColumnWidth(colIndex: number): number {
+    if (this.locked && colIndex >= 0 && colIndex < this.resolvedPx.length) {
+      return this.resolvedPx[colIndex]
+    }
+    const row = this.table.querySelector('tr')
+    const cell = row?.cells[colIndex]
+    if (cell) {
+      const w = cell.getBoundingClientRect().width || cell.offsetWidth
+      if (w > 0) return Math.round(w)
+    }
+    return MIN_COL_PX
+  }
+
+  /**
+   * 同步实测某列当前「不在单词/代码胶囊字符间断行」的最小自然宽度(min-content)。
+   * 仅在拖拽 mousedown 时调用一次,同帧内测完立即恢复原宽度,零视觉闪烁。
+   */
+  measureColumnMinWidth(colIndex: number): number {
+    const colCount = this.colgroup.children.length
+    if (colIndex < 0 || colIndex >= colCount) return MIN_COL_PX
+
+    // 切到 measuring-min 并读取 getBoundingClientRect 会触发同步 layout,
+    // 浏览器可能将超宽表容器的 scrollLeft 钳回 0;恢复原宽后必须立即还原 scrollLeft。
+    const prevScrollLeft = this.dom.scrollLeft
+    const prevMode = this.table.dataset.veloWidths ?? LAYOUT_AUTO
+    const prevTableWidth = this.table.style.width
+    const prevTableMinWidth = this.table.style.minWidth
+    const cols = Array.from(this.colgroup.children) as HTMLTableColElement[]
+    const prevColWidths = cols.map((c) => c.style.width)
+
+    this.enterMeasuringMin()
+    const measured = this.readColumnWidths(false)
+
+    // 同步恢复原布局态与横向滚动位置,避免触发额外绘制帧或回滚到最左端
+    this.table.dataset.veloWidths = prevMode
+    this.table.style.width = prevTableWidth
+    this.table.style.minWidth = prevTableMinWidth
+    cols.forEach((c, i) => {
+      c.style.width = prevColWidths[i]
+    })
+    if (prevScrollLeft > 0 && this.dom.scrollLeft !== prevScrollLeft) {
+      this.dom.scrollLeft = prevScrollLeft
+    }
+
+    const w = measured?.[colIndex] ?? this.minContent?.[colIndex] ?? MIN_COL_PX
+    return Math.max(MIN_COL_PX, Math.ceil(w))
+  }
+
+  /**
+   * 进入列宽拖拽预览:当宽表容器处于横向滚动状态(scrollLeft > 0)时,挂载一个零占位
+   * 绝对定位宽度哨兵托住 scrollWidth >= startScrollLeft + clientWidth,防止向左拖窄
+   * 表格时浏览器回钳 scrollLeft 导致框线相对视口静止、与鼠标错位。
+   */
+  beginResizePreview(): void {
+    if (this.disposed) return
+    this.endResizePreview()
+    this.dragPreviewActive = true
+    this.dragStartScrollLeft = this.dom.scrollLeft
+    if (this.dragStartScrollLeft > 0) {
+      const neededWidth = Math.ceil(this.dragStartScrollLeft + this.dom.clientWidth)
+      const spacer = this.dom.ownerDocument.createElement('div')
+      spacer.dataset.veloResizeSpacer = 'true'
+      spacer.style.position = 'absolute'
+      spacer.style.top = '0'
+      spacer.style.left = '0'
+      spacer.style.width = `${neededWidth}px`
+      spacer.style.height = '1px'
+      spacer.style.pointerEvents = 'none'
+      spacer.style.visibility = 'hidden'
+      this.dom.appendChild(spacer)
+      this.scrollSpacer = spacer
+    }
+  }
+
+  /** 拖拽预览:仅临时修改目标列 px 并同步更新表格总宽,其余列纹丝不动。 */
+  previewColumnWidth(colIndex: number, widthPx: number): void {
+    if (this.disposed) return
+    const colCount = readManualWidths(this.node).length
+    if (colIndex < 0 || colIndex >= colCount) return
+
+    const base =
+      this.resolvedPx.length === colCount
+        ? this.resolvedPx.slice()
+        : Array.from({ length: colCount }, (_, i) => this.getColumnWidth(i))
+    base[colIndex] = Math.max(MIN_COL_PX, Math.round(widthPx))
+
+    this.renderLockedWidths(base)
+
+    if (this.dragPreviewActive && this.dragStartScrollLeft > 0 && this.dom.scrollLeft !== this.dragStartScrollLeft) {
+      this.dom.scrollLeft = this.dragStartScrollLeft
+    }
+  }
+
+  /** 结束列宽拖拽预览并移除临时滚动哨兵。 */
+  endResizePreview(): void {
+    this.dragPreviewActive = false
+    this.dragStartScrollLeft = 0
+    if (this.scrollSpacer) {
+      this.scrollSpacer.remove()
+      this.scrollSpacer = null
+    }
+  }
+
+  /** 取消拖拽预览,清除临时滚动缓冲并恢复到当前文档状态对应的列宽。 */
+  cancelPreview(): void {
+    if (this.disposed) return
+    this.endResizePreview()
+    if (this.locked && this.resolvedPx.length > 0) {
+      this.renderLockedWidths(this.resolvedPx)
+    } else {
+      this.applyWidths(null, null)
+    }
   }
 
   private fallbackToAuto(): void {
     this.natural = null
+    this.minContent = null
+    this.resolvedPx = []
     this.locked = false
-    // dataset 回到 auto 后 col 的 CSS 变量兜底不再命中,但 inline px 仍会生效:
-    // 必须一并清掉,否则退化的 auto 态还留着上一轮的列宽 hints。
     this.table.dataset.veloWidths = LAYOUT_AUTO
     this.table.style.width = ''
     this.table.style.minWidth = ''
     for (const col of Array.from(this.colgroup.children)) {
-      const colEl = col as HTMLTableColElement
-      colEl.style.width = ''
+      ;(col as HTMLTableColElement).style.width = ''
     }
   }
 
@@ -391,17 +679,18 @@ export class AutoWidthTableView extends TableView {
         return
       }
       if (Math.abs(available - this.lastAvailable) < 1) return
-      // 同步按缓存固有宽度重算 px:不读布局、不 remeasure,侧栏拖拽无闪烁,
-      // 宽表窄窗时自动保留可读列宽并由 .tableWrapper 横向滚动。
-      this.applyWidths(null)
+      // 容器宽度变化时同步按缓存固有宽重算自动列宽,无需重测 DOM。
+      this.applyWidths(null, null)
     })
     this.observer.observe(this.dom)
   }
 
   destroy(): void {
     this.disposed = true
+    this.endResizePreview()
     this.observer?.disconnect()
     this.observer = null
+    domToView.delete(this.table)
     activeViews.delete(this)
     pending.delete(this)
   }

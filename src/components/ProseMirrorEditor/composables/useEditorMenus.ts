@@ -16,7 +16,9 @@ import {
   cmdDeleteTable,
   cmdMoveRow,
   cmdMoveColumn,
+  cmdResetTableColumnWidths,
 } from '../editor/shortcuts/commands/tableCommands'
+import { hasManualColumnWidths } from '../editor/tableAutoWidth'
 import { flushMarkSourceEdit } from '../plugins/markSourceEdit'
 import type { MermaidContextTarget } from '../plugins/mermaidContextMenu'
 import { runMermaidMenuAction, type MermaidMenuAction } from '../nodes/mermaidContextActions'
@@ -55,6 +57,7 @@ export function useEditorMenus(getView: () => EditorView | null, focusEditor: ()
   const tableMenuIsCellSelection = ref(false)
   const tableMenuHideMoveRow = ref(false)
   const tableMenuHideMoveColumn = ref(false)
+  const tableMenuHasManualWidths = ref(false)
 
   function onTableMenuAction(action: string) {
     if (!hasTableEditorView()) return
@@ -78,6 +81,7 @@ export function useEditorMenus(getView: () => EditorView | null, focusEditor: ()
       case 'align-left': runSetCellAlignment('left', anchor); break
       case 'align-center': runSetCellAlignment('center', anchor); break
       case 'align-right': runSetCellAlignment('right', anchor); break
+      case 'reset-column-widths': runTableCommand(cmdResetTableColumnWidths(anchor)); break
       case 'delete-table': runTableCommand(deleteTable(anchor)); break
     }
   }
@@ -93,6 +97,19 @@ export function useEditorMenus(getView: () => EditorView | null, focusEditor: ()
       }
     }
     return true
+  }
+
+  function computeTableMenuHasManualWidths(anchorPos: number): boolean {
+    const view = getView()
+    if (!view) return false
+    const $from = view.state.doc.resolve(anchorPos)
+    for (let d = $from.depth; d > 0; d--) {
+      const n = $from.node(d)
+      if (n.type.name === 'table') {
+        return hasManualColumnWidths(n)
+      }
+    }
+    return false
   }
 
   const showMermaidMenu = ref(false)
@@ -250,8 +267,10 @@ export function useEditorMenus(getView: () => EditorView | null, focusEditor: ()
     tableMenuIsCellSelection,
     tableMenuHideMoveRow,
     tableMenuHideMoveColumn,
+    tableMenuHasManualWidths,
     onTableMenuAction,
     computeTableMenuHideMoveColumn,
+    computeTableMenuHasManualWidths,
     showMermaidMenu,
     mermaidMenuCtx,
     onMermaidContextMenu,

@@ -140,6 +140,7 @@ export default {
     alignLeft: 'Align Left',
     alignCenter: 'Align Center',
     alignRight: 'Align Right',
+    resetColumnWidths: 'Reset Column Widths',
     deleteTable: 'Delete Table',
   },
   tablePicker: {

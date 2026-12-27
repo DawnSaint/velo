@@ -140,6 +140,7 @@ export default {
     alignLeft: '左对齐',
     alignCenter: '居中对齐',
     alignRight: '右对齐',
+    resetColumnWidths: '重置列宽',
     deleteTable: '删除表格',
   },
   tablePicker: {

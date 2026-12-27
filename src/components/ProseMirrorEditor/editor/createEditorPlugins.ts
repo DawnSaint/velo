@@ -5,12 +5,11 @@ import { keymap } from 'prosemirror-keymap'
 import { history, undo, redo } from 'prosemirror-history'
 import { dropCursor } from 'prosemirror-dropcursor'
 import { gapCursor } from 'prosemirror-gapcursor'
-import { tableEditing, columnResizing } from 'prosemirror-tables'
+import { tableEditing } from 'prosemirror-tables'
 import { liftListItem, splitListItem } from 'prosemirror-schema-list'
 import { baseKeymap, chainCommands, liftEmptyBlock, selectAll, splitBlock } from 'prosemirror-commands'
 import type { Ref } from 'vue'
 import { schema } from './schema'
-import { AutoWidthTableView } from './tableAutoWidth'
 import { createImageNodeView } from './imageNodeView'
 import { createHrNodeView } from '../nodes/HrNodeView'
 import { createEmojiNodeView } from '../nodes/EmojiNodeView'
@@ -51,7 +50,7 @@ import { createTableContextMenuPlugin } from '../plugins/tableContextMenu'
 import { createMermaidContextMenuPlugin, type MermaidContextTarget } from '../plugins/mermaidContextMenu'
 import { createImageContextMenuPlugin, type ImageContextTarget } from '../plugins/imageContextMenu'
 import { createEditorContextMenuPlugin, type EditorContextTarget } from '../plugins/editorContextMenu'
-import { createTableResizeCursorPlugin } from '../plugins/tableResizeCursor'
+import { createTableColumnResizePlugin } from '../plugins/tableColumnResize'
 import { createTableInsertHandlePlugin } from '../plugins/tableInsertHandle'
 import { createTableCellInputGuardPlugin } from '../plugins/tableCellInputGuard'
 import { linkClickPlugin, linkEditEscapeKeymap } from '../plugins/linkClick'
@@ -92,8 +91,10 @@ export interface CreateEditorPluginsOptions {
   tableMenuY: Ref<number>
   tableMenuHideMoveRow: Ref<boolean>
   tableMenuHideMoveColumn: Ref<boolean>
+  tableMenuHasManualWidths: Ref<boolean>
   showTableMenu: Ref<boolean>
   computeTableMenuHideMoveColumn: (anchorPos: number) => boolean
+  computeTableMenuHasManualWidths: (anchorPos: number) => boolean
   onEditorContextMenu: (target: EditorContextTarget) => void
   onMermaidContextMenu: (target: MermaidContextTarget) => void
   onImageContextMenu: (target: ImageContextTarget) => void
@@ -182,17 +183,10 @@ export function createEditorPlugins(opts: CreateEditorPluginsOptions): Plugin[] 
     { id: 'history', plugin: history() },
     {
       id: 'tableColumnResizing',
-      plugin: columnResizing({
-        handleWidth: 5,
-        cellMinWidth: 24,
-        defaultCellMinWidth: 48,
-        View: AutoWidthTableView,
-        lastColumnResizable: false,
-      }),
+      plugin: createTableColumnResizePlugin(),
     },
     { id: 'tableCellInputGuard', plugin: createTableCellInputGuardPlugin() },
     { id: 'tableEditing', plugin: tableEditing(), requires: ['tableColumnResizing', 'tableCellInputGuard'] },
-    { id: 'tableResizeCursor', plugin: createTableResizeCursorPlugin() },
     {
       id: 'tableInsertHandle',
       plugin: createTableInsertHandlePlugin({
@@ -221,6 +215,7 @@ export function createEditorPlugins(opts: CreateEditorPluginsOptions): Plugin[] 
           opts.tableMenuY.value = y
           opts.tableMenuHideMoveRow.value = inHeader
           opts.tableMenuHideMoveColumn.value = opts.computeTableMenuHideMoveColumn(clickCellPos)
+          opts.tableMenuHasManualWidths.value = opts.computeTableMenuHasManualWidths(clickCellPos)
           opts.showTableMenu.value = true
         },
       }),
