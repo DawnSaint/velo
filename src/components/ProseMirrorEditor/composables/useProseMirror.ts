@@ -26,6 +26,8 @@ import { decideOpenFocus } from '../editor/openFocus'
 import { setInitialViewportHint, refreshViewport } from '../nodes/viewportPlugin'
 import { findScrollAncestor } from './scrollUtils'
 import { typewriterModeKey } from '../plugins/typewriterMode'
+import { isHorizontalDragScrolling } from '../plugins/blockHorizontalScroll/dragAutoScroll'
+import { findHorizontalScrollBlock, getCodeGutterInsets } from '../plugins/blockHorizontalScroll/scrollTargets'
 import { computeEditorScrollMargins } from '@/components/editor/scrollMargins'
 import { cancelSmoothScroll, smoothScrollBy } from '@/components/editor/smoothScroll'
 
@@ -161,17 +163,20 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
           const scrollEl = findScrollAncestor(targetView.dom)
           if (!scrollEl || scrollEl.clientHeight <= 0 || !lastPointerPos) return true
           const bounding = scrollEl.getBoundingClientRect()
-          const nearEdge =
+          const nearVerticalEdge =
             lastPointerPos.y <= bounding.top + POINTER_DRAG_EDGE_PX
             || lastPointerPos.y >= bounding.bottom - POINTER_DRAG_EDGE_PX
-            || lastPointerPos.x <= bounding.left + POINTER_DRAG_EDGE_PX
+          // 块内横向拖选已由 blockHorizontalScroll 的 rAF 接管，窄窗口下避免 PM 原生横滚互抢。
+          const nearHorizontalEdge = !isHorizontalDragScrolling(targetView) && (
+            lastPointerPos.x <= bounding.left + POINTER_DRAG_EDGE_PX
             || lastPointerPos.x >= bounding.right - POINTER_DRAG_EDGE_PX
-          return !nearEdge
+          )
+          return !(nearVerticalEdge || nearHorizontalEdge)
         }
         const scrollEl = findScrollAncestor(targetView.dom)
         if (!scrollEl || scrollEl.clientHeight <= 0) return false
         const sel = targetView.state.selection
-        let rect: { top: number; bottom: number } | null = null
+        let rect: { top: number; bottom: number; left?: number; right?: number } | null = null
         if (sel instanceof NodeSelection) {
           const dom = targetView.nodeDOM(sel.from)
           if (dom instanceof HTMLElement) {
@@ -196,7 +201,7 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
         // 非 NodeSelection 光标紧贴图片前且无前侧文本时，coordsAtPos(head, 1) 会返回整图高度，
         // 仅以顶边定位光标，避免把整张长图顶到视口顶部。
         if (adjacentImage && rect.bottom - rect.top > 100) {
-          rect = { top: rect.top, bottom: rect.top }
+          rect = { top: rect.top, bottom: rect.top, left: rect.left, right: rect.right }
         }
         let moveY = 0
         if (rect.top < bounding.top + top) {
@@ -211,6 +216,25 @@ export function useProseMirror(opts: UseProseMirrorOptions): UseProseMirrorRetur
           // PM 默认 scrollToSelection 硬编码 coordsAtPos(head, 1) 会量到后侧长图并同步下滚，
           // 下一帧又被舒适区平滑拉回，造成连续键入时上下抖动。
           return adjacentImage
+        }
+        // 纵向舒适区接管并返回 true 时会跳过 PM 默认 scrollRectIntoView；
+        // 同步确保光标所在横向溢出块（pre / .tableWrapper）跟随光标横向滚入视口。
+        if (!(sel instanceof NodeSelection) && rect.left !== undefined && rect.right !== undefined) {
+          try {
+            const hBlock = findHorizontalScrollBlock(targetView.dom, targetView.domAtPos(sel.head).node)
+            if (hBlock) {
+              const hRect = hBlock.getBoundingClientRect()
+              const margin = 8
+              const leftBound = hRect.left + getCodeGutterInsets(hBlock).dragLeftInset + margin
+              const rightBound = hRect.right - margin
+              const maxScroll = Math.max(0, hBlock.scrollWidth - hBlock.clientWidth)
+              if (rect.left < leftBound) {
+                hBlock.scrollLeft = Math.max(0, hBlock.scrollLeft - (leftBound - rect.left))
+              } else if (rect.right > rightBound) {
+                hBlock.scrollLeft = Math.min(maxScroll, hBlock.scrollLeft + (rect.right - rightBound))
+              }
+            }
+          } catch { /* 忽略离屏或无效 domAtPos */ }
         }
         smoothScrollBy(scrollEl, moveY)
         return true

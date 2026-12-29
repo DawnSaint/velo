@@ -62,6 +62,7 @@ import { markdownPastePlugin } from '../plugins/markdownPastePlugin'
 import { focusModePlugin } from '../plugins/focusMode'
 import { typewriterModePlugin } from '../plugins/typewriterMode'
 import { customCaretPlugin } from '../plugins/customCaret'
+import { blockHorizontalScrollPlugin } from '../plugins/blockHorizontalScroll'
 import { cjkLetterSpacingPlugin } from '../plugins/cjkLetterSpacing'
 import { cjkAutoFormatPlugin } from '../plugins/cjkAutoFormat'
 import { autoPairPlugin } from '../plugins/autoPair'
@@ -268,6 +269,7 @@ export function createEditorPlugins(opts: CreateEditorPluginsOptions): Plugin[] 
     { id: 'foldDecoration', plugin: foldDecoration },
     { id: 'findHighlight', plugin: findHighlight },
     { id: 'customCaret', plugin: customCaretPlugin },
+    { id: 'blockHorizontalScroll', plugin: blockHorizontalScrollPlugin },
     { id: 'focusMode', plugin: focusModePlugin },
     { id: 'typewriterMode', plugin: typewriterModePlugin },
     { id: 'cjkLetterSpacing', plugin: cjkLetterSpacingPlugin },

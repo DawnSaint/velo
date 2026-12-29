@@ -507,6 +507,50 @@ describe('useProseMirror comfort-zone scroll', () => {
     }
   })
 
+  it('键盘纵向触发舒适区滚动时，同时让光标所在横向溢出代码块跟随滚入视口', () => {
+    vi.useFakeTimers()
+    const { view, getScrollTop, cleanup } = mountEditor({
+      initialScrollTop: 100,
+      initialMd: '```ts\nconst veryLongLine = "0123456789".repeat(20)\n```',
+    })
+    try {
+      const pre = view.dom.querySelector('pre') as HTMLElement
+      expect(pre).not.toBeNull()
+      let preScrollLeft = 0
+      pre.style.overflowX = 'auto'
+      Object.defineProperty(pre, 'scrollLeft', {
+        get: () => preScrollLeft,
+        set: (v: number) => { preScrollLeft = v },
+        configurable: true,
+      })
+      Object.defineProperty(pre, 'scrollWidth', { value: 1600, configurable: true })
+      Object.defineProperty(pre, 'clientWidth', { value: 720, configurable: true })
+      pre.getBoundingClientRect = () => ({
+        top: 680,
+        bottom: 760,
+        left: 40,
+        right: 760,
+        width: 720,
+        height: 80,
+        x: 40,
+        y: 680,
+        toJSON: () => ({}),
+      })
+
+      // 光标同时落在底部舒适区外（bottom=720 > 576）且在 pre 右缘之外（right=880 > 752）
+      vi.spyOn(view, 'coordsAtPos').mockReturnValue({ top: 700, bottom: 720, left: 880, right: 880 })
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 10)).scrollIntoView())
+      vi.advanceTimersByTime(200)
+
+      expect(getScrollTop()).toBe(244)
+      expect(preScrollLeft).toBeGreaterThan(100)
+    }
+    finally {
+      cleanup()
+      vi.useRealTimers()
+    }
+  })
+
   it('打字机模式开启时跳过舒适区滚屏，交由打字机插件处理', () => {
     vi.useFakeTimers()
     setTypewriterModeEnabled(true)

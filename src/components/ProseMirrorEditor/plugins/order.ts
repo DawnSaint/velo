@@ -110,6 +110,7 @@ export const CANONICAL_PLUGIN_ORDER: readonly string[] = [
 
   // ── Mode ────────────────────────────────────────────────────────────
   'customCaret', // view-only plugin, no state; order irrelevant for apply
+  'blockHorizontalScroll', // view-only plugin: sticky horizontal scrollbar + shift-wheel + drag autoscroll
   'focusMode',
   'typewriterMode',
 

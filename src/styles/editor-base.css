@@ -101,6 +101,17 @@
     caret-color: transparent;
   }
 
+  /* 宽块级内容横向滚动由 blockHorizontalScrollPlugin 统一渲染浮动横向滚动条（含视口吸底）。
+     仅在插件挂上 .velo-hscroll-managed 时隐藏块自身原生滚动条，导出 HTML 与 Diff 视图不受影响。 */
+  .ProseMirror.velo-hscroll-managed :is(pre, .tableWrapper) {
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      width: 0;
+      height: 0;
+    }
+  }
+
   /* 自绘 caret(plugins/customCaret.ts):在非文本位置接管,关掉原生 caret 后用 */
   /* overlay 画 1px 红条(消除 code_block 末行 / fold_placeholder 处 "明显更高" 的 */
   /* line box caret,见 editor.md 关键取舍「非文本位置自绘 caret」)。 */
