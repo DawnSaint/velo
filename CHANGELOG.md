@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [0.8.6](https://github.com/DawnSaint/velo/compare/v0.8.5...v0.8.6) (2026-12-30)
+
+
+### Features
+
+* **editor:** unify block horizontal scroll overlay, interactions, and edge fades ([577dbba](https://github.com/DawnSaint/velo/commit/577dbbaaf0a99e8791ad2a05a3e7ccec1bec85a2))
+* **editor:** unify table column auto-width and resizing ([e903d24](https://github.com/DawnSaint/velo/commit/e903d245aec4949dfa2893ad6286aba7011fed8c))
+
 ## [0.8.5](https://github.com/DawnSaint/velo/compare/v0.8.4...v0.8.5) (2026-12-25)
 
 
